@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: '3.47.4'
+  FLUTTER_VERSION: '3.50.2'
   TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
@@ -190,8 +190,8 @@ jobs:
           Icon=io.devopen.dondurma
           Categories=Network;News;
           EOF
-          cp assets/Logo.png AppDir/io.devopen.dondurma.png
-          cp assets/Logo.png AppDir/.DirIcon
+          cp assets/Logo_rounded.png AppDir/io.devopen.dondurma.png
+          cp assets/Logo_rounded.png AppDir/.DirIcon
           # Extracted appimagetool needs no FUSE on the runner.
           # AppImageKit's releases are gone; appimagetool now ships only as continuous.
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
