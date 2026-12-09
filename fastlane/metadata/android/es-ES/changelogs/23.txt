@@ -1,0 +1,4 @@
+• Nuevo icono de la app con nuestra mascota de helado
+• Elige tu icono favorito en Ajustes: Disco, Derretido, Medianoche, Invierno, Verano, Última hora, Pastel o Retro 8 bits
+• Nueva pantalla de inicio
+• "RSS" ahora se escribe correctamente en todas partes
