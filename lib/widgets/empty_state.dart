@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Faint icon, bold title and an optional hint and action — the shared
 /// "nothing here yet" layout. Callers position it (e.g. inside a [Center]).

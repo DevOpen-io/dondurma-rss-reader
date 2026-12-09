@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -79,8 +79,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -88,9 +87,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -109,7 +106,7 @@ abstract class AppLocalizations {
   /// No description provided for @appName.
   ///
   /// In en, this message translates to:
-  /// **'Dondurma Rss Reader'**
+  /// **'Dondurma RSS Reader'**
   String get appName;
 
   /// No description provided for @feedsTab.
@@ -877,7 +874,7 @@ abstract class AppLocalizations {
   /// No description provided for @versionDesc.
   ///
   /// In en, this message translates to:
-  /// **'Current build of Dondurma Rss Reader'**
+  /// **'Current build of Dondurma RSS Reader'**
   String get versionDesc;
 
   /// No description provided for @displayAndReadability.
@@ -2673,6 +2670,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Feed options'**
   String get feedOptions;
+
+  /// No description provided for @appIcon.
+  ///
+  /// In en, this message translates to:
+  /// **'App icon'**
+  String get appIcon;
+
+  /// No description provided for @appIconDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get appIconDefault;
+
+  /// No description provided for @appIconDisco.
+  ///
+  /// In en, this message translates to:
+  /// **'Disco'**
+  String get appIconDisco;
+
+  /// No description provided for @appIconMelting.
+  ///
+  /// In en, this message translates to:
+  /// **'Melting'**
+  String get appIconMelting;
+
+  /// No description provided for @appIconMidnight.
+  ///
+  /// In en, this message translates to:
+  /// **'Midnight'**
+  String get appIconMidnight;
+
+  /// No description provided for @appIconWinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Winter'**
+  String get appIconWinter;
+
+  /// No description provided for @appIconSummer.
+  ///
+  /// In en, this message translates to:
+  /// **'Summer'**
+  String get appIconSummer;
+
+  /// No description provided for @appIconBreakingNews.
+  ///
+  /// In en, this message translates to:
+  /// **'Breaking news'**
+  String get appIconBreakingNews;
+
+  /// No description provided for @appIconPastel.
+  ///
+  /// In en, this message translates to:
+  /// **'Pastel'**
+  String get appIconPastel;
+
+  /// No description provided for @appIconRetro.
+  ///
+  /// In en, this message translates to:
+  /// **'Retro 8-bit'**
+  String get appIconRetro;
+
+  /// No description provided for @appIconChangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t change the app icon'**
+  String get appIconChangeFailed;
+
+  /// No description provided for @appIconNoteAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'The icon changes after you leave the app; your home screen may take a moment to show it.'**
+  String get appIconNoteAndroid;
+
+  /// No description provided for @appIconNoteMacos.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes the Dock icon while the app is open. Finder keeps the classic icon.'**
+  String get appIconNoteMacos;
 }
 
 class _AppLocalizationsDelegate

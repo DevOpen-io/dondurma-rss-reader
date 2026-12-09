@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/feed_subscription.dart';
 import '../../providers/feed_provider.dart';

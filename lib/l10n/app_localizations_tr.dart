@@ -12,7 +12,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get appTitle => 'RSS Okuyucu';
 
   @override
-  String get appName => 'Dondurma Rss Reader';
+  String get appName => 'Dondurma RSS Reader';
 
   @override
   String get feedsTab => 'Haberler';
@@ -436,7 +436,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get version => 'Sürüm';
 
   @override
-  String get versionDesc => 'Dondurma Rss Reader güncel derlemesi';
+  String get versionDesc => 'Dondurma RSS Reader güncel derlemesi';
 
   @override
   String get displayAndReadability => 'Görünüm ve Okunabilirlik';
@@ -1421,4 +1421,45 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get feedOptions => 'Kaynak seçenekleri';
+
+  @override
+  String get appIcon => 'Uygulama simgesi';
+
+  @override
+  String get appIconDefault => 'Klasik';
+
+  @override
+  String get appIconDisco => 'Disko';
+
+  @override
+  String get appIconMelting => 'Eriyen';
+
+  @override
+  String get appIconMidnight => 'Gece yarısı';
+
+  @override
+  String get appIconWinter => 'Kış';
+
+  @override
+  String get appIconSummer => 'Yaz';
+
+  @override
+  String get appIconBreakingNews => 'Son dakika';
+
+  @override
+  String get appIconPastel => 'Pastel';
+
+  @override
+  String get appIconRetro => 'Retro 8-bit';
+
+  @override
+  String get appIconChangeFailed => 'Uygulama simgesi değiştirilemedi';
+
+  @override
+  String get appIconNoteAndroid =>
+      'Simge, uygulamadan çıkınca değişir; ana ekranda görünmesi biraz sürebilir.';
+
+  @override
+  String get appIconNoteMacos =>
+      'Uygulama açıkken Dock simgesini değiştirir. Finder klasik simgeyi gösterir.';
 }

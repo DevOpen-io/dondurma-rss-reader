@@ -44,7 +44,7 @@ class OpmlService {
         builder.element(
           'head',
           nest: () {
-            builder.element('title', nest: 'Dondurma Rss Reader Subscriptions');
+            builder.element('title', nest: 'Dondurma RSS Reader Subscriptions');
           },
         );
         builder.element(
@@ -186,7 +186,7 @@ class OpmlService {
       final result = await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'text/x-opml')],
-          subject: 'Dondurma Rss Reader Subscriptions',
+          subject: 'Dondurma RSS Reader Subscriptions',
         ),
       );
 

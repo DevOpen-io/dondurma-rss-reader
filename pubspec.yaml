@@ -40,11 +40,11 @@ dependencies:
   url_launcher: ^6.3.2
   intl: ^0.20.2
   flutter_html: ^3.0.0
-  flex_color_scheme: ^8.2.0
+  flex_color_scheme: ^9.0.0
   cached_network_image_ce: ^4.2.0
   hive_ce: ^2.19.3
   hive_ce_flutter: ^2.3.4
-  go_router: ^17.1.0
+  go_router: ^18.0.0
   file_selector: ^1.0.3
   share_plus: ^12.0.1
   path_provider: ^2.1.5
@@ -64,6 +64,7 @@ dependencies:
   native_toolchain_c: ^0.19.5
   code_assets: ^2.1.0
   flutter_tts: ^4.2.5
+  material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:
@@ -75,8 +76,8 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.14.4
   file_selector_platform_interface: ^2.7.0
+  flutter_native_splash: ^2.4.8
 
 dependency_overrides:
   # SPM package layout fix; keep the federated API compatible with Android.
@@ -84,6 +85,9 @@ dependency_overrides:
   workmanager_platform_interface: 0.9.2
   # dart_rss 3.0.3 pins intl ^0.19.0; flutter_localizations needs 0.20.x.
   intl: ^0.20.2
+  # 4.2.5 plus SPM for iOS/macOS (no CocoaPods); see packages/flutter_tts/VENDORED.md.
+  flutter_tts:
+    path: packages/flutter_tts
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -100,11 +104,13 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
-  # Only runtime assets are bundled — assets/Logo.png is the launcher-icon
-  # source (flutter_launcher_icons) and must not ship inside the app.
+  # Only runtime assets are bundled — assets/Logo*.png are launcher-icon
+  # sources (tool/icons/build.py) and must not ship inside the app.
   assets:
     - assets/logo.ico
     - assets/js/
+    # Launcher-icon picker previews (tool/icons/themes.py).
+    - assets/app_icons/
     # Font licenses, shown on the app's license page.
     - assets/fonts/Outfit/OFL.txt
     - assets/fonts/AtkinsonHyperlegibleNext/OFL.txt
@@ -177,20 +183,18 @@ flutter:
           weight: 700
           style: italic
 
-flutter_launcher_icons:
-  image_path: "assets/Logo.png"
-  android: true
-  ios: true
-  remove_alpha_ios: true
-  background_color_ios: "#FA7023"
-  windows:
-    generate: true
-    icon_size: 256
-  macos:
-    generate: true
-  linux:
-    generate: true
-  web:
-    generate: true
-    background_color: "#ffffff"
-    theme_color: "#ffffff"
+# Native launch screen. Images come from tool/icons/splash.py; regenerate with
+# `dart run flutter_native_splash:create`. Same colours in dark mode so the
+# splash hands off to the app without a flash.
+flutter_native_splash:
+  color: "#490A46"
+  color_dark: "#490A46"
+  image: assets/splash/splash.png
+  image_dark: assets/splash/splash.png
+  android_12:
+    color: "#490A46"
+    color_dark: "#490A46"
+    image: assets/splash/android12.png
+    image_dark: assets/splash/android12.png
+    icon_background_color: "#490A46"
+    icon_background_color_dark: "#490A46"

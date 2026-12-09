@@ -5,14 +5,16 @@
 GitHub Actions owns validation, builds, artifacts and submissions in
 [the release workflow](../../.github/workflows/build-and-release.yml). Fastlane
 handles Apple signing/packaging and store APIs. There are no Python or shell
-helper files. Flutter is pinned to 3.47.4, Java to 17, and iOS to macOS 15 /
-Xcode 26.3. iOS uses Swift Package Manager exclusively, with an iOS 15.5 minimum.
+helper files. Flutter is pinned to 3.50.2, Java to 17, and iOS to macOS 15 /
+Xcode 26.3. iOS and macOS use Swift Package Manager exclusively, with no
+CocoaPods or Podfile, and iOS 15.5 / macOS 12.0 minimums.
 The compatible Workmanager update fixes its earlier SPM package layout.
-`flutter_tts` (read aloud, #66) ships no `Package.swift` for iOS/macOS, so
-those builds need Flutter's CocoaPods fallback for that plugin; run
-`flutter build ios --no-codesign` on the macOS runner before the next tag
-(unverified on this repo so far). Its Windows plugin needs `nuget.exe` on
-the PATH.
+`flutter_tts` (read aloud, #66) 4.2.5 ships no `Package.swift` for iOS/macOS,
+so `pubspec.yaml` overrides it with a vendored copy in `packages/flutter_tts/`
+that adds one ([why and how to remove it](../../packages/flutter_tts/VENDORED.md)).
+`flutter build ios --no-codesign` and `flutter build macos` build without
+CocoaPods locally. If a build recreates `ios/Podfile` or `macos/Podfile`, a
+plugin lacks SPM support. Its Windows plugin needs `nuget.exe` on the PATH.
 
 Pull requests and main pushes run analysis/tests and produce a **debug-signed**
 APK artifact for testing. Exact `vMAJOR.MINOR.PATCH` tags produce signed APK,
@@ -102,6 +104,15 @@ if encryption features or dependencies change. See [Apple's declaration guidance
 Signed files are available in the `android-store` and `ios-store` workflow
 artifacts and the tagged GitHub release. GitHub release publication describes
 build availability, not store approval.
+
+## Native splash
+
+`flutter_native_splash` (config in `pubspec.yaml`) builds the Android, iOS and
+web launch screens from `assets/splash/`. To change them, run
+`python3 tool/icons/splash.py` and then `dart run flutter_native_splash:create`.
+After `create`, restore `ios/Runner/Info.plist` and `web/index.html` from Git
+and re-add only the splash parts: the generator nests the plist keys and
+reformats the HTML. Never run `flutter_launcher_icons`; the icons are made by hand.
 
 ## Validate without submitting
 

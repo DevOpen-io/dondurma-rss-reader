@@ -12,7 +12,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get appTitle => 'Lector de RSS';
 
   @override
-  String get appName => 'Dondurma Rss Reader';
+  String get appName => 'Dondurma RSS Reader';
 
   @override
   String get feedsTab => 'Fuentes';
@@ -453,7 +453,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get version => 'Versión';
 
   @override
-  String get versionDesc => 'Compilación actual de Dondurma Rss Reader';
+  String get versionDesc => 'Compilación actual de Dondurma RSS Reader';
 
   @override
   String get displayAndReadability => 'Pantalla y legibilidad';
@@ -1445,4 +1445,45 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get feedOptions => 'Opciones de la fuente';
+
+  @override
+  String get appIcon => 'Icono de la app';
+
+  @override
+  String get appIconDefault => 'Clásico';
+
+  @override
+  String get appIconDisco => 'Disco';
+
+  @override
+  String get appIconMelting => 'Derretido';
+
+  @override
+  String get appIconMidnight => 'Medianoche';
+
+  @override
+  String get appIconWinter => 'Invierno';
+
+  @override
+  String get appIconSummer => 'Verano';
+
+  @override
+  String get appIconBreakingNews => 'Última hora';
+
+  @override
+  String get appIconPastel => 'Pastel';
+
+  @override
+  String get appIconRetro => 'Retro 8 bits';
+
+  @override
+  String get appIconChangeFailed => 'No se pudo cambiar el icono de la app';
+
+  @override
+  String get appIconNoteAndroid =>
+      'El icono cambia cuando sales de la app; la pantalla de inicio puede tardar un momento en mostrarlo.';
+
+  @override
+  String get appIconNoteMacos =>
+      'Cambia el icono del Dock mientras la app está abierta. Finder mantiene el icono clásico.';
 }

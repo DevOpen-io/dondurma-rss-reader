@@ -20,6 +20,15 @@ FeedItem _item(String id) => FeedItem(
   link: 'https://a.test/$id',
 );
 
+/// An un-bookmark strips the durable record in the background, under a file
+/// lock beside the Hive boxes. Waits for it so tearDown never deletes the
+/// temp dir while that lock is being written.
+Future<void> _stripLanded(BookmarkProvider bookmarks, int before) async {
+  while (bookmarks.claimVersion == before) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
@@ -59,10 +68,12 @@ void main() {
     final reopened = BookmarkProvider();
     expect(reopened.tagsOf(_item('b')), ['later']);
 
+    final claims = bookmarks.claimVersion;
     bookmarks.toggleBookmark(_item('a')); // Removed: its tags go too.
     expect(bookmarks.allTags, ['later']);
     expect(bookmarks.tagFilter, isNull, reason: 'the filtered tag is gone');
     await bookmarks.persistBookmarks(); // The toggle saves in the background.
+    await _stripLanded(bookmarks, claims);
     bookmarks.dispose();
     reopened.dispose();
   });
@@ -113,8 +124,10 @@ void main() {
     bookmarks.selectTag('work');
     var notified = 0;
     bookmarks.addListener(() => notified++);
+    final claims = bookmarks.claimVersion;
 
     await bookmarks.removeBookmark(_item('a'));
+    await _stripLanded(bookmarks, claims);
 
     expect(bookmarks.allTags, isEmpty);
     expect(bookmarks.tagFilter, isNull);

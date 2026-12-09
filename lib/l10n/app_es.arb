@@ -1,7 +1,7 @@
 {
   "@@locale": "es",
   "appTitle": "Lector de RSS",
-  "appName": "Dondurma Rss Reader",
+  "appName": "Dondurma RSS Reader",
   "feedsTab": "Fuentes",
   "foldersTab": "Categorías",
   "bookmarksTab": "Marcadores",
@@ -134,7 +134,7 @@
   "allFeedsExist": "Todas las fuentes ya existen: no se importó nada nuevo.",
   "about": "Acerca de",
   "version": "Versión",
-  "versionDesc": "Compilación actual de Dondurma Rss Reader",
+  "versionDesc": "Compilación actual de Dondurma RSS Reader",
   "displayAndReadability": "Pantalla y legibilidad",
   "fontSize": "Tamaño de fuente",
   "fontSizeSmall": "Pequeño",
@@ -463,5 +463,18 @@
   "timeDaysShort": "{count} d",
   "swipeMarkedRead": "Marcado como leído",
   "swipeMarkedUnread": "Marcado como no leído",
-  "feedOptions": "Opciones de la fuente"
+  "feedOptions": "Opciones de la fuente",
+  "appIcon": "Icono de la app",
+  "appIconDefault": "Clásico",
+  "appIconDisco": "Disco",
+  "appIconMelting": "Derretido",
+  "appIconMidnight": "Medianoche",
+  "appIconWinter": "Invierno",
+  "appIconSummer": "Verano",
+  "appIconBreakingNews": "Última hora",
+  "appIconPastel": "Pastel",
+  "appIconRetro": "Retro 8 bits",
+  "appIconChangeFailed": "No se pudo cambiar el icono de la app",
+  "appIconNoteAndroid": "El icono cambia cuando sales de la app; la pantalla de inicio puede tardar un momento en mostrarlo.",
+  "appIconNoteMacos": "Cambia el icono del Dock mientras la app está abierta. Finder mantiene el icono clásico."
 }

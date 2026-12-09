@@ -1,0 +1,215 @@
+package io.devopen.dondurma
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * The Flutter activity. It has no launcher entry of its own: the launcher
+ * opens it through the `.MainActivity` alias (the default icon, the name the
+ * app's launcher entry has always had, so pinned icons survive updates) or a
+ * `.LauncherIcon_<id>` alias (Settings > App icon).
+ */
+class AppActivity : FlutterActivity() {
+    companion object {
+        // Text handed over by ShareActivity, read once (#67). It lives in
+        // memory only, so an activity recreated after process death or from
+        // Recents never sees an old share again.
+        @Volatile
+        var pendingShare: String? = null
+
+        // Distinct from the plugins' request codes (file_selector,
+        // share_plus); their results still go through super.
+        private const val SAVE_FILE_REQUEST = 7301
+
+        // The launcher icon picked in Settings, applied once the app leaves
+        // the screen: disabling the alias that started the task ends the
+        // task. Process-wide, so a recreated activity still applies it.
+        @Volatile
+        private var pendingIcon: Pair<String, List<String>>? = null
+    }
+
+    // Set while an activity started from here (save dialog, share sheet,
+    // browser, picker) covers the app: its onStop is not the user leaving.
+    private var childActivityOpen = false
+
+    private var shareChannel: MethodChannel? = null
+
+    // The bytes of an export waiting for the user to pick where it goes.
+    private var pendingSave: Pair<ByteArray, MethodChannel.Result>? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        shareChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "io.devopen.dondurma/share",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "initialText") {
+                    result.success(pendingShare)
+                    pendingShare = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
+        // Launcher icon (Settings > App icon): one activity-alias per icon in
+        // the manifest, exactly one enabled.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "io.devopen.dondurma/app_icon",
+        ).setMethodCallHandler { call, result ->
+            val ids = call.argument<List<String>>("ids")
+            if (ids.isNullOrEmpty()) {
+                result.error("args", "ids is required", null)
+                return@setMethodCallHandler
+            }
+            when (call.method) {
+                "currentIcon" -> result.success(currentIcon(ids))
+                "setIcon" -> {
+                    val id = call.argument<String>("id")
+                    if (id == null || id !in ids) {
+                        result.error("args", "unknown icon $id", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingIcon = id to ids
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        // Exports saved through the system "save as" dialog (Storage
+        // Access Framework): no storage permission, any provider.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "io.devopen.dondurma/files",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "saveFile") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (pendingSave != null) {
+                result.error("busy", "A save dialog is already open", null)
+                return@setMethodCallHandler
+            }
+            val name = call.argument<String>("name")
+            val mimeType = call.argument<String>("mimeType")
+            val bytes = call.argument<ByteArray>("bytes")
+            if (name == null || mimeType == null || bytes == null) {
+                result.error("args", "name, mimeType and bytes are required", null)
+                return@setMethodCallHandler
+            }
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+                putExtra(Intent.EXTRA_TITLE, name)
+            }
+            pendingSave = bytes to result
+            try {
+                startActivityForResult(intent, SAVE_FILE_REQUEST)
+            } catch (e: ActivityNotFoundException) {
+                pendingSave = null
+                result.error("unavailable", e.message, null)
+            }
+        }
+    }
+
+    // The default icon keeps the launcher entry's old name.
+    private fun iconAlias(id: String): ComponentName {
+        val pkg = AppActivity::class.java.`package`!!.name
+        val name = if (id == "default") "MainActivity" else "LauncherIcon_$id"
+        return ComponentName(this, "$pkg.$name")
+    }
+
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        childActivityOpen = true
+        try {
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (e: RuntimeException) {
+            childActivityOpen = false
+            throw e
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || childActivityOpen) return
+        val (id, ids) = pendingIcon ?: return
+        try {
+            setIcon(id, ids)
+            pendingIcon = null
+        } catch (e: Exception) {
+            // Kept pending; the saved choice is handed over again at launch.
+        }
+    }
+
+    // The new entry is enabled before the others go, so the app always has
+    // a launcher entry (ShareActivity and notifications resolve it).
+    // DONT_KILL_APP keeps the process alive; the launcher catches up on its
+    // own time. Setting a state a component already has is a no-op.
+    private fun setIcon(id: String, ids: List<String>) {
+        val pm = packageManager
+        pm.setComponentEnabledSetting(
+            iconAlias(id),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        for (other in ids) {
+            if (other == id) continue
+            pm.setComponentEnabledSetting(
+                iconAlias(other),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
+
+    // A theme alias is off unless enabled at runtime; the default one is on
+    // unless disabled. A themed entry wins if a switch was cut short.
+    private fun currentIcon(ids: List<String>): String {
+        val pm = packageManager
+        return ids.firstOrNull { id ->
+            id != "default" &&
+                pm.getComponentEnabledSetting(iconAlias(id)) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } ?: "default"
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != SAVE_FILE_REQUEST) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val (bytes, result) = pendingSave ?: return
+        pendingSave = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null) // cancelled
+            return
+        }
+        try {
+            contentResolver.openOutputStream(uri, "w").use { stream ->
+                checkNotNull(stream).write(bytes)
+            }
+            result.success(true)
+        } catch (e: Exception) {
+            result.success(false)
+        }
+    }
+
+    // A share while the app runs brings the task to the front.
+    override fun onResume() {
+        super.onResume()
+        childActivityOpen = false
+        val text = pendingShare ?: return
+        val channel = shareChannel ?: return
+        pendingShare = null
+        channel.invokeMethod("shared", text)
+    }
+}

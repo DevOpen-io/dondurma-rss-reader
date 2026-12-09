@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
 /// Saves a file where the user chooses in the Android system "save as"
-/// dialog (ACTION_CREATE_DOCUMENT, handled in `MainActivity`).
+/// dialog (ACTION_CREATE_DOCUMENT, handled in `AppActivity`).
 abstract final class DeviceFiles {
   static const _channel = MethodChannel('io.devopen.dondurma/files');
 

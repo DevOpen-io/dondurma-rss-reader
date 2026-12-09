@@ -4,10 +4,9 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:flex_color_scheme/flex_color_scheme.dart' show FlexScheme;
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:adblocker_webview/adblocker_webview.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:home_widget/home_widget.dart' hide callbackDispatcher;
@@ -21,6 +20,7 @@ import 'theme/app_fonts.dart';
 import 'theme/app_theme.dart';
 import 'package:flutter/gestures.dart';
 import 'router/app_router.dart';
+import 'services/app_icon_service.dart';
 import 'services/app_lifecycle_gate.dart';
 import 'services/article_preparation_service.dart';
 import 'services/article_record_store.dart';
@@ -120,7 +120,15 @@ void main() async {
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(
+          create: (_) {
+            final settings = SettingsProvider();
+            // Hive and the launcher icon agree before Settings shows it;
+            // macOS puts the Dock icon back.
+            unawaited(settings.syncAppIcon(AppIconService.instance));
+            return settings;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => SubscriptionProvider()),
         Provider<HostPacer>(create: (_) => HostPacer()),
         Provider<FeedBackoff>(create: (_) => FeedBackoff()),
@@ -375,13 +383,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           .toList(growable: false),
       localizationsDelegates: const [
         AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ],
       routerConfig: appRouter,
-      builder: (context, child) =>
-          AppToastHost(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => AppToastHost(
+        // skeletonizer still reads the legacy Material theme.
+        // ignore: deprecated_member_use
+        child: MaterialUiCompatibilityBridge(
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
     );
   }
 }

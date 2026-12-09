@@ -8,7 +8,7 @@ import '../utils/retry_after.dart';
 import '../utils/bounded_body.dart';
 import 'feed_backoff.dart';
 import 'feed_service.dart';
-import 'package:flutter/material.dart' hide Element;
+import 'package:material_ui/material_ui.dart' hide Element;
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' show parse;
 import 'package:html/dom.dart';
