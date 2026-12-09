@@ -6,10 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
-import io.devopen.dondurma.MainActivity
+import io.devopen.dondurma.AppActivity
 
 fun openAppIntent(context: Context, requestCode: Int): PendingIntent {
-    val intent = Intent(context, MainActivity::class.java).apply {
+    val intent = Intent(context, AppActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     return PendingIntent.getActivity(
@@ -29,7 +29,7 @@ fun openAppIntent(context: Context, requestCode: Int): PendingIntent {
 /// DISTINCT template — sharing one across collections makes the launcher bind it
 /// to the first widget, so other widgets' row clicks fall through to the root.
 fun articleClickTemplate(context: Context, appWidgetId: Int): PendingIntent {
-    val intent = Intent(context, MainActivity::class.java).apply {
+    val intent = Intent(context, AppActivity::class.java).apply {
         action = HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION
     }
     val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE

@@ -2,7 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/foundation.dart'
     show kIsWeb, TargetPlatform, defaultTargetPlatform;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../router/onboarding_state.dart';
 import 'package:provider/provider.dart';
@@ -24,6 +24,7 @@ import '../utils/time_format.dart';
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import '../widgets/adaptive_dialog.dart';
 import '../widgets/keyword_input_sheet.dart';
+import '../widgets/settings/app_icon_picker.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/constrained_width.dart';
 import '../theme/app_fonts.dart';
@@ -148,6 +149,8 @@ class SettingsScreen extends StatelessWidget {
               ),
             ],
           ),
+
+          const AppIconPicker(),
 
           SettingsSectionTitle(title: l10n.openInBrowser),
           Builder(

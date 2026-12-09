@@ -1,8 +1,10 @@
 import 'package:flex_color_scheme/flex_color_scheme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../services/app_icon_service.dart';
 import '../services/background_fetch_service.dart';
 import '../l10n/supported_languages.dart';
 import '../models/saved_search.dart';
@@ -70,6 +72,9 @@ class SettingsProvider extends ChangeNotifier {
   // (flat rows split by hairlines).
   String _articleListStyle = 'cards';
 
+  // Launcher icon, one of appIconIds. Device-bound: not in backups.
+  String _appIcon = defaultAppIcon;
+
   // ---------------------------------------------------------------------------
   // Getters
   // ---------------------------------------------------------------------------
@@ -117,6 +122,8 @@ class SettingsProvider extends ChangeNotifier {
   String get desktopReadingWidth => _desktopReadingWidth;
 
   String get articleListStyle => _articleListStyle;
+
+  String get appIcon => _appIcon;
 
   // ---------------------------------------------------------------------------
   // Hive box accessor
@@ -240,6 +247,9 @@ class SettingsProvider extends ChangeNotifier {
     );
 
     _articleListStyle = _box.get('articleListStyle', defaultValue: 'cards');
+
+    final savedIcon = _box.get('appIcon');
+    _appIcon = appIconIds.contains(savedIcon) ? savedIcon : defaultAppIcon;
 
     notifyListeners();
   }
@@ -516,6 +526,56 @@ class SettingsProvider extends ChangeNotifier {
     if (style != 'cards' && style != 'list') return;
     _articleListStyle = style;
     await _store('articleListStyle', style);
+  }
+
+  /// Switches the launcher icon to [id]. The platform goes first; the choice
+  /// is kept only once it took, so a refusal leaves the old icon selected.
+  /// Android answers at once and swaps the launcher entry when the app goes
+  /// to the background, so the running task is not ended.
+  Future<bool> changeAppIcon(String id, AppIconService service) async {
+    if (!appIconIds.contains(id)) return false;
+    try {
+      await service.setIcon(id);
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+    _appIcon = id;
+    await _store('appIcon', id);
+    return true;
+  }
+
+  /// Run once at launch. macOS forgets the Dock icon on quit, so the saved
+  /// one is applied again. On Android a saved choice the launcher does not
+  /// show yet (the app was killed before it reached the background) is
+  /// handed over again for the next time the app leaves the screen. On iOS,
+  /// and on Android with nothing saved (a reset), the icon the system shows
+  /// wins.
+  Future<void> syncAppIcon(AppIconService service) async {
+    if (PlatformCaps.isMacOS) {
+      if (_appIcon == defaultAppIcon) return;
+      await _applyAppIcon(service);
+      return;
+    }
+    final current = await service.currentIcon();
+    if (current == null || current == _appIcon) return;
+    if (PlatformCaps.isAndroid && _box.containsKey('appIcon')) {
+      await _applyAppIcon(service);
+      return;
+    }
+    _appIcon = current;
+    await _store('appIcon', current);
+  }
+
+  Future<void> _applyAppIcon(AppIconService service) async {
+    try {
+      await service.setIcon(_appIcon);
+    } on PlatformException {
+      // The icon shown now stays; the choice is kept for the next launch.
+    } on MissingPluginException {
+      // Same.
+    }
   }
 
   static List<SavedSearch> _decodeSavedSearches(Object? raw) => [

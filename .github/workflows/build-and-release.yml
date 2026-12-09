@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: '3.47.4'
+  FLUTTER_VERSION: '3.50.2'
   FASTLANE_SKIP_UPDATE_CHECK: 'true'
   FASTLANE_HIDE_CHANGELOG: 'true'
 

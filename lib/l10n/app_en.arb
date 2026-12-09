@@ -1,7 +1,7 @@
 {
   "@@locale": "en",
   "appTitle": "RSS Reader",
-  "appName": "Dondurma Rss Reader",
+  "appName": "Dondurma RSS Reader",
   "feedsTab": "Feeds",
   "foldersTab": "Categories",
   "bookmarksTab": "Bookmarks",
@@ -211,7 +211,7 @@
   "allFeedsExist": "All feeds already exist — nothing new imported.",
   "about": "About",
   "version": "Version",
-  "versionDesc": "Current build of Dondurma Rss Reader",
+  "versionDesc": "Current build of Dondurma RSS Reader",
   "displayAndReadability": "Display & Readability",
   "fontSize": "Font Size",
   "fontSizeSmall": "Small",
@@ -659,5 +659,18 @@
   },
   "swipeMarkedRead": "Marked as read",
   "swipeMarkedUnread": "Marked as unread",
-  "feedOptions": "Feed options"
+  "feedOptions": "Feed options",
+  "appIcon": "App icon",
+  "appIconDefault": "Classic",
+  "appIconDisco": "Disco",
+  "appIconMelting": "Melting",
+  "appIconMidnight": "Midnight",
+  "appIconWinter": "Winter",
+  "appIconSummer": "Summer",
+  "appIconBreakingNews": "Breaking news",
+  "appIconPastel": "Pastel",
+  "appIconRetro": "Retro 8-bit",
+  "appIconChangeFailed": "Couldn't change the app icon",
+  "appIconNoteAndroid": "The icon changes after you leave the app; your home screen may take a moment to show it.",
+  "appIconNoteMacos": "Changes the Dock icon while the app is open. Finder keeps the classic icon."
 }

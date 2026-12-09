@@ -45,7 +45,7 @@ abstract final class PlatformCaps {
   static bool get supportsShareSheet => isMobile;
 
   /// Exports can be saved through the system "save as" dialog (Storage
-  /// Access Framework, `MainActivity`'s files channel) besides the share
+  /// Access Framework, `AppActivity`'s files channel) besides the share
   /// sheet. iOS offers Save to Files inside its share sheet.
   static bool get supportsSaveToDevice => isAndroid;
 

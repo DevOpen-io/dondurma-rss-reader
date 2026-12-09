@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flex_color_scheme/flex_color_scheme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_fonts.dart';
 
@@ -160,7 +160,10 @@ class AppThemeBuilder {
   // Secondary and tertiary come from the primary hue: some schemes pair
   // their color with an unrelated one (amber with blue), which put a blue
   // tonal button on an amber screen.
-  static const _keyColors = FlexKeyColors(useKeyColors: true);
+  static const _keyColors = FlexKeyColors(
+    useKeyColors: true,
+    useExpressiveOnContainerColors: false,
+  );
 
   /// Controls follow the theme color rather than the scheme's secondary, so
   /// a chosen color shows wherever something is selected or switched on.
@@ -193,7 +196,9 @@ class AppThemeBuilder {
         ? FlexColorScheme.light(
             scheme: scheme,
             keyColors: _keyColors,
-            tones: FlexTones.chroma(Brightness.light),
+            tones: FlexTones.chroma(
+              Brightness.light,
+            ).copyWith(surfaceTintTone: 40),
             surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
             blendLevel: _lightBlend,
             subThemesData: _subThemes,
@@ -207,7 +212,7 @@ class AppThemeBuilder {
             // the light dark-mode tone; a floor keeps it a color.
             tones: FlexTones.chroma(
               Brightness.dark,
-            ).copyWith(primaryMinChroma: 30),
+            ).copyWith(primaryMinChroma: 30, surfaceTintTone: 80),
             surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
             blendLevel: _darkBlend,
             subThemesData: _subThemes,

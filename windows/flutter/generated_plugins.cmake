@@ -7,8 +7,8 @@ list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
   flutter_tts
   screen_retriever_windows
-  share_plus
   url_launcher_windows
+  share_plus
   window_manager
 )
 

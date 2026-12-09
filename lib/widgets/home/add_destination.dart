@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The add action in the middle of the bottom navigation: always there, in
 /// the theme color, named for what it adds on the current tab. It is not a

@@ -1,7 +1,7 @@
 {
   "@@locale": "tr",
   "appTitle": "RSS Okuyucu",
-  "appName": "Dondurma Rss Reader",
+  "appName": "Dondurma RSS Reader",
   "feedsTab": "Haberler",
   "foldersTab": "Kategoriler",
   "bookmarksTab": "Yer İşaretleri",
@@ -134,7 +134,7 @@
   "allFeedsExist": "Tüm kaynaklar zaten mevcut — içe aktarılacak yeni kaynak yok.",
   "about": "Hakkında",
   "version": "Sürüm",
-  "versionDesc": "Dondurma Rss Reader güncel derlemesi",
+  "versionDesc": "Dondurma RSS Reader güncel derlemesi",
   "displayAndReadability": "Görünüm ve Okunabilirlik",
   "fontSize": "Yazı Tipi Boyutu",
   "fontSizeSmall": "Küçük",
@@ -463,5 +463,18 @@
   "timeDaysShort": "{count} g",
   "swipeMarkedRead": "Okundu olarak işaretlendi",
   "swipeMarkedUnread": "Okunmadı olarak işaretlendi",
-  "feedOptions": "Kaynak seçenekleri"
+  "feedOptions": "Kaynak seçenekleri",
+  "appIcon": "Uygulama simgesi",
+  "appIconDefault": "Klasik",
+  "appIconDisco": "Disko",
+  "appIconMelting": "Eriyen",
+  "appIconMidnight": "Gece yarısı",
+  "appIconWinter": "Kış",
+  "appIconSummer": "Yaz",
+  "appIconBreakingNews": "Son dakika",
+  "appIconPastel": "Pastel",
+  "appIconRetro": "Retro 8-bit",
+  "appIconChangeFailed": "Uygulama simgesi değiştirilemedi",
+  "appIconNoteAndroid": "Simge, uygulamadan çıkınca değişir; ana ekranda görünmesi biraz sürebilir.",
+  "appIconNoteMacos": "Uygulama açıkken Dock simgesini değiştirir. Finder klasik simgeyi gösterir."
 }

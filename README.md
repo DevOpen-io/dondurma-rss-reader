@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/Logo.png" width="160" alt="Dondurma RSS Reader logo" /></p>
+<p align="center"><img src="assets/Logo_rounded.png" width="160" alt="Dondurma RSS Reader logo" /></p>
 
 # Dondurma RSS Reader
 

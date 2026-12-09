@@ -1,0 +1,4 @@
+• Dondurma maskotumuzla yeni uygulama simgesi
+• Ayarlar'dan uygulama simgeni seç: Disko, Eriyen, Gece yarısı, Kış, Yaz, Son dakika, Pastel veya Retro 8-bit
+• Yeni açılış ekranı
+• "RSS" artık her yerde doğru yazılıyor
