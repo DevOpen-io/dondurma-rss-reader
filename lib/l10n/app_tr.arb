@@ -110,6 +110,7 @@
   "clearCache": "Önbelleği Temizle",
   "clearCacheDesc": "Alan açmak için geçici saklanan yazı metinlerini ve görselleri temizler. Yer imleri korunur. Önbellek sınırı sıfırın üstündeyse içerik bir sonraki yenilemede yeniden hazırlanabilir.",
   "cacheClearedSuccess": "Önbellek başarıyla temizlendi.",
+  "cacheClearFailed": "Önbelleğin tamamı temizlenemedi. Lütfen tekrar deneyin.",
   "syncBackground": "Otomatik Senkronizasyon",
   "syncBackgroundDesc": "Yeni makaleleri uygulamada ve arka planda otomatik getir",
   "exportSubscriptions": "Abonelikleri Dışa Aktar (OPML)",

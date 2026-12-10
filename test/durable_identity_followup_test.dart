@@ -395,7 +395,7 @@ void main() {
           records: records,
           preparation: service,
         );
-        Future<Set<ArticleRef>> reconcile(List<FeedItem> items) =>
+        Future<MembershipPass> reconcile(List<FeedItem> items) =>
             membership.reconcile(
               items: items,
               isBookmarked: (_) => false,

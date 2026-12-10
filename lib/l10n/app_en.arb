@@ -170,6 +170,7 @@
   "clearCache": "Clear Cache",
   "clearCacheDesc": "Clears temporarily stored article text and media to free up space. Bookmarks are kept. If the cache limit stays above zero, content may be prepared again on the next refresh.",
   "cacheClearedSuccess": "Cache cleared successfully.",
+  "cacheClearFailed": "Couldn't clear the whole cache. Please try again.",
   "syncBackground": "Automatic Sync",
   "syncBackgroundDesc": "Automatically fetch new articles in the app and in the background",
   "exportSubscriptions": "Export Subscriptions (OPML)",

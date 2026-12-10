@@ -2036,8 +2036,10 @@ class FeedProvider extends ChangeNotifier {
 
   /// Clears all cached offline articles — temp membership included (#40):
   /// records keep other owners and contents; the sweep reclaims the bytes
-  /// that lose their last owner.
-  Future<void> clearCache() async {
+  /// that lose their last owner. Returns false when a temp claim could not
+  /// be durably removed (even after the pass's retry): the caller must not
+  /// report the cache as cleared.
+  Future<bool> clearCache() async {
     _cacheGeneration++;
     _refreshPublishTimer?.cancel();
     _refreshPublishTimer = null;
@@ -2055,7 +2057,7 @@ class FeedProvider extends ChangeNotifier {
     // Cross-isolate fence on the RECORD side too: a background task's
     // fenced mutations captured before this bump are now rejected, so an
     // in-flight bg reconcile can't re-add owners the strip removes (#40).
-    await ArticleRecordStore.of(_box).bumpEpoch();
+    final fenced = await ArticleRecordStore.of(_box).bumpEpoch();
     // The strip rides the save chain: an in-flight write's step-4
     // registrations must finish BEFORE owners are removed, or a queued
     // registerArticle would resurrect the owner the strip just dropped.
@@ -2075,8 +2077,11 @@ class FeedProvider extends ChangeNotifier {
         epoch: stripEpoch,
       );
     });
-    _saveChain = run.catchError((_) => <ArticleRef>{});
-    await run.catchError((_) => <ArticleRef>{});
+    _saveChain = run.then((_) {}, onError: (_) {});
+    final pass = await run.then<MembershipPass?>(
+      (pass) => pass,
+      onError: (_) => null,
+    );
     // The strip just released every tempCache claim — collect the bytes
     // that are now unreferenced (#40: clearCache frees temp-only media).
     // The predicate reads the LIVE bookmark set at commit time so a claim
@@ -2089,6 +2094,9 @@ class FeedProvider extends ChangeNotifier {
         .ignore();
     unawaited(_refreshArticleStatuses());
     if (!_disposed) notifyListeners();
+    // A pass fenced by a racing reset also counts as not cleared: its
+    // epoch read may itself have failed, refusing every strip.
+    return fenced && pass != null && pass.settled;
   }
 
   /// Clears all feed data, caches, and read states, resetting to default.

@@ -12,8 +12,14 @@ mixin DelegatingJournal implements ArchiveJournal {
   ArchiveJournal get _journal => journalDelegate as ArchiveJournal;
 
   @override
-  Future<JournalLoad> loadJournal({required int schema}) =>
-      _journal.loadJournal(schema: schema);
+  Future<JournalLoad> loadJournal({required int schema, bool shared = false}) =>
+      _journal.loadJournal(schema: schema, shared: shared);
+
+  @override
+  Future<ExclusiveResult<T>> runShared<T>(
+    Future<T> Function() action, {
+    required bool wait,
+  }) => _journal.runShared(action, wait: wait);
 
   @override
   Future<({bool exists, int? generation})> readSnapshotGeneration() =>

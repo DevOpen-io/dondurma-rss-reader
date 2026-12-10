@@ -201,7 +201,7 @@ class BookmarkProvider extends ChangeNotifier {
           expectedEpoch: epoch,
           claimCheck: claimStillLive,
         );
-        if (result == StoreWriteResult.failed && claimStillLive()) {
+        if (result.retryable && claimStillLive()) {
           result = await prep.registerArticle(
             item,
             const {'bookmark'},
@@ -243,7 +243,7 @@ class BookmarkProvider extends ChangeNotifier {
             : await _recordStore.mutate(ref, _stripBookmarkMutation(ref));
         // Fenced by a reset: nothing landed, and the new era owns cleanup.
         if (result == StoreWriteResult.rejected) return;
-        if (result != StoreWriteResult.failed) {
+        if (result == StoreWriteResult.applied) {
           // Claim is durable now — listeners may re-derive status labels.
           _claimLanded();
           // The record may have just become ownerless — release its bytes.
@@ -335,7 +335,7 @@ class BookmarkProvider extends ChangeNotifier {
           // One immediate retry on storage failure — a rejected/failed
           // register would otherwise leave a bookmark with no durable
           // record and no later reconciliation.
-          if (result == StoreWriteResult.failed && claimStillLive()) {
+          if (result.retryable && claimStillLive()) {
             result = await prep.registerArticle(
               updatedItem,
               const {'bookmark'},

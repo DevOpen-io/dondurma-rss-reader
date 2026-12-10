@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:hive_ce/hive.dart';
 
@@ -14,11 +15,31 @@ import 'observed_article_persistence_stub.dart'
 /// oversize) — durable, never retried automatically.
 enum MediaState { pending, ready, failed, gone }
 
-/// Outcome of a mutation on [ArticleRecordStore]: [applied] the write
-/// landed, [rejected] the fence or contract refused it (drop the write),
-/// [failed] the lock timed out, storage errored, or persisted state was
-/// undecodable (retry later is reasonable — nothing was written).
-enum StoreWriteResult { applied, rejected, failed }
+/// Outcome of a mutation on [ArticleRecordStore]:
+/// - [applied]: durably committed (flushed) before this was returned.
+/// - [rejected]: the lifecycle fence or the contract refused it; nothing
+///   was written — drop the write.
+/// - [failed]: not committed — the lock timed out, storage errored and the
+///   write was rolled back, or the persisted state is undecodable. A retry
+///   later is reasonable; mutations are re-planned on current state, so a
+///   retry is idempotent.
+/// - [unknown]: the flush failed AND its rollback failed — the write may
+///   or may not survive, and may become visible later. Treat it like
+///   [failed] (retry: idempotent), never as success.
+enum StoreWriteResult {
+  applied,
+  rejected,
+  failed,
+  unknown;
+
+  /// Not committed for certain or possibly not committed: worth a retry.
+  bool get retryable => this == failed || this == unknown;
+}
+
+/// A failed append whose rollback failed too: the outcome is unknown.
+class _UnknownOutcome implements Exception {
+  const _UnknownOutcome();
+}
 
 /// One downloaded media artifact referenced by an article record's manifest.
 class MediaEntry {
@@ -467,11 +488,38 @@ class ArticleRecordStore {
       final state = _state;
       final generation = _generation;
       final offset = _offset;
-      final snapshot = await journal.readSnapshotGeneration();
+      Future<
+        (
+          ({bool exists, int? generation}),
+          ({int? generation, Uint8List bytes, int length})?,
+        )
+      >
+      readFiles() async {
+        final snapshot = await journal.readSnapshotGeneration();
+        final current =
+            state != null &&
+            snapshot.exists &&
+            snapshot.generation == generation;
+        return (snapshot, current ? await journal.readLogTail(offset) : null);
+      }
+
+      final ({bool exists, int? generation}) snapshot;
+      final ({int? generation, Uint8List bytes, int length})? tail;
+      if (locked) {
+        (snapshot, tail) = await readFiles();
+      } else {
+        // Lock-free readers read the files under the reader lock, so they
+        // never see a frame whose append is still in flight (it may yet
+        // fail and be rolled back). A cached view does not wait: while a
+        // writer holds the lock it is the committed state as of the last
+        // catch-up.
+        final read = await journal.runShared(readFiles, wait: state == null);
+        if (!read.acquired) return state;
+        (snapshot, tail) = read.value!;
+      }
       if (state != null &&
           snapshot.exists &&
           snapshot.generation == generation) {
-        final tail = await journal.readLogTail(offset);
         if (!identical(state, _state) ||
             generation != _generation ||
             offset != _offset) {
@@ -550,7 +598,10 @@ class ArticleRecordStore {
     required bool locked,
     required bool normalized,
   }) async {
-    final load = await journal.loadJournal(schema: schemaVersion);
+    final load = await journal.loadJournal(
+      schema: schemaVersion,
+      shared: !locked,
+    );
     if (load.snapshotMissing) {
       if (!locked) {
         // Whether an older archive exists is decided under the lock: reading
@@ -661,8 +712,11 @@ class ArticleRecordStore {
     } catch (_) {
       _invalidate();
       try {
+        // Flushed: the rollback is durable, so the write is not committed.
         await journal.truncateLog(start);
-      } catch (_) {}
+      } catch (_) {
+        throw const _UnknownOutcome();
+      }
       rethrow;
     }
     if (!identical(state, _state) || generation != _generation) {
@@ -671,7 +725,13 @@ class ArticleRecordStore {
     }
     final end = start + frame.length;
     if (_offset == start) {
-      applyJournalDelta(state, delta);
+      try {
+        applyJournalDelta(state, delta);
+      } catch (_) {
+        // The frame is durable; only the cache is in doubt — reload it.
+        _invalidate();
+        return;
+      }
       _offset = end;
     } else if (_offset != end) {
       _invalidate();
@@ -818,6 +878,8 @@ class ArticleRecordStore {
         return planned.result;
       });
       return result.acquired ? result.value! : StoreWriteResult.failed;
+    } on _UnknownOutcome {
+      return StoreWriteResult.unknown;
     } catch (_) {
       return StoreWriteResult.failed;
     }

@@ -727,6 +727,12 @@ abstract class AppLocalizations {
   /// **'Cache cleared successfully.'**
   String get cacheClearedSuccess;
 
+  /// No description provided for @cacheClearFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t clear the whole cache. Please try again.'**
+  String get cacheClearFailed;
+
   /// No description provided for @syncBackground.
   ///
   /// In en, this message translates to:

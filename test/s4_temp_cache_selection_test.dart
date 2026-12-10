@@ -93,7 +93,7 @@ void main() {
     limit: limit,
     fullTextFor: (_) => fullText,
     now: now,
-  )).map((r) => r.id).toSet();
+  )).selected.map((r) => r.id).toSet();
 
   final day = DateTime.utc(2026, 1, 10, 12);
 

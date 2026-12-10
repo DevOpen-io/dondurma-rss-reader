@@ -23,7 +23,20 @@ abstract interface class ObservedArticlePersistence {
 /// Every method that changes files runs inside [ObservedArticlePersistence.runExclusive].
 abstract interface class ArchiveJournal {
   /// Snapshot + replayed log. Large archives decode off the calling isolate.
-  Future<JournalLoad> loadJournal({required int schema});
+  /// [shared]: the files are read under the reader lock ([runShared]) — for
+  /// callers outside [ObservedArticlePersistence.runExclusive]; decoding
+  /// happens after it is released. Throws when the lock stays busy.
+  Future<JournalLoad> loadJournal({required int schema, bool shared = false});
+
+  /// Runs [action] under the reader lock: it excludes writers, so no append
+  /// is in flight and every complete log frame it reads is committed (its
+  /// flush succeeded, or a failed one was rolled back). Never call it inside
+  /// [ObservedArticlePersistence.runExclusive]. [wait] false: one attempt —
+  /// a busy lock times out at once.
+  Future<ExclusiveResult<T>> runShared<T>(
+    Future<T> Function() action, {
+    required bool wait,
+  });
 
   /// Whether the snapshot exists, and the generation its first bytes name
   /// (null when they name none: legacy or foreign content).

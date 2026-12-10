@@ -130,7 +130,7 @@ class ArticleCleanupService {
           return current.copyWith(owners: owners);
         },
       );
-      if (result == StoreWriteResult.failed) failed = true;
+      if (result.retryable) failed = true;
     }
 
     // Ownership is re-checked inside the locked batch: a claim that landed
@@ -163,7 +163,7 @@ class ArticleCleanupService {
       );
       if (result == StoreWriteResult.applied) {
         tombstoned += fenced;
-      } else if (result == StoreWriteResult.failed) {
+      } else if (result.retryable) {
         failed = true;
       }
     }

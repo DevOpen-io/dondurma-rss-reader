@@ -469,9 +469,9 @@ class _CountingLoads
   ObservedArticlePersistence get journalDelegate => _inner;
 
   @override
-  Future<JournalLoad> loadJournal({required int schema}) {
+  Future<JournalLoad> loadJournal({required int schema, bool shared = false}) {
     loads++;
-    return super.loadJournal(schema: schema);
+    return super.loadJournal(schema: schema, shared: shared);
   }
 
   @override

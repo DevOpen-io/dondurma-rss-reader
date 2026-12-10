@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/file.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 #endif
 
@@ -28,7 +29,7 @@ struct lifecycle_mutex {
 #endif
 };
 
-LIFECYCLE_EXPORT int lifecycle_mutex_abi(void) { return 1; }
+LIFECYCLE_EXPORT int lifecycle_mutex_abi(void) { return 2; }
 LIFECYCLE_EXPORT void *lifecycle_allocate(size_t size) { return malloc(size); }
 LIFECYCLE_EXPORT void lifecycle_free(void *pointer) { free(pointer); }
 
@@ -102,6 +103,27 @@ LIFECYCLE_EXPORT int lifecycle_mutex_try_lock(void *pointer) {
 #endif
 }
 
+// Shared (reader) counterpart of lifecycle_mutex_try_lock: any number of
+// shared holders, excluded by an exclusive one. Same return contract.
+LIFECYCLE_EXPORT int lifecycle_mutex_try_lock_shared(void *pointer) {
+  struct lifecycle_mutex *mutex = pointer;
+#ifdef _WIN32
+  OVERLAPPED overlapped = {0};
+  if (LockFileEx(mutex->handle, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                 &overlapped)) {
+    return 1;
+  }
+  DWORD error = GetLastError();
+  if (error == ERROR_LOCK_VIOLATION || error == ERROR_IO_PENDING) return 0;
+  return -(int)error;
+#else
+  if (flock(mutex->fd, LOCK_SH | LOCK_NB) == 0) return 1;
+  int error = errno;
+  if (error == EWOULDBLOCK || error == EAGAIN || error == EINTR) return 0;
+  return -error;
+#endif
+}
+
 // NativeFinalizer-compatible signature. Closing releases the kernel lock; no
 // clock, owner-age estimate or removal of another owner's lock is involved.
 LIFECYCLE_EXPORT void lifecycle_mutex_close(void *pointer) {
@@ -134,5 +156,28 @@ LIFECYCLE_EXPORT int lifecycle_sync_directory(const char *path) {
   int error = result < 0 ? -errno : 0;
   close(fd);
   return error;
+#endif
+}
+
+// Bytes available to this process on the volume holding [path]; negative
+// error code on failure.
+LIFECYCLE_EXPORT long long lifecycle_free_bytes(const char *path) {
+#ifdef _WIN32
+  wchar_t *wide = lifecycle_wide(path);
+  if (wide == NULL) return -1;
+  ULARGE_INTEGER available;
+  BOOL ok = GetDiskFreeSpaceExW(wide, &available, NULL, NULL);
+  DWORD error = ok ? 0 : GetLastError();
+  free(wide);
+  if (!ok) return -(long long)error;
+  return (long long)available.QuadPart;
+#else
+  struct statvfs stats;
+  int result;
+  do {
+    result = statvfs(path, &stats);
+  } while (result < 0 && errno == EINTR);
+  if (result < 0) return -(long long)errno;
+  return (long long)stats.f_bavail * (long long)stats.f_frsize;
 #endif
 }

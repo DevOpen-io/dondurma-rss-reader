@@ -1,0 +1,216 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:ice_cream_rss_reader/services/article_identity.dart';
+import 'package:ice_cream_rss_reader/services/article_record_store.dart';
+import 'package:ice_cream_rss_reader/services/observed_article_persistence.dart';
+import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+
+import 'support/delegating_journal.dart';
+
+/// Phase 3 addendum B: what a lock-free reader may observe while a writer's
+/// append is in flight, fails, or is rolled back.
+void main() {
+  late Directory dir;
+  late File snapshot;
+
+  const feed = 'https://example.com/feed.xml';
+  ArticleRef ref(String id) => ArticleRef(feed, id);
+  ArticleRecord record(String id, String title) => ArticleRecord(
+    id: id,
+    feedUrl: feed,
+    title: title,
+    owners: const {'bookmark'},
+    generation: 1,
+  );
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('journal_visibility_test_');
+    snapshot = File('${dir.path}/feeds.hive.article-archive.v3.json');
+  });
+
+  tearDown(() {
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
+  ArticleRecordStore plain() =>
+      ArticleRecordStore(KernelLockedArchivePersistence(stateFile: snapshot));
+
+  /// A writer whose next append reaches the file, lets [whileWritten] run,
+  /// then fails its flush; [truncateFails] also breaks the rollback.
+  ({ArticleRecordStore store, _FlushFails journal}) failing({
+    required Future<void> Function() whileWritten,
+    bool truncateFails = false,
+  }) {
+    final journal = _FlushFails(
+      KernelLockedArchivePersistence(stateFile: snapshot),
+      whileWritten: whileWritten,
+      truncateFails: truncateFails,
+    );
+    return (store: ArticleRecordStore(journal), journal: journal);
+  }
+
+  // Titles of equal length make the committed frame exactly as long as the
+  // reverted one, so byte offsets alone cannot tell them apart.
+  for (final readBetween in [false, true]) {
+    for (final committed in ['short', 'samelen!', 'a much longer title']) {
+      test(
+        'a reverted append is never shown, nor hides the next commit '
+        '(next frame "$committed", reader reads in between: $readBetween)',
+        () async {
+          await plain().write(record('a', 'initial'));
+          final reader = plain();
+          expect((await reader.read(ref('a')))!.title, 'initial');
+
+          String? seenMidAppend;
+          final writer = failing(
+            whileWritten: () async {
+              seenMidAppend = (await reader.read(ref('a')))?.title;
+            },
+          );
+          expect(
+            await writer.store.write(record('a', 'reverted')),
+            StoreWriteResult.failed,
+          );
+          // Not durable, never acknowledged: no reader may see it.
+          expect(seenMidAppend, 'initial');
+          if (readBetween) {
+            expect((await reader.read(ref('a')))!.title, 'initial');
+          }
+
+          expect(
+            await plain().write(record('a', committed)),
+            StoreWriteResult.applied,
+          );
+          expect((await reader.read(ref('a')))!.title, committed);
+          // A reader that writes next must not cut the committed frame.
+          expect(
+            await reader.write(record('b', 'other')),
+            StoreWriteResult.applied,
+          );
+          expect((await plain().read(ref('a')))!.title, committed);
+          expect((await plain().read(ref('b')))!.title, 'other');
+        },
+      );
+    }
+  }
+
+  test(
+    'a reader with a view does not wait for a writer; a cold one does',
+    () async {
+      await plain().write(record('a', 'initial'));
+      final warm = plain();
+      expect((await warm.read(ref('a')))!.title, 'initial');
+
+      final release = Completer<void>();
+      final held = Completer<void>();
+      final writer = KernelLockedArchivePersistence(stateFile: snapshot);
+      final holding = writer.runExclusive(() async {
+        held.complete();
+        await release.future;
+      });
+      await held.future;
+      // Lock held (an append or a compaction in flight): the warm reader
+      // answers from its committed view at once.
+      expect((await warm.read(ref('a')))!.title, 'initial');
+      var coldDone = false;
+      final cold = plain().read(ref('a')).then((r) {
+        coldDone = true;
+        return r;
+      });
+      await pumpEventQueue();
+      expect(coldDone, isFalse);
+      release.complete();
+      await holding;
+      expect((await cold)!.title, 'initial');
+    },
+  );
+
+  test('a frame flushed but never acknowledged survives a restart', () async {
+    await plain().write(record('a', 'initial'));
+    // The writer died after its flush, before reporting success: the
+    // complete frame is committed and every later load replays it.
+    final journal = _FlushFails(
+      KernelLockedArchivePersistence(stateFile: snapshot),
+      whileWritten: () async {},
+      truncateFails: false,
+    );
+    final log = File('${snapshot.path}.log');
+    final before = log.lengthSync();
+    await plain().write(record('a', 'flushed'));
+    expect(log.lengthSync(), greaterThan(before));
+    expect(
+      (await ArticleRecordStore(journal).read(ref('a')))!.title,
+      'flushed',
+    );
+    expect((await plain().read(ref('a')))!.title, 'flushed');
+  });
+
+  test('a rollback that fails reports an unknown outcome', () async {
+    await plain().write(record('a', 'initial'));
+    final writer = failing(whileWritten: () async {}, truncateFails: true);
+    expect(
+      await writer.store.write(record('a', 'maybe')),
+      StoreWriteResult.unknown,
+    );
+    // Whatever the outcome, the archive stays readable and writable.
+    final title = (await plain().read(ref('a')))!.title;
+    expect(title, anyOf('initial', 'maybe'));
+    expect(await plain().write(record('b', 'next')), StoreWriteResult.applied);
+    expect((await plain().read(ref('b')))!.title, 'next');
+  });
+}
+
+class _FlushFails with DelegatingJournal implements ObservedArticlePersistence {
+  _FlushFails(
+    this.delegate, {
+    required this.whileWritten,
+    required this.truncateFails,
+  });
+
+  final FileObservedArticlePersistence delegate;
+  final Future<void> Function() whileWritten;
+  final bool truncateFails;
+  bool _failed = false;
+
+  @override
+  ObservedArticlePersistence get journalDelegate => delegate;
+
+  @override
+  Future<String?> read() => delegate.read();
+
+  @override
+  Future<void> write(String value) => delegate.write(value);
+
+  @override
+  Future<ExclusiveResult<T>> runExclusive<T>(Future<T> Function() action) =>
+      delegate.runExclusive(action);
+
+  @override
+  Future<void> appendLog(Uint8List frame) async {
+    if (_failed) return super.appendLog(frame);
+    _failed = true;
+    // The bytes reach the file (page cache); only the flush fails.
+    final file = await delegate.logFile.open(mode: FileMode.append);
+    try {
+      await file.writeFrom(frame);
+    } finally {
+      await file.close();
+    }
+    await whileWritten();
+    throw const FileSystemException('fsync failed (injected)');
+  }
+
+  @override
+  Future<void> truncateLog(int length) async {
+    if (truncateFails) {
+      throw const FileSystemException('truncate failed (injected)');
+    }
+    return super.truncateLog(length);
+  }
+}

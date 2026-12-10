@@ -357,6 +357,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheClearedSuccess => 'Cache cleared successfully.';
 
   @override
+  String get cacheClearFailed =>
+      'Couldn\'t clear the whole cache. Please try again.';
+
+  @override
   String get syncBackground => 'Automatic Sync';
 
   @override

@@ -351,6 +351,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get cacheClearedSuccess => 'Önbellek başarıyla temizlendi.';
 
   @override
+  String get cacheClearFailed =>
+      'Önbelleğin tamamı temizlenemedi. Lütfen tekrar deneyin.';
+
+  @override
   String get syncBackground => 'Otomatik Senkronizasyon';
 
   @override

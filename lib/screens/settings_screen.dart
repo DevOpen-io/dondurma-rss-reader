@@ -615,11 +615,15 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: l10n.clearCacheDesc,
                 iconColor: theme.colorScheme.error,
                 onTap: () async {
-                  await context.read<FeedProvider>().clearCache();
+                  final cleared = await context
+                      .read<FeedProvider>()
+                      .clearCache();
                   if (context.mounted) {
                     showAppToast(
-                      l10n.cacheClearedSuccess,
-                      type: AppToastType.success,
+                      cleared
+                          ? l10n.cacheClearedSuccess
+                          : l10n.cacheClearFailed,
+                      type: cleared ? AppToastType.success : AppToastType.error,
                     );
                   }
                 },

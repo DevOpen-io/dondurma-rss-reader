@@ -36,7 +36,9 @@ class TempCacheMembership {
   final ArticleRecordStore _records;
   final ArticlePreparationService _preparation;
 
-  /// Recomputes temp membership and returns the selected source instances.
+  /// Recomputes temp membership. The result's [MembershipPass.selected] is
+  /// the logical membership; [MembershipPass.unsettled] names every instance
+  /// whose durable state may still differ from it (see [MembershipPass]).
   ///
   /// [items] is the raw candidate list (view filters never apply here;
   /// permanent keyword exclusions do). [fullTextFor] resolves each feed's
@@ -47,7 +49,7 @@ class TempCacheMembership {
   /// resurrecting members the reset just wiped (#40).
   /// [isBookmarked] is the caller's bookmark verdict per instance —
   /// bookmarked articles never consume a temp slot.
-  Future<Set<ArticleRef>> reconcile({
+  Future<MembershipPass> reconcile({
     required List<FeedItem> items,
     required bool Function(ArticleRef ref) isBookmarked,
     required Iterable<String> subscribedFeedUrls,
@@ -60,6 +62,21 @@ class TempCacheMembership {
     int? epoch,
   }) async {
     final at = (now ?? DateTime.now()).toUtc();
+    // Every write below is idempotent (re-planned on the current record),
+    // so one that failed or whose outcome is unknown is retried once at
+    // the end of the pass with the same epoch. A rejection is the reset
+    // fence: the reset owns that state, nothing to retry.
+    final retries = <(ArticleRef, Future<StoreWriteResult> Function())>[];
+    var fenced = false;
+    Future<void> commit(
+      ArticleRef ref,
+      Future<StoreWriteResult> Function() write,
+    ) async {
+      final result = await write();
+      if (result == StoreWriteResult.rejected) fenced = true;
+      if (result.retryable) retries.add((ref, write));
+    }
+
     final subscribed = subscribedFeedUrls.toSet();
     final excluder = KeywordExcluder(
       globalKeywords: globalKeywords,
@@ -105,7 +122,10 @@ class TempCacheMembership {
         if (sortTime == null) {
           sortTime = at;
           firstSeen[ref] = at;
-          await _records.recordFirstSeen(ref, at, expectedEpoch: epoch);
+          await commit(
+            ref,
+            () => _records.recordFirstSeen(ref, at, expectedEpoch: epoch),
+          );
         }
       }
       candidates[ref] = _Candidate(
@@ -167,39 +187,79 @@ class TempCacheMembership {
       selected.add(c.ref);
     }
 
-    // 4. Durable-first registration for selected live items. A failed
-    //    registration still lands in the snapshot — the next reconcile
-    //    retries it (self-healing), so per-item results aren't inspected.
+    // 4. Durable-first registration for selected live items. One that
+    //    still fails after the retry is reported unsettled; the next pass
+    //    re-registers it anyway.
     for (final c in ranked) {
       final item = c.item;
       if (item == null || !selected.contains(c.ref)) continue;
-      await _preparation.registerArticle(
-        item,
-        const {owner},
-        fullText: fullTextFor(item.feedUrl),
-        expectedEpoch: epoch,
+      await commit(
+        c.ref,
+        () => _preparation.registerArticle(
+          item,
+          const {owner},
+          fullText: fullTextFor(item.feedUrl),
+          expectedEpoch: epoch,
+        ),
       );
     }
 
     // 5. Members pushed out lose only the tempCache owner — other owners
     //    (e.g. bookmark) and all content are preserved for S5 to evaluate.
-    //    A failed strip likewise self-heals on the next pass. Strips ride
-    //    the same register queue as step 4 so queued registrations can
-    //    never re-add an owner this step just removed.
+    //    Strips ride the same register queue as step 4 so queued
+    //    registrations can never re-add an owner this step just removed.
     for (final ref in ownedRefs.difference(selected)) {
-      await _preparation.mutateRecord(ref, expectedEpoch: epoch, (current) {
-        if (current == null || !current.owners.contains(owner)) {
-          return current;
-        }
-        final owners = {...current.owners}..remove(owner);
-        return owners.length == current.owners.length
-            ? current
-            : current.copyWith(owners: owners);
-      });
+      await commit(
+        ref,
+        () => _preparation.mutateRecord(ref, expectedEpoch: epoch, (current) {
+          if (current == null || !current.owners.contains(owner)) {
+            return current;
+          }
+          final owners = {...current.owners}..remove(owner);
+          return owners.length == current.owners.length
+              ? current
+              : current.copyWith(owners: owners);
+        }),
+      );
     }
 
-    return selected;
+    final unsettled = <ArticleRef>{};
+    for (final (ref, write) in retries) {
+      if (fenced) break;
+      final result = await write();
+      if (result == StoreWriteResult.rejected) fenced = true;
+      if (result.retryable) unsettled.add(ref);
+    }
+    return MembershipPass(
+      selected: selected,
+      unsettled: fenced ? const {} : unsettled,
+      fenced: fenced,
+    );
   }
+}
+
+/// Outcome of one [TempCacheMembership.reconcile] pass.
+class MembershipPass {
+  const MembershipPass({
+    required this.selected,
+    required this.unsettled,
+    required this.fenced,
+  });
+
+  /// The logical membership this pass computed.
+  final Set<ArticleRef> selected;
+
+  /// Instances whose write failed (or ended with an unknown outcome) even
+  /// after one retry: their durable owner, or first-seen stamp, may still
+  /// differ from [selected]. Never report these as saved or removed.
+  final Set<ArticleRef> unsettled;
+
+  /// A lifecycle reset fenced this pass: its remaining writes were refused
+  /// and the reset's state stands.
+  final bool fenced;
+
+  /// Every write of the pass is durable.
+  bool get settled => unsettled.isEmpty && !fenced;
 }
 
 class _Candidate {

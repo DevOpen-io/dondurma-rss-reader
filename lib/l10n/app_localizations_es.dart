@@ -360,6 +360,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get cacheClearedSuccess => 'Caché vaciada correctamente.';
 
   @override
+  String get cacheClearFailed =>
+      'No se pudo vaciar toda la caché. Inténtalo de nuevo.';
+
+  @override
   String get syncBackground => 'Sincronización automática';
 
   @override

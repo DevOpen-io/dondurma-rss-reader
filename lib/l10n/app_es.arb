@@ -110,6 +110,7 @@
   "clearCache": "Vaciar caché",
   "clearCacheDesc": "Borra el texto y las imágenes de artículos guardados temporalmente para liberar espacio. Los marcadores se conservan. Si el límite de caché sigue por encima de cero, el contenido puede prepararse de nuevo en la próxima actualización.",
   "cacheClearedSuccess": "Caché vaciada correctamente.",
+  "cacheClearFailed": "No se pudo vaciar toda la caché. Inténtalo de nuevo.",
   "syncBackground": "Sincronización automática",
   "syncBackgroundDesc": "Obtiene automáticamente artículos nuevos en la app y en segundo plano",
   "exportSubscriptions": "Exportar suscripciones (OPML)",

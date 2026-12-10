@@ -124,8 +124,10 @@ void main() {
       ),
     );
     // The reset stages touch real files; let them finish outside fake time.
+    // Each real file operation waits for one of these windows, so the bound
+    // counts I/O round trips (the pre-reader-lock flow already used 98).
     final onboarding = find.text('onboarding-route');
-    for (var i = 0; i < 100 && onboarding.evaluate().isEmpty; i++) {
+    for (var i = 0; i < 300 && onboarding.evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );

@@ -45,10 +45,14 @@ class FileObservedArticlePersistence
     this.retryDelay = const Duration(milliseconds: 20),
     this.staleLockAge = const Duration(minutes: 2),
     this.afterLockAcquired,
+    this.readTimeout = const Duration(seconds: 10),
   });
 
   final File stateFile;
   final Duration lockTimeout;
+
+  /// How long a reader that has no cached view waits for writers.
+  final Duration readTimeout;
   final Duration retryDelay;
 
   /// A lock file older than this is presumed orphaned (its owner was killed)
@@ -109,17 +113,41 @@ class FileObservedArticlePersistence
     }
   }
 
+  /// The kernel reader lock's file, taken inside a helper isolate around
+  /// the file reads alone; null: this persistence has no reader lock, so
+  /// [loadJournal] runs entirely under [runShared].
+  String? get _readerLockPath => null;
+
   @override
-  Future<JournalLoad> loadJournal({required int schema}) async {
-    final snapshotPath = stateFile.path;
-    final logPath = logFile.path;
-    if (await _large()) {
-      return Isolate.run(
-        () => _loadJournalFiles(snapshotPath, logPath, schema),
-      );
+  Future<JournalLoad> loadJournal({
+    required int schema,
+    bool shared = false,
+  }) async {
+    final lockPath = shared ? _readerLockPath : null;
+    final job = _loadJob(
+      stateFile.path,
+      logFile.path,
+      schema,
+      lockPath,
+      readTimeout,
+    );
+    Future<JournalLoad> load() async =>
+        await _large() ? Isolate.run(job) : job();
+    if (!shared || lockPath != null) return load();
+    final result = await runShared(load, wait: true);
+    if (!result.acquired) {
+      throw FileSystemException('Archive reader lock busy', stateFile.path);
     }
-    return _loadJournalFiles(snapshotPath, logPath, schema);
+    return result.value!;
   }
+
+  /// Without a kernel lock a reader excludes writers the only way this
+  /// persistence can: the writers' own lock.
+  @override
+  Future<ExclusiveResult<T>> runShared<T>(
+    Future<T> Function() action, {
+    required bool wait,
+  }) => runExclusive(action);
 
   @override
   Future<({bool exists, int? generation})> readSnapshotGeneration() async {
@@ -461,16 +489,73 @@ _adopt(
   );
 }
 
-Future<JournalLoad> _loadJournalFiles(
+/// A load job whose closure holds nothing but its arguments, so it can be
+/// sent to a helper isolate.
+Future<JournalLoad> Function() _loadJob(
   String snapshotPath,
   String logPath,
   int schema,
-) async {
-  final snapshot = File(snapshotPath);
-  final log = File(logPath);
-  final text = await snapshot.exists() ? await snapshot.readAsString() : null;
-  final bytes = await log.exists() ? await log.readAsBytes() : null;
-  return loadJournalState(text, bytes, schema: schema);
+  String? sharedLock,
+  Duration timeout,
+) =>
+    () => _loadJournalFiles(
+      snapshotPath,
+      logPath,
+      schema,
+      sharedLock: sharedLock,
+      timeout: timeout,
+    );
+
+/// Reads snapshot and log — under the kernel reader lock [sharedLock] when
+/// given, released before decoding.
+Future<JournalLoad> _loadJournalFiles(
+  String snapshotPath,
+  String logPath,
+  int schema, {
+  String? sharedLock,
+  Duration timeout = Duration.zero,
+}) async {
+  Future<(String?, Uint8List?)> read() async {
+    final snapshot = File(snapshotPath);
+    final log = File(logPath);
+    final text = await snapshot.exists() ? await snapshot.readAsString() : null;
+    final bytes = await log.exists() ? await log.readAsBytes() : null;
+    return (text, bytes);
+  }
+
+  final (String?, Uint8List?) files;
+  if (sharedLock == null) {
+    files = await read();
+  } else {
+    final result = await _underReaderLock(sharedLock, read, wait: timeout);
+    if (!result.acquired) {
+      throw FileSystemException('Archive reader lock busy', sharedLock);
+    }
+    files = result.value!;
+  }
+  return loadJournalState(files.$1, files.$2, schema: schema);
+}
+
+const Duration _readerPoll = Duration(milliseconds: 2);
+
+/// Runs [action] holding the shared kernel lock on [lockPath]; polls for
+/// up to [wait] (zero: one attempt).
+Future<ExclusiveResult<T>> _underReaderLock<T>(
+  String lockPath,
+  Future<T> Function() action, {
+  required Duration wait,
+}) async {
+  final handle = LifecycleMutexBindings().open(lockPath);
+  try {
+    final stopwatch = Stopwatch()..start();
+    while (!handle.tryAcquireShared()) {
+      if (stopwatch.elapsed >= wait) return ExclusiveResult<T>.timeout();
+      await Future<void>.delayed(_readerPoll);
+    }
+    return ExclusiveResult<T>.acquired(await action());
+  } finally {
+    handle.close();
+  }
 }
 
 Future<({int snapshotBytes, int logLength})> _compactJournalFiles(
@@ -501,6 +586,7 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
   KernelLockedArchivePersistence({
     required super.stateFile,
     super.lockTimeout,
+    super.readTimeout,
     this.pollDelay = const Duration(milliseconds: 2),
   });
 
@@ -508,6 +594,27 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
   Future<void> _tail = Future<void>.value();
 
   File get kernelLockFile => File('${stateFile.path}.flock');
+
+  @override
+  String get _readerLockPath => kernelLockFile.path;
+
+  /// Readers do not queue behind this instance's writers: they take the
+  /// shared kernel lock directly, so a busy writer (of any isolate) makes a
+  /// non-waiting reader fall back to its cached committed view.
+  @override
+  Future<ExclusiveResult<T>> runShared<T>(
+    Future<T> Function() action, {
+    required bool wait,
+  }) async {
+    if (!await stateFile.parent.exists()) {
+      await stateFile.parent.create(recursive: true);
+    }
+    return _underReaderLock(
+      kernelLockFile.path,
+      action,
+      wait: wait ? readTimeout : Duration.zero,
+    );
+  }
 
   @override
   Future<ExclusiveResult<T>> runExclusive<T>(
