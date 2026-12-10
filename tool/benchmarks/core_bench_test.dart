@@ -255,25 +255,29 @@ void main() {
         extra: extra,
       );
 
-      final cleanup = ArticleCleanupService(
-        records: warm,
-        media: ArticleMediaStore(root: Directory('${root.path}/media_$n')),
-      );
-      await _measure(
-        'cleanup.sweep_noop n=$n',
-        () async {
-          // Every record keeps its claim: the pass changes nothing, so this
-          // is the steady-state cost paid after each cache save.
-          final r = await cleanup.sweep(
-            isBookmarked: (ref) => int.parse(ref.id.substring(3)).isEven,
-          );
-          expect(r.failed, isFalse);
-          expect(r.tombstoned, 0);
-        },
-        runs: heavy ? 3 : 10,
-        warmup: 1,
-        extra: extra,
-      );
+      // The baseline sweep is O(records x state size): beyond 5,000
+      // records one baseline pass takes many minutes.
+      if (n <= 5000) {
+        final cleanup = ArticleCleanupService(
+          records: warm,
+          media: ArticleMediaStore(root: Directory('${root.path}/media_$n')),
+        );
+        await _measure(
+          'cleanup.sweep_noop n=$n',
+          () async {
+            // Every record keeps its claim: the pass changes nothing, so this
+            // is the steady-state cost paid after each cache save.
+            final r = await cleanup.sweep(
+              isBookmarked: (ref) => int.parse(ref.id.substring(3)).isEven,
+            );
+            expect(r.failed, isFalse);
+            expect(r.tombstoned, 0);
+          },
+          runs: heavy ? 3 : 10,
+          warmup: 1,
+          extra: extra,
+        );
+      }
 
       await _measure(
         'store.batch_update_x20 n=$n',
