@@ -258,78 +258,85 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             _openSettings,
         const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
       },
-      child: Scaffold(
-        // When the explorer isn't pinned it lives in the scaffold drawer,
-        // opened from the rail's Feeds button.
-        drawer: explorerPinned ? null : Drawer(width: 300, child: explorer),
-        body: Row(
-          children: [
-            // ── App-level navigation rail (always present) ─────────────
-            // Focus Read Mode hides the side panes behind a width animation
-            // — the reader stays mounted the whole time.
-            _PaneSlot(
-              width: _focusMode ? 0 : 72,
-              naturalWidth: 72,
-              child: _AppRail(
-                section: _section,
-                onSectionChanged: (s) => setState(() => _section = s),
-                onAddFeed: _showAddFeed,
-                onOpenDiscover: _openDiscover,
-                onOpenSettings: _openSettings,
-                explorerInDrawer: !explorerPinned,
-                explorerToggle: width >= kDesktopExplorerBreakpoint
-                    ? () => setState(
-                        () => _explorerCollapsed = !_explorerCollapsed,
-                      )
-                    : null,
+      // Shortcuts fire only while focus is inside this subtree; mouse
+      // clicks on rows and toolbar buttons don't take focus, so without
+      // an autofocus anchor the shell would ignore every shortcut until
+      // something inside it was focused by keyboard.
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          // When the explorer isn't pinned it lives in the scaffold drawer,
+          // opened from the rail's Feeds button.
+          drawer: explorerPinned ? null : Drawer(width: 300, child: explorer),
+          body: Row(
+            children: [
+              // ── App-level navigation rail (always present) ─────────────
+              // Focus Read Mode hides the side panes behind a width animation
+              // — the reader stays mounted the whole time.
+              _PaneSlot(
+                width: _focusMode ? 0 : 72,
+                naturalWidth: 72,
+                child: _AppRail(
+                  section: _section,
+                  onSectionChanged: (s) => setState(() => _section = s),
+                  onAddFeed: _showAddFeed,
+                  onOpenDiscover: _openDiscover,
+                  onOpenSettings: _openSettings,
+                  explorerInDrawer: !explorerPinned,
+                  explorerToggle: width >= kDesktopExplorerBreakpoint
+                      ? () => setState(
+                          () => _explorerCollapsed = !_explorerCollapsed,
+                        )
+                      : null,
+                ),
               ),
-            ),
-            if (!_focusMode) divider,
+              if (!_focusMode) divider,
 
-            // ── Feed/category explorer (content navigation) ────────────
-            // Collapses to width 0 instead of unmounting: ExpansionTile
-            // state, scroll position and the nav tree survive the toggle.
-            _PaneSlot(
-              width: _focusMode || !explorerPinned ? 0 : 280,
-              naturalWidth: 280,
-              child: explorer,
-            ),
-            if (!_focusMode && explorerPinned) divider,
-
-            // ── Article list ───────────────────────────────────────────
-            _PaneSlot(
-              width: _focusMode ? 0 : (explorerPinned ? 380 : 360),
-              naturalWidth: explorerPinned ? 380 : 360,
-              child: DesktopArticleListPane(
-                items: items,
-                selectedId: selected?.id,
-                selectedFeedUrl: selected?.feedUrl,
-                onSelect: _selectArticle,
-                onAddFeed: _showAddFeed,
-                bookmarks: _section == DesktopSection.bookmarks,
-                searchFocusNode: _searchFocusNode,
-                listFocusNode: _listFocusNode,
+              // ── Feed/category explorer (content navigation) ────────────
+              // Collapses to width 0 instead of unmounting: ExpansionTile
+              // state, scroll position and the nav tree survive the toggle.
+              _PaneSlot(
+                width: _focusMode || !explorerPinned ? 0 : 280,
+                naturalWidth: 280,
+                child: explorer,
               ),
-            ),
-            if (!_focusMode) divider,
+              if (!_focusMode && explorerPinned) divider,
 
-            // ── Reader ─────────────────────────────────────────────────
-            Expanded(
-              child: DesktopReaderPane(
-                item: selected,
-                currentIndex: selectedIndex < 0 ? 0 : selectedIndex,
-                totalCount: items.length,
-                focusMode: _focusMode,
-                onToggleFocusMode: _toggleFocusMode,
-                onPrevious: selectedIndex > 0 ? () => _navigate(-1) : null,
-                onNext: selectedIndex >= 0 && selectedIndex < items.length - 1
-                    ? () => _navigate(1)
-                    : (items.isNotEmpty && selectedIndex < 0
-                          ? () => _navigate(0)
-                          : null),
+              // ── Article list ───────────────────────────────────────────
+              _PaneSlot(
+                width: _focusMode ? 0 : (explorerPinned ? 380 : 360),
+                naturalWidth: explorerPinned ? 380 : 360,
+                child: DesktopArticleListPane(
+                  items: items,
+                  selectedId: selected?.id,
+                  selectedFeedUrl: selected?.feedUrl,
+                  onSelect: _selectArticle,
+                  onAddFeed: _showAddFeed,
+                  bookmarks: _section == DesktopSection.bookmarks,
+                  searchFocusNode: _searchFocusNode,
+                  listFocusNode: _listFocusNode,
+                ),
               ),
-            ),
-          ],
+              if (!_focusMode) divider,
+
+              // ── Reader ─────────────────────────────────────────────────
+              Expanded(
+                child: DesktopReaderPane(
+                  item: selected,
+                  currentIndex: selectedIndex < 0 ? 0 : selectedIndex,
+                  totalCount: items.length,
+                  focusMode: _focusMode,
+                  onToggleFocusMode: _toggleFocusMode,
+                  onPrevious: selectedIndex > 0 ? () => _navigate(-1) : null,
+                  onNext: selectedIndex >= 0 && selectedIndex < items.length - 1
+                      ? () => _navigate(1)
+                      : (items.isNotEmpty && selectedIndex < 0
+                            ? () => _navigate(0)
+                            : null),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
