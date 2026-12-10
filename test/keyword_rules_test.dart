@@ -37,6 +37,20 @@ Iterable<FeedItem> _filter(
 );
 
 void main() {
+  Future<bool> settledMatches(
+    String rule,
+    String title, [
+    String body = '',
+  ]) async {
+    final excluder = KeywordExcluder(
+      globalKeywords: [rule],
+      feedKeywordsMap: const {},
+    );
+    final text = (title: title, description: body, feedUrl: 'f');
+    await excluder.settle([text]);
+    return excluder.excludes(title: title, description: body, feedUrl: 'f');
+  }
+
   bool matches(String rule, String title, [String body = '']) =>
       KeywordRule.tryParse(rule)!.matches(title: title, description: body);
 
@@ -46,11 +60,14 @@ void main() {
     expect(matches('crypto', 'Markets', 'a crypto story'), isTrue);
   });
 
-  test('/regex/ is a case-insensitive regular expression', () {
+  test('/regex/ is a case-insensitive regular expression', () async {
     expect(matches(r'/^\[ad\]/', '[AD] Buy now'), isTrue);
     expect(matches(r'/^\[ad\]/', 'Read [ad] later'), isFalse);
     expect(matches('/iphone 1[5-7]/', 'iPhone 16 review'), isTrue);
-    expect(matches('/a{1,3}b/', 'aab'), isTrue);
+    // A variable quantifier runs in the worker (Phase 4 C.5): settled.
+    expect(await settledMatches('/a{1,3}b/', 'aab'), isTrue);
+    expect(await settledMatches('/a{1,3}b/', 'AAB'), isTrue);
+    expect(await settledMatches('/a{1,3}b/', 'b'), isFalse);
   });
 
   test('title: looks at the title only', () {
@@ -148,17 +165,32 @@ void main() {
       expect(parsed, isNotNull, reason: rule);
       expect(parsed!.debugBudgeted, isTrue, reason: rule);
     }
-    // One variable quantifier at most and no repeated variable group: one
-    // scan per start position, matched directly.
+    // Phase 4 C.5: the old heuristic ran a pattern with one variable
+    // quantifier directly, and let backreferences through — `(a*)\1\1b`
+    // took 22 ms per 1,000-character text on the UI isolate. Any variable
+    // quantifier or backreference now runs under the budget (same
+    // verdicts, off the UI isolate).
     for (final rule in [
       r'/^\d+ (deals|offers)$/',
       r'/(sponsored)+ post/',
-      r'/(ab)?c/',
       r'/[(a+)]+x/',
       r'/a{1,3}b/',
-      r'/colou?r/',
       r'/a+?b/',
+      r'/(a*)\1\1b/',
+      r'/(?<w>a)\k<w>/',
+    ]) {
+      final parsed = KeywordRule.tryParse(rule);
+      expect(parsed, isNotNull, reason: rule);
+      expect(parsed!.debugBudgeted, isTrue, reason: rule);
+    }
+    // No variable quantifier and no backreference: matched directly.
+    for (final rule in [
+      r'/(ab)?c/',
+      r'/colou?r/',
       r'/x{3}y/',
+      r'/[*+]x/',
+      r'/\*\+/',
+      r'/^(deals|offers)$/',
       'crypto',
       'title: news',
     ]) {

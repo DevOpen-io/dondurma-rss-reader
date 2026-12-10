@@ -170,113 +170,56 @@ class KeywordRule {
   // Rules are compiled once per text, not on every filter pass.
   static final _compiled = <String, KeywordRule?>{};
 
-  /// Whether [source] may backtrack for a long time on an unlucky text, so
-  /// it must run under a time budget off the UI isolate: it repeats a group
-  /// (`+`, `*`, `{n}`, `{n,m}`) holding a quantifier or an alternation at any
-  /// depth — `(\w+\s?)+`, `(a|aa)+`, exponential — or it holds more than one
-  /// variable quantifier — `a*a*x`, `\d+-\d+`, polynomial. A pattern with
-  /// at most one variable quantifier and no such group scans each start
-  /// position once and runs directly. Escapes and character classes are
-  /// skipped, so `\(a+\)+` and `[(a+)]+` are plain atoms.
+  /// Whether [source] must run under a time budget off the UI isolate.
+  ///
+  /// Phase 4 C.5: a complexity heuristic is no proof of safety — the old one
+  /// let backreferences through (`(a*)\1\1b`: 22 ms per 1,000-character
+  /// text, synchronously, for every article). Now only patterns that cannot
+  /// backtrack run directly: no variable quantifier (`*`, `+`, `{n,}`,
+  /// `{n,m}`), no fixed count on a group, and no backreference. `?` and a
+  /// fixed `{n}` on one atom only multiply the work by a constant. Everything else is matched by the worker; the
+  /// verdicts are the same, only where they run changes. Escapes and
+  /// character classes are skipped, so `\*` and `[*+]` are plain atoms.
   static bool _needsBudget(String source) {
-    // Per open group: whether it holds a quantifier or `|` so far.
-    final open = <bool>[];
-    var variableQuantifiers = 0;
     var i = 0;
-    // `{n,}` / `{n,m}` vary; `{n}` repeats a fixed count.
-    bool bracesVary(int at) {
-      final close = source.indexOf('}', at);
-      return close > at && source.substring(at, close).contains(',');
-    }
-
-    bool isRepeat(int at) {
-      if (at >= source.length) return false;
-      final c = source[at];
-      if (c == '+' || c == '*') return true;
-      // A fixed count of a variable group also multiplies its backtracking.
-      return c == '{' && RegExp(r'^\{\d').hasMatch(source.substring(at));
-    }
-
-    void markVariable() {
-      if (open.isNotEmpty) open[open.length - 1] = true;
-    }
-
-    var afterQuantifier = false;
     while (i < source.length) {
       final c = source[i];
-      if (c == r'\') {
+      if (c == '\\') {
+        if (i + 1 < source.length) {
+          final next = source[i + 1];
+          // \1-\9 and \k<name> refer back to a captured text.
+          if (RegExp(r'[1-9k]').hasMatch(next)) return true;
+        }
         i += 2;
-        afterQuantifier = false;
         continue;
       }
       if (c == '[') {
+        // Skip the class; `]` first inside it is literal.
         i++;
         if (i < source.length && source[i] == '^') i++;
         if (i < source.length && source[i] == ']') i++;
         while (i < source.length && source[i] != ']') {
-          i += source[i] == r'\' ? 2 : 1;
+          i += source[i] == '\\' ? 2 : 1;
         }
         i++;
-        afterQuantifier = false;
         continue;
       }
-      if (c == '(') {
-        open.add(false);
-        i++;
-        if (i < source.length && source[i] == '?') {
-          // (?:  (?=  (?!  (?<=  (?<!  (?<name>
-          i++;
-          if (i < source.length && source[i] == '<') {
-            final next = i + 1 < source.length ? source[i + 1] : '';
-            if (next == '=' || next == '!') {
-              i += 2;
-            } else {
-              final end = source.indexOf('>', i);
-              i = end < 0 ? source.length : end + 1;
-            }
-          } else {
-            i++;
-          }
+      if (c == '*' || c == '+') return true;
+      if (c == '{') {
+        final close = source.indexOf('}', i);
+        final count = close > i ? source.substring(i, close + 1) : '';
+        // `{n,}` / `{n,m}` vary. A fixed `{n}` is safe on one atom only: on
+        // a group it multiplies the group's choices, `(a|aa){20}` is 2^20.
+        if (RegExp(r'^\{\d+,\d*\}$').hasMatch(count) ||
+            (RegExp(r'^\{\d+\}$').hasMatch(count) &&
+                i > 0 &&
+                source[i - 1] == ')')) {
+          return true;
         }
-        afterQuantifier = false;
-        continue;
       }
-      if (c == ')') {
-        final variable = open.isEmpty ? false : open.removeLast();
-        final repeated = isRepeat(i + 1);
-        if (repeated && variable) return true;
-        if (repeated || variable) markVariable();
-        i++;
-        afterQuantifier = false;
-        continue;
-      }
-      if (c == '|') {
-        markVariable();
-      } else if (c == '?' && afterQuantifier) {
-        // Lazy modifier of the previous quantifier, not a new one.
-        afterQuantifier = false;
-        i++;
-        continue;
-      } else if (c == '*' ||
-          c == '+' ||
-          c == '?' ||
-          (c == '{' && isRepeat(i))) {
-        markVariable();
-        if (c != '{' || bracesVary(i)) variableQuantifiers++;
-        if (c == '{') {
-          final close = source.indexOf('}', i);
-          i = close < 0 ? source.length : close + 1;
-          afterQuantifier = true;
-          continue;
-        }
-        afterQuantifier = true;
-        i++;
-        continue;
-      }
-      afterQuantifier = false;
       i++;
     }
-    return variableQuantifiers > 1;
+    return false;
   }
 
   /// Only ASCII punctuation, like `//` (an empty pattern) or `/`: never a
@@ -354,7 +297,11 @@ class KeywordRule {
   /// [BoundedRegexMatcher]: false while its verdict is pending (it is then
   /// queued, and the matcher's `version` changes when it lands) and while
   /// the rule is paused as too slow.
-  bool matches({required String title, required String description}) {
+  bool matches({
+    required String title,
+    required String description,
+    Map<VerdictKey, bool>? settled,
+  }) {
     final word = _asciiWord;
     if (word != null) {
       return _scan(word, title) || (!_titleOnly && _scan(word, description));
@@ -362,6 +309,10 @@ class KeywordRule {
     if (!_budgeted) {
       return _pattern.hasMatch(_capped(title)) ||
           (!_titleOnly && _pattern.hasMatch(_capped(description)));
+    }
+    if (settled != null) {
+      final known = settled[_verdictKey(title, description)];
+      if (known != null) return known;
     }
     return BoundedRegexMatcher.instance.verdict(
           _pattern.pattern,
@@ -371,6 +322,22 @@ class KeywordRule {
         ) ??
         false;
   }
+
+  VerdictKey _verdictKey(String title, String description) => (
+    _pattern.pattern,
+    _capped(title),
+    _titleOnly ? null : _capped(description),
+  );
+
+  /// The verdict of this budgeted rule, from the worker; fails with
+  /// [MatchUnavailable] when it cannot be had.
+  Future<bool> _request(String title, String description) =>
+      BoundedRegexMatcher.instance.request(
+        _pattern.pattern,
+        title: _capped(title),
+        description: _capped(description),
+        titleOnly: _titleOnly,
+      );
 
   @visibleForTesting
   bool get debugBudgeted => _budgeted;
@@ -389,6 +356,10 @@ class KeywordRule {
   static KeywordRuleStatus statusOf(String rule) {
     final parsed = tryParse(rule);
     if (parsed == null) return KeywordRuleStatus.invalid;
+    if (parsed._budgeted &&
+        BoundedRegexMatcher.instance.isBroken(parsed._pattern.pattern)) {
+      return KeywordRuleStatus.invalid;
+    }
     if (parsed._budgeted &&
         BoundedRegexMatcher.instance.isTooSlow(parsed._pattern.pattern)) {
       return KeywordRuleStatus.tooSlow;
@@ -479,26 +450,57 @@ class KeywordExcluder {
   final Map<String, _RuleSet> _feedRulesMap;
   final Map<String, _RuleSet> _feedOnlyRulesMap;
 
+  /// Verdicts of budgeted rules this excluder settled: kept here, so a
+  /// verdict dropped from the matcher's cache meanwhile still decides.
+  Map<VerdictKey, bool>? _settled;
+
+  /// Most worker matches requested at once while settling.
+  static const _settleChunk = 1000;
+
   /// Resolves worker-matched (budgeted) rules for [texts] before a one-shot
-  /// decision: queues their matches and waits for the verdicts, so that
-  /// [excludes] then answers from settled verdicts instead of reading a
-  /// pending one as "no match". Callers that re-evaluate on
-  /// [BoundedRegexMatcher.version] (the list filter) do not need this; ones
-  /// that decide once (cache membership, background passes) do. No cost
-  /// without budgeted rules.
+  /// decision. Every budgeted rule that could decide each text — "only
+  /// show", global and feed rules alike, without the short-circuiting of
+  /// [excludes] — is matched, and [excludes] then answers from these
+  /// verdicts, never from a pending one read as "no match". Throws
+  /// [MatchUnavailable] when a verdict cannot be had: the caller must not
+  /// decide then. Callers that re-evaluate on [BoundedRegexMatcher.version]
+  /// (the list filter) do not need this; ones that decide once (cache
+  /// membership, background passes) do. No cost without budgeted rules.
   Future<void> settle(
     Iterable<({String title, String description, String feedUrl})> texts,
   ) async {
-    final budgeted = [
-      ..._globalRules.rules,
-      for (final set in _feedRulesMap.values) ...set.rules,
-      for (final set in _feedOnlyRulesMap.values) ...set.rules,
-    ].any((r) => r._budgeted);
-    if (!budgeted) return;
+    List<KeywordRule> budgetedOf(_RuleSet? set) => [
+      for (final r in set?.rules ?? const <KeywordRule>[])
+        if (r._budgeted) r,
+    ];
+    final global = budgetedOf(_globalRules);
+    final any =
+        global.isNotEmpty ||
+        _feedRulesMap.values.any((s) => budgetedOf(s).isNotEmpty) ||
+        _feedOnlyRulesMap.values.any((s) => budgetedOf(s).isNotEmpty);
+    if (!any) return;
+    final settled = <VerdictKey, bool>{};
+    final asked = <VerdictKey>{};
+    final pending = <Future<void>>[];
     for (final t in texts) {
-      excludes(title: t.title, description: t.description, feedUrl: t.feedUrl);
+      for (final rule in [
+        ...global,
+        ...budgetedOf(_feedRulesMap[t.feedUrl]),
+        ...budgetedOf(_feedOnlyRulesMap[t.feedUrl]),
+      ]) {
+        final key = rule._verdictKey(t.title, t.description);
+        if (!asked.add(key)) continue;
+        pending.add(
+          rule._request(t.title, t.description).then((v) => settled[key] = v),
+        );
+        if (pending.length >= _settleChunk) {
+          await Future.wait(pending);
+          pending.clear();
+        }
+      }
     }
-    await BoundedRegexMatcher.instance.idle();
+    await Future.wait(pending);
+    _settled = settled;
   }
 
   /// Whether [title]/[description] match a global or feed-scoped exclusion,
@@ -508,8 +510,11 @@ class KeywordExcluder {
     required String description,
     required String feedUrl,
   }) {
-    bool matchesAny(_RuleSet rules) =>
-        rules.matchesAny(title: title, description: description);
+    bool matchesAny(_RuleSet rules) => rules.matchesAny(
+      title: title,
+      description: description,
+      settled: _settled,
+    );
 
     final only = _feedOnlyRulesMap[feedUrl];
     if (only != null && !matchesAny(only)) return true;
@@ -538,6 +543,10 @@ Iterable<FeedItem> _applyKeywordFilters(
     ),
   );
 }
+
+/// A budgeted rule's verdict identity: pattern, title, and description
+/// (null for a title-only rule) — full texts, compared by equality.
+typedef VerdictKey = (String, String, String?);
 
 /// See [KeywordRule.statusOf].
 enum KeywordRuleStatus { active, invalid, tooSlow }
@@ -635,9 +644,16 @@ class _RuleSet {
 
   bool get isEmpty => rules.isEmpty;
 
-  bool matchesAny({required String title, required String description}) =>
+  bool matchesAny({
+    required String title,
+    required String description,
+    Map<VerdictKey, bool>? settled,
+  }) =>
       _anyField.matches(title) ||
       _titleOnly.matches(title) ||
       _anyField.matches(description) ||
-      _others.any((r) => r.matches(title: title, description: description));
+      _others.any(
+        (r) =>
+            r.matches(title: title, description: description, settled: settled),
+      );
 }
