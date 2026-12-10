@@ -126,6 +126,32 @@ void main() {
     expect(KeywordRule.tryParse(r'/^\d+ (deals|offers)$/'), isNotNull);
   });
 
+  test('repeated groups that backtrack exponentially are refused', () {
+    // Each of these took seconds on a ~30-character title before.
+    for (final rule in [
+      r'/((a+))+$/',
+      r'/(?:(a+))+$/',
+      r'/(a|aa)+$/',
+      r'/(\w|\d)+$/',
+      r'/(?:x|y)*z/',
+      r'/(a+){2,}b/',
+      r'title: /((a+)b?)+$/',
+    ]) {
+      expect(KeywordRule.tryParse(rule), isNull, reason: rule);
+    }
+    // Groups that are not repeated, or repeat a fixed text, stay usable.
+    for (final rule in [
+      r'/^\d+ (deals|offers)$/',
+      r'/(sponsored)+ post/',
+      r'/(ab)?c/',
+      r'/[(a+)]+x/',
+      r'/\(a+\)+x/',
+      r'/a{1,3}b/',
+    ]) {
+      expect(KeywordRule.tryParse(rule), isNotNull, reason: rule);
+    }
+  });
+
   test('whole words work beyond ASCII', () {
     expect(matches('çay', 'Bir çay molası'), isTrue);
     expect(matches('çay', 'Çaykur haberleri'), isFalse);

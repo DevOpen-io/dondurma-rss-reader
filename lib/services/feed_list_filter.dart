@@ -144,10 +144,77 @@ class KeywordRule {
   // Rules are compiled once per text, not on every filter pass.
   static final _compiled = <String, KeywordRule?>{};
 
-  /// A group repeated by a quantifier that itself holds one, like
-  /// `(\w+\s?)+` — the shape of patterns that backtrack exponentially and
-  /// would freeze the list on an unlucky title.
-  static final _nestedQuantifier = RegExp(r'\([^()]*[+*}][^()]*\)[+*{]');
+  /// Whether [source] repeats a group (`+`, `*` or `{n,}`) that holds a
+  /// quantifier or an alternation at any depth, like `(\w+\s?)+`,
+  /// `((a+))+` or `(a|aa)+` — the shapes that backtrack exponentially and
+  /// would freeze the list on an unlucky title. Escapes and character
+  /// classes are skipped, so `\(a+\)+` and `[(a+)]+` are plain atoms.
+  static bool _repeatsVariableGroup(String source) {
+    // Per open group: whether it holds a quantifier or `|` so far.
+    final open = <bool>[];
+    var i = 0;
+    bool isRepeat(int at) {
+      if (at >= source.length) return false;
+      final c = source[at];
+      if (c == '+' || c == '*') return true;
+      if (c != '{') return false;
+      final close = source.indexOf('}', at);
+      return close > at && source.substring(at, close).contains(',');
+    }
+
+    void markVariable() {
+      if (open.isNotEmpty) open[open.length - 1] = true;
+    }
+
+    while (i < source.length) {
+      final c = source[i];
+      if (c == r'\') {
+        i += 2;
+        continue;
+      }
+      if (c == '[') {
+        i++;
+        if (i < source.length && source[i] == '^') i++;
+        if (i < source.length && source[i] == ']') i++;
+        while (i < source.length && source[i] != ']') {
+          i += source[i] == r'\' ? 2 : 1;
+        }
+        i++;
+        continue;
+      }
+      if (c == '(') {
+        open.add(false);
+        i++;
+        if (i < source.length && source[i] == '?') {
+          // (?:  (?=  (?!  (?<=  (?<!  (?<name>
+          i++;
+          if (i < source.length && source[i] == '<') {
+            final next = i + 1 < source.length ? source[i + 1] : '';
+            if (next == '=' || next == '!') {
+              i += 2;
+            } else {
+              final end = source.indexOf('>', i);
+              i = end < 0 ? source.length : end + 1;
+            }
+          } else {
+            i++;
+          }
+        }
+        continue;
+      }
+      if (c == ')') {
+        final variable = open.isEmpty ? false : open.removeLast();
+        final repeated = isRepeat(i + 1);
+        if (repeated && variable) return true;
+        if (repeated || variable) markVariable();
+        i++;
+        continue;
+      }
+      if (c == '|' || c == '?' || isRepeat(i)) markVariable();
+      i++;
+    }
+    return false;
+  }
 
   /// Only ASCII punctuation, like `//` (an empty pattern) or `/`: never a
   /// word a reader means, and it would match stray marks in summaries.
@@ -170,7 +237,7 @@ class KeywordRule {
     try {
       if (isRegex(text)) {
         final source = text.substring(1, text.length - 1);
-        if (_nestedQuantifier.hasMatch(source)) return null;
+        if (_repeatsVariableGroup(source)) return null;
         pattern = RegExp(source, caseSensitive: false, unicode: true);
         // A pattern that matches empty text would hide or read everything.
         if (pattern.hasMatch('')) return null;
