@@ -1,0 +1,195 @@
+{
+  "sqlite_version": "3.54.1",
+  "host": "linux 20 cpu",
+  "mode": "flutter test (host JIT)",
+  "100000": {
+    "base_db_bytes": 432336896,
+    "meta_tri_build_us": 1959092,
+    "meta_word_build_us": 381911,
+    "meta_tri_folded_build_us": 1958681,
+    "body_tri_build_us": 11783652,
+    "meta_indexes_bytes": 192856064,
+    "body_trigram_index_bytes": 404262912,
+    "parity": {
+      "istanbul": {
+        "reference": 27945,
+        "like_equal": false,
+        "like": 0,
+        "trigram_equal": false,
+        "trigram": 0,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 0
+      },
+      "İSTANBUL": {
+        "reference": 27945,
+        "like_equal": true,
+        "like": 27945,
+        "trigram_equal": true,
+        "trigram": 27945,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 24734
+      },
+      "şirket": {
+        "reference": 27963,
+        "like_equal": true,
+        "like": 27963,
+        "trigram_equal": true,
+        "trigram": 27963,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 24750
+      },
+      "ŞİRKET": {
+        "reference": 27963,
+        "like_equal": false,
+        "like": 0,
+        "trigram_equal": false,
+        "trigram": 0,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 0
+      },
+      "ışık": {
+        "reference": 0,
+        "like_equal": true,
+        "like": 0,
+        "trigram_equal": true,
+        "trigram": 0,
+        "folded_trigram_equal": true,
+        "word_equal": true,
+        "word": 0
+      },
+      "IŞIK": {
+        "reference": 0,
+        "like_equal": true,
+        "like": 0,
+        "trigram_equal": true,
+        "trigram": 0,
+        "folded_trigram_equal": true,
+        "word_equal": true,
+        "word": 0
+      },
+      "Çanak": {
+        "reference": 27978,
+        "like_equal": true,
+        "like": 27978,
+        "trigram_equal": true,
+        "trigram": 27978,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 0
+      },
+      "economía": {
+        "reference": 31254,
+        "like_equal": true,
+        "like": 31254,
+        "trigram_equal": true,
+        "trigram": 31254,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 29003
+      },
+      "ECONOMÍA": {
+        "reference": 31254,
+        "like_equal": false,
+        "like": 0,
+        "trigram_equal": true,
+        "trigram": 31254,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 29003
+      },
+      "niño": {
+        "reference": 31287,
+        "like_equal": true,
+        "like": 31287,
+        "trigram_equal": true,
+        "trigram": 31287,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 29100
+      },
+      "año": {
+        "reference": 31330,
+        "like_equal": true,
+        "like": 31330,
+        "trigram_equal": true,
+        "trigram": 31330,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 29160
+      },
+      "market": {
+        "reference": 31207,
+        "like_equal": true,
+        "like": 31207,
+        "trigram_equal": true,
+        "trigram": 31207,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 29019
+      },
+      "SCIENCE": {
+        "reference": 31283,
+        "like_equal": true,
+        "like": 31283,
+        "trigram_equal": true,
+        "trigram": 31283,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 29080
+      },
+      "site 17": {
+        "reference": 5500,
+        "like_equal": true,
+        "like": 5500,
+        "trigram_equal": true,
+        "trigram": 5500,
+        "folded_trigram_equal": true,
+        "word_equal": false,
+        "word": 500
+      },
+      "ek": {
+        "reference": 28035,
+        "like_equal": true,
+        "like": 28035,
+        "trigram_equal": "n/a (<3 chars: scan fallback)",
+        "trigram": null,
+        "folded_trigram_equal": "n/a (<3 chars: scan fallback)",
+        "word_equal": false,
+        "word": 0
+      },
+      "zzzz": {
+        "reference": 0,
+        "like_equal": true,
+        "like": 0,
+        "trigram_equal": true,
+        "trigram": 0,
+        "folded_trigram_equal": true,
+        "word_equal": true,
+        "word": 0
+      }
+    },
+    "latency_median_us": {
+      "dart_substring_scan": 139009,
+      "dart_substring_scan_bodies": 1083615,
+      "sqlite_like_meta": 44705,
+      "fts5_trigram_title": 4757,
+      "fts5_trigram_description": 8129,
+      "fts5_trigram_meta": 8185,
+      "fts5_folded_trigram_meta": 7552,
+      "fts5_trigram_body": 20722,
+      "filter_source": 14,
+      "filter_bookmarked": 43,
+      "filter_date": 14,
+      "combined_fts_source_bookmark_date": 18263
+    },
+    "update_median_us": {
+      "with_fts_indexes": 1218,
+      "without": 910
+    },
+    "fts_integrity_check": "ok"
+  }
+}
