@@ -15,6 +15,7 @@ import '../services/article_identity.dart';
 import '../services/feed_backoff.dart';
 import '../services/app_reset_service.dart';
 import '../services/feed_cache_policy.dart';
+import '../services/feed_fetch_metadata.dart';
 import '../services/lifecycle_gate.dart';
 import '../services/read_state.dart';
 import '../services/feed_date_groups.dart';
@@ -820,25 +821,6 @@ class FeedProvider extends ChangeNotifier {
     await _box.put('readItemRefs', _readState.toStored());
   }
 
-  /// Loads persisted per-feed HTTP cache validators (ETag / Last-Modified),
-  /// stored as a JSON object `{ feedUrl: {etag, lastModified} }`. Returns an
-  /// empty map when absent or corrupt — a missing validator just means the next
-  /// fetch is unconditional.
-  Map<String, dynamic> _loadFeedValidators() {
-    final raw = _box.get('feedValidators');
-    if (raw is String && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) return decoded.cast<String, dynamic>();
-      } catch (_) {}
-    }
-    return {};
-  }
-
-  void _saveFeedValidators(Map<String, dynamic> validators) {
-    _box.put('feedValidators', jsonEncode(validators));
-  }
-
   /// Loads persisted cooldown snapshots written by either isolate. Each
   /// writer owns its own slot (`feedBackoffUntil` for the foreground,
   /// `feedBackoffUntil.bg` for the background isolate) and every reader
@@ -866,26 +848,6 @@ class FeedProvider extends ChangeNotifier {
 
   /// Last fetch per feed (#68), persisted next to the cooldowns.
   final _feedSchedule = FeedSchedule();
-
-  /// Learned per-feed redirect map (`{ canonicalUrl: resolvedUrl }`). A 301'd
-  /// feed keeps answering at its new location; fetching it directly skips a
-  /// redirect round-trip on every sync.
-  Map<String, String> _loadFeedRedirects() {
-    final raw = _box.get('feedRedirects');
-    if (raw is String && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          return decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
-        }
-      } catch (_) {}
-    }
-    return {};
-  }
-
-  void _saveFeedRedirects(Map<String, String> redirects) {
-    _box.put('feedRedirects', jsonEncode(redirects));
-  }
 
   /// Merges one refresh pass into the per-feed error map: recorded failures
   /// are written, successes clear, and feeds in [unproven] (connectivity-only
@@ -1446,7 +1408,7 @@ class FeedProvider extends ChangeNotifier {
     _bindLegacyReads();
     _applyReadRules();
 
-    final validators = _loadFeedValidators();
+    final validators = FeedFetchMetadata.loadValidators(_box);
     if (result.etag != null || result.lastModified != null) {
       validators[subscription.url] = {
         'etag': result.etag,
@@ -1455,12 +1417,12 @@ class FeedProvider extends ChangeNotifier {
     } else {
       validators.remove(subscription.url);
     }
-    _saveFeedValidators(validators);
+    FeedFetchMetadata.saveValidators(_box, validators);
 
     if (result.finalUrl != null) {
-      final redirects = _loadFeedRedirects();
+      final redirects = FeedFetchMetadata.loadRedirects(_box);
       redirects[subscription.url] = result.finalUrl!;
-      _saveFeedRedirects(redirects);
+      FeedFetchMetadata.saveRedirects(_box, redirects);
     }
 
     await _observedArticleStore.claimFeedBatch(
@@ -1642,9 +1604,9 @@ class FeedProvider extends ChangeNotifier {
       result = await _refresher.refresh(
         subscriptions: subscriptions,
         existingItems: _items,
-        validators: _loadFeedValidators(),
+        validators: FeedFetchMetadata.loadValidators(_box),
         bookmarkedItems: bookmarkProvider?.bookmarkedItems ?? const [],
-        redirects: _loadFeedRedirects(),
+        redirects: FeedFetchMetadata.loadRedirects(_box),
         ticket: ticket,
         honorIntervals: honorIntervals,
         // Observation survives cache eviction, but not a factory reset or
@@ -1720,8 +1682,8 @@ class FeedProvider extends ChangeNotifier {
       return;
     }
 
-    _saveFeedValidators(result.validators);
-    _saveFeedRedirects(result.redirects);
+    FeedFetchMetadata.saveValidators(_box, result.validators);
+    FeedFetchMetadata.saveRedirects(_box, result.redirects);
     _saveFeedBackoff();
     _updateFeedErrors(
       result.feedErrors,

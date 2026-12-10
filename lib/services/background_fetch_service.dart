@@ -15,6 +15,7 @@ import 'feed_schedule.dart';
 import 'article_record_store.dart';
 import 'temp_cache_membership.dart';
 import 'feed_cache_policy.dart';
+import 'feed_fetch_metadata.dart';
 import 'feed_service.dart';
 import '../utils/async_semaphore.dart';
 import '../utils/host_pacer.dart';
@@ -171,15 +172,7 @@ Future<void> runBgFetch() async {
 
     // Fetch all feeds — at learned redirect URLs when the foreground learned
     // one, so background passes skip the 301 hop too.
-    final rawRedirects = feedsBox.get('feedRedirects');
-    final redirects = <String, String>{};
-    if (rawRedirects is String && rawRedirects.isNotEmpty) {
-      try {
-        for (final e in (jsonDecode(rawRedirects) as Map).entries) {
-          redirects[e.key.toString()] = e.value.toString();
-        }
-      } catch (_) {}
-    }
+    final redirects = FeedFetchMetadata.loadRedirects(feedsBox);
     // Shared cooldown policy — deadlines written by the foreground refresher
     // are honored here, and limits hit here are persisted back so the next
     // foreground pass does not re-hammer a rate-limited feed either.
@@ -187,16 +180,13 @@ Future<void> runBgFetch() async {
     final schedule = FeedSchedule()..loadSlots(feedsBox);
     final validators = <String, dynamic>{};
     try {
-      final rawValidators = feedsBox.get('feedValidators');
       // An older version's trimmed snapshot: fetch every feed in full once.
       final trimmedSnapshot = FeedCachePolicy.isTrimmedLegacySnapshot(
         snapshot: feedsBox.get('cachedItemsJson'),
         wholeFeedMarker: feedsBox.get(wholeFeedSnapshotKey),
       );
-      if (!trimmedSnapshot &&
-          rawValidators is String &&
-          rawValidators.isNotEmpty) {
-        validators.addAll(jsonDecode(rawValidators) as Map<String, dynamic>);
+      if (!trimmedSnapshot) {
+        validators.addAll(FeedFetchMetadata.loadValidators(feedsBox));
       }
     } catch (_) {}
 
@@ -287,7 +277,7 @@ Future<void> runBgFetch() async {
     );
     feedService.dispose();
     await publish(() async {
-      await feedsBox.put('feedValidators', jsonEncode(validators));
+      await FeedFetchMetadata.saveValidators(feedsBox, validators);
       await backoff.saveSlot(feedsBox, FeedBackoff.backgroundSlot);
       await schedule.saveSlot(
         feedsBox,
