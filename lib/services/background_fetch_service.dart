@@ -191,7 +191,7 @@ Future<void> runBgFetch() async {
     try {
       // An older version's trimmed snapshot: fetch every feed in full once.
       final trimmedSnapshot = FeedCachePolicy.isTrimmedLegacySnapshot(
-        snapshot: feedsBox.get('cachedItemsJson'),
+        snapshot: readListSnapshot(feedsBox),
         wholeFeedMarker: feedsBox.get(wholeFeedSnapshotKey),
       );
       if (!trimmedSnapshot) {
@@ -533,8 +533,8 @@ Future<List<FeedItem>?> _persistBgCache(
 }
 
 List<FeedItem> _readBgCache(Box feedsBox) {
-  final raw = feedsBox.get('cachedItemsJson');
-  if (raw is! String || raw.isEmpty) return const [];
+  final raw = readListSnapshot(feedsBox);
+  if (raw == null || raw.isEmpty) return const [];
   try {
     final decoded = jsonDecode(raw) as List<dynamic>;
     return decoded

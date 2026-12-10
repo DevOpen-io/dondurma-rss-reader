@@ -1,4 +1,9 @@
 import 'package:hive_ce/hive.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
+
+import 'list_snapshot_file_stub.dart'
+    if (dart.library.io) 'list_snapshot_file_io.dart'
+    as snapshot_file;
 
 import '../models/feed_item.dart';
 import 'feed_date_groups.dart';
@@ -8,19 +13,65 @@ import 'feed_date_groups.dart';
 /// low-frequency feed came back trimmed and an HTTP 304 kept it that way.
 const String wholeFeedSnapshotKey = 'cachedItemsWholeFeeds';
 
-/// Persists the whole-feed list snapshot unless the box already holds
-/// exactly this one. Hive appends every put to the box file and compacts
-/// only after 60 overwritten values, while a cold start reads the whole
-/// file: rewriting an unchanged multi-megabyte list on every refresh made
-/// the file, and with it the cold start, grow by the list's size per pass.
-/// Returns whether it wrote.
+/// Hive key of the list snapshot before Phase 4 H (and still on the web).
+const String legacyListSnapshotKey = 'cachedItemsJson';
+
+/// The whole-feed list snapshot: from its own file where there is a file
+/// system, else (web, or not yet moved) from the `feeds` box.
+String? readListSnapshot(Box box) =>
+    snapshot_file.readListSnapshotFile(box) ??
+    box.get(legacyListSnapshotKey) as String?;
+
+final _lastWritten = Expando<String>();
+
+/// Test seam: list snapshot writes so far.
+@visibleForTesting
+int debugListSnapshotWrites = 0;
+
+/// Persists the whole-feed list snapshot unless it already holds exactly
+/// this one; returns whether it wrote.
+///
+/// Phase 4 H: in the box, every put is appended to `feeds.hive` and Hive
+/// compacts only after 60 overwritten values, while a cold start reads the
+/// whole file. With genuine list changes the file reached 16.7x the
+/// snapshot over 100 refreshes (78.8 MB for a 4.7 MB list). The snapshot
+/// now lives in its own file, replaced atomically: one copy on disk. The
+/// Hive value is moved there on the first write. An unchanged snapshot is
+/// never rewritten.
 Future<bool> putListSnapshot(Box box, String encoded) async {
-  if (box.get(wholeFeedSnapshotKey) == true &&
-      box.get('cachedItemsJson') == encoded) {
+  if (!snapshot_file.listSnapshotFileSupported(box)) {
+    if (box.get(wholeFeedSnapshotKey) == true &&
+        box.get(legacyListSnapshotKey) == encoded) {
+      return false;
+    }
+    await box.putAll({
+      legacyListSnapshotKey: encoded,
+      wholeFeedSnapshotKey: true,
+    });
+    debugListSnapshotWrites++;
+    return true;
+  }
+  final current = _lastWritten[box] ?? snapshot_file.readListSnapshotFile(box);
+  final moved = !box.containsKey(legacyListSnapshotKey);
+  if (moved && box.get(wholeFeedSnapshotKey) == true && current == encoded) {
+    _lastWritten[box] = encoded;
     return false;
   }
-  await box.putAll({'cachedItemsJson': encoded, wholeFeedSnapshotKey: true});
+  await snapshot_file.writeListSnapshotFile(box, encoded);
+  debugListSnapshotWrites++;
+  _lastWritten[box] = encoded;
+  if (box.get(wholeFeedSnapshotKey) != true) {
+    await box.put(wholeFeedSnapshotKey, true);
+  }
+  if (!moved) await box.delete(legacyListSnapshotKey);
   return true;
+}
+
+/// Removes the list snapshot, wherever it is (cache clear, reset).
+Future<void> clearListSnapshot(Box box) async {
+  _lastWritten[box] = null;
+  await snapshot_file.deleteListSnapshotFile(box);
+  await box.delete(legacyListSnapshotKey);
 }
 
 /// Pure helpers for merging and bounding the durable article cache.

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:ice_cream_rss_reader/services/app_reset_service.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/services/article_media_store.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/lifecycle_coordinator.dart';
@@ -46,7 +47,7 @@ void main() {
   Future<void> expectWiped(MediaEntry media) async {
     expect(Hive.box('bookmarks').isEmpty, isTrue);
     expect(Hive.box('settings').isEmpty, isTrue);
-    expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+    expect(readListSnapshot(Hive.box('feeds')), isNull);
     expect(Hive.box('feeds').get('subscriptions'), isNull);
     expect(
       await ArticleRecordStore.forBox(Hive.box('feeds')).listRecords(),

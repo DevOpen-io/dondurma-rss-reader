@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
 import 'package:ice_cream_rss_reader/l10n/app_localizations.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
 import 'package:ice_cream_rss_reader/providers/settings_provider.dart';
@@ -95,7 +96,12 @@ void main() {
   /// Drops the test's subscriptions and cache so later tests start empty;
   /// runs outside the fake-async zone so the write completes.
   void clearFeedsOnTearDown(WidgetTester tester) =>
-      addTearDown(() => tester.runAsync(() => Hive.box('feeds').clear()));
+      addTearDown(
+        () => tester.runAsync(() async {
+          await Hive.box('feeds').clear();
+          await clearListSnapshot(Hive.box('feeds'));
+        }),
+      );
 
   Future<void> seed(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);

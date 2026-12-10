@@ -5,6 +5,7 @@ import 'package:hive_ce/hive.dart';
 
 import 'article_media_store.dart';
 import 'article_record_store.dart';
+import 'feed_cache_policy.dart';
 import 'lifecycle_gate.dart';
 import 'observed_article_store.dart';
 import 'temp_cache_membership.dart';
@@ -127,6 +128,8 @@ abstract final class AppResetService {
     );
     await bumpCacheEpoch(); // fence bg writers before the wipe…
     await box.clear();
+    // The list snapshot lives in its own file (Phase 4 H).
+    await clearListSnapshot(box);
     await bumpCacheEpoch(); // …and after — clear() erased the first bump.
     final archived = await ArticleRecordStore.of(box).wipeAll();
     final history = await (observed ?? ObservedArticleStore.forBox(box))

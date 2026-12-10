@@ -6,6 +6,7 @@ import 'package:hive_ce/hive.dart';
 import '../models/feed_item.dart';
 import 'archive_journal.dart';
 import 'article_identity.dart';
+import 'feed_cache_policy.dart';
 import 'observed_article_persistence.dart';
 import 'observed_article_persistence_stub.dart'
     if (dart.library.io) 'observed_article_persistence_io.dart'
@@ -360,7 +361,7 @@ class ArticleRecordStore {
       } catch (_) {}
     }
 
-    yield* decode(feeds.get('cachedItemsJson'));
+    yield* decode(readListSnapshot(feeds));
     if (Hive.isBoxOpen('bookmarks')) {
       yield* decode(Hive.box('bookmarks').get('bookmarkedItemsJson'));
     }

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/models/refresh_progress.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
@@ -125,7 +126,7 @@ Future<void> _waitForRefresh(FeedProvider feed) async {
 }
 
 List<FeedItem> _persistedItems() {
-  final raw = Hive.box('feeds').get('cachedItemsJson') as String?;
+  final raw = readListSnapshot(Hive.box('feeds'));
   if (raw == null) return [];
   return (jsonDecode(raw) as List<dynamic>)
       .map((entry) => FeedItem.fromJson(entry as Map<String, dynamic>))
@@ -195,6 +196,7 @@ void main() {
   setUp(() async {
     await Hive.box('settings').clear();
     await Hive.box('feeds').clear();
+    await clearListSnapshot(Hive.box('feeds'));
     await Hive.box('bookmarks').clear();
     // The durable record/seen sidecar lives outside the boxes — wipe it too,
     // or members from earlier tests would leak slots into this one.
@@ -2168,7 +2170,7 @@ void main() {
       // Voided apply: no items, no snapshot, no validators — the wiped
       // box stays wiped.
       expect(providers.feed.items, isEmpty);
-      expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+      expect(readListSnapshot(Hive.box('feeds')), isNull);
       expect(Hive.box('feeds').get('feedValidators'), isNull);
       providers.feed.dispose();
     },
@@ -2202,7 +2204,7 @@ void main() {
       expect(await addFuture, isFalse);
       expect(providers.subscriptions.hasFeedUrl(url), isFalse);
       expect(providers.feed.items, isEmpty);
-      expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+      expect(readListSnapshot(Hive.box('feeds')), isNull);
       providers.feed.dispose();
     },
   );
