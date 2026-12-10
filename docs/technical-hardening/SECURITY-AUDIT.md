@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Ham denetim](appendix/security-audit-raw.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 Kapsam: güvenilmeyen RSS/HTML içeriği, URL şemaları, yönlendirmeler, yanıt boyutları, regex DoS, XML, OPML ve yedek içe aktarma, medya dosya adları, loglar, WebView köprüleri, native FFI kilidi, vendored `flutter_tts`, Android bileşenleri. Yerel ağ/localhost/self-hosted feed erişimi kısıtlanmadı.
 
 ## Bulgular

@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Mimari rehber](../development/architecture.md) · [Çevrimdışı depolama](../development/offline-storage.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 Bu sayfa mevcut mimari rehberleri tekrar etmez; kaynak kodla karşılaştırmanın sonucunu ve FeedProvider değerlendirmesini kaydeder.
 
 ## Harita (kaynak koddan)

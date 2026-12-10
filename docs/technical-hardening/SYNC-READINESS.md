@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Ham denetim](appendix/storage-backup-sync-raw.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 ## Mevcut yedek (JSON, `format: dondurma-backup`, `version: 1`)
 
 Kapsam: ayarlar (kayıtlı aramalar dahil), abonelikler, klasörler/ikonlar/sıra, yer imleri (`FeedItem` + `tags`), `(feedUrl, id)` okundu işaretleri. Kapsam dışı: çıkarılmış tam metin, görseller, kalıcı kayıt gövdeleri.

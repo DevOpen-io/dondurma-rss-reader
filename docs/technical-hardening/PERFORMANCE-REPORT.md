@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · Ham veri: [benchmarks/baseline.json](benchmarks/baseline.json), [benchmarks/final.json](benchmarks/final.json), [benchmarks/comparison.csv](benchmarks/comparison.csv), [benchmarks/ab-1000/](benchmarks/ab-1000/)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 ## Yöntem
 
 - Aynı makine ([BASELINE.md](BASELINE.md)), aynı Flutter 3.50.2 / Dart 3.14.2, aynı deterministik veri setleri, aynı benchmark dosyası (`tool/benchmarks/core_bench_test.dart`, `tool/benchmarks/run.sh`).

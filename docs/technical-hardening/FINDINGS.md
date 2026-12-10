@@ -6,6 +6,26 @@ Her satır kanıtlı bir bulgudur. **Doğrulama** sütunu nasıl doğrulandığ�
 
 Önem derecesi: CRITICAL / HIGH / MEDIUM / LOW / INFORMATIONAL. Durum: FIXED / PARTIALLY FIXED / NOT REPRODUCED / BLOCKED / DEFERRED / NOT APPLICABLE.
 
+## Phase 2 güncel durum (geçerli)
+
+Aşağıdaki Phase 1 tablolarındaki durumlar bu tabloyla güncellenmiştir; çelişkide bu tablo geçerlidir. Ayrıntı: [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md).
+
+| ID | Phase 2 durumu | Kanıt | Commit |
+|---|---|---|---|
+| TH-002 | FIXED — JDK 17'de yerelde yeniden üretildi (baseline `lintVitalAnalyzeRelease` FAILED, `List.removeLast()`); AGP 9.3.2 ile yerelde Temurin 17.0.21.1+2 ve CI'da Temurin 17 üzerinde release APK/AAB + `lintDebug` + `lintVitalRelease` geçti | `branch-verify` run 48550835176, 48555079523 | `2a0469d`, `01d7b69`, `84c6797` |
+| TH-005 | FIXED — journal'lı hep-ya-hiç restore, açılışta kurtarma | `restore_transaction_test` (20, gerçek SIGKILL dahil) | `b1814f6` |
+| TH-006 / TH-021 | FIXED — tüm geçerli kurallar uygulanıyor; geri izlemeye yatkınlar öldürülebilir bütçeli worker'da; polinom UI takılması 2,3 s → 2,9 ms | `bounded_regex_matcher_test`, `regex_responsiveness_bench_test` | `976033f` |
+| TH-012 | FIXED — 0 atlanan test; 1 ürün hatası (kısayol odağı) düzeltildi | masaüstü test dosyaları | `211f5ad`, `183c8f4`, `8282557` |
+| TH-022 | FIXED — `UnavailableLifecycleGate` fail-closed, UI bildirimi | `lifecycle_failure_paths_test` | `52583a8` |
+| TH-023 | FIXED — `ResetOutcome.notStarted` hiçbir şey silmez | aynı | `52583a8` |
+| TH-024 | FIXED (kilit düzeyi, Linux gerçek süreçlerle) / PARTIALLY VERIFIED (native devir yalnız CI derlemesi) | `storage_instance_lock_test` (7), Linux headless gerçek uygulama | `d4683c1`, `2c8acb5` |
+| TH-035 | DEFERRED (ürün kararı) — `www.` birleştirmesi korunuyor; öğrenilmiş yönlendirme hedefi artık soğutuluyor | `feed_redirect_backoff_test` | `3a9e83b` |
+| TH-036 (kısayollar) | FIXED (açılış durumu) | "Focus Read Mode…" testi | `183c8f4` |
+| TH-020 | DEFERRED — ADR-001 body separation öneriliyor, göç onay bekliyor | `benchmarks/storage-scaling/` | `bf9fffd`, `c9a2b90` |
+| Yeni | FIXED — redirect hedef host backoff'u; lintDebug NewApi; CI'da yakalanan flaky test; gerçek süreç worker native-asset yarışı | ilgili testler | `3a9e83b`, `01d7b69`, `6451096`, `7a454c7` |
+
+## Phase 1 kaydı
+
 ## Düzeltilenler
 
 | ID | Problem | Severity | Root Cause | Status | Regression Test | Commit |

@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Release rehberi](../operations/releases.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 Hiçbir şey push edilmedi; release, tag, sürüm artışı ya da store gönderimi yapılmadı. CI sonuçları GitHub Actions'tan `gh run view` ile okundu.
 
 ## Başlangıç CI durumu (HEAD `36636e6`, 2026-12-09)

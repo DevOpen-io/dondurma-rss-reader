@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Çevrimdışı depolama](../development/offline-storage.md) · [Ham denetim](appendix/storage-backup-sync-raw.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 ## Maliyet modeli (koddan doğrulandı)
 
 - `ArticleRecordStore` tüm kalıcı makale kayıtlarını (gövdeler dahil) **tek bir JSON dosyasında** tutar. Her `mutate`: sidecar kilidi al → dosyanın tamamını oku → (metin aynıysa önbellekten, değilse) `jsonDecode` → üst düzey map'leri kopyala → `jsonEncode` → geçici dosyaya `flush: true` ile yaz → atomik `rename`. Hepsi UI isolate'inde; store içinde `compute` yok.

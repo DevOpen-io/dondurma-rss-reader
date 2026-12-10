@@ -2,11 +2,12 @@
 
 [Belge dizini](../README.md)
 
-`feat/technical-hardening` branch'inde (taban `main` @ `36636e6`, sürüm `1.8.0+23`) yapılan denetim, düzeltme ve ölçümlerin kaydı. Branch yerel; merge, tag, sürüm artışı ya da store gönderimi yapılmadı.
+`feat/technical-hardening` branch'inde (taban `main` @ `36636e6`, sürüm `1.8.0+23`) yapılan denetim, düzeltme ve ölçümlerin kaydı. Branch GitHub'a push edildi (merge, tag, sürüm artışı ya da store gönderimi yapılmadı).
 
 | Belge | İçerik |
 |---|---|
-| [FINAL-REPORT.md](FINAL-REPORT.md) | Özet, sayılar, karar |
+| [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) | **Güncel:** Phase 2 sonuçları, ölçümler, platform matrisi ve karar |
+| [FINAL-REPORT.md](FINAL-REPORT.md) | Phase 1 özeti, sayılar, karar |
 | [BASELINE.md](BASELINE.md) | Başlangıç ortamı ve kalite kapıları |
 | [FINDINGS.md](FINDINGS.md) | Tüm bulgular (TH-xxx), durum, test, commit |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Commit başına değişiklik, gerekçe, geri alma |

@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Bulgular](FINDINGS.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 Branch: `feat/technical-hardening` (yerel, push edilmedi), taban `36636e6`. Her değişiklik ayrı commit; her birinden sonra tam test paketi koşuldu.
 
 | Commit | Bulgu | Değişiklik | Neden bu çözüm / alternatifler | Doğrulama | Kullanıcı etkisi | Geri alma |

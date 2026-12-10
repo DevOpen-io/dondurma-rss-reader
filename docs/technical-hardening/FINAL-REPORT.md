@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 ## 1. Özet
 
 `main` @ `36636e6` (1.8.0+23) üzerinde, yerel `feat/technical-hardening` branch'inde 18 commit. Önce baseline alındı; bulunan sorunların çoğu önce kırmızı bir testle yeniden üretildi, sonra düzeltildi. Düzeltilenler:

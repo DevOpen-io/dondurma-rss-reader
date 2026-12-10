@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Masaüstü uyumluluğu](../development/desktop-compatibility.md) · [Ham denetim](appendix/lifecycle-platform-raw.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 Ortam: Linux x86_64 geliştirici makinesi. Kullanıcı aynı makinede çalıştığı için **hiçbir uygulama penceresi açılmadı** ve cihaz/emülatör oturumu yapılmadı; "Runtime" sütunu bu yüzden hiçbir platformda doğrulanmadı. Branch push edilmediği için macOS/iOS/Windows derlemeleri GitHub Actions'ta çalıştırılamadı.
 
 | Platform | Analyze | Tests | Debug Build | Release Build | Runtime | Verdict |

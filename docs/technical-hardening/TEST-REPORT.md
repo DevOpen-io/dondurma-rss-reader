@@ -2,6 +2,8 @@
 
 [Teknik sağlamlaştırma dizini](README.md)
 
+> **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
+
 ## Sayılar
 
 | Metrik | Baseline (`36636e6`) | Final (`feat/technical-hardening`) | Fark |
