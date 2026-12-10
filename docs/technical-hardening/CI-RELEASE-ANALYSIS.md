@@ -19,7 +19,10 @@ Hiçbir şey push edilmedi; release, tag, sürüm artışı ya da store gönderi
 
 **Belirti:** `AndroidLintWorkAction` → `Unexpected failure during lint analysis of FileUtils.java` (`file_selector_android`), yığın tepesinde `NoSuchMethodError: JavaDocParser.parseDataItem(JavaDocParser.kt:117)`. Yığındaki `Thread.java:840` ve workflow'daki `actions/setup-java` → Temurin **17**.
 
-**Kök neden:** `bba9949` AGP'yi 9.0.1 → 9.3.1'e yükseltti. AGP 9.3.0/9.3.1 ile gelen intellij-core `JavaDocParser`, JDK 21 API'si `java.util.List.removeLast()` çağırıyor; JDK 17 çalışma zamanında bu metod yok. Google'ın AGP sürüm notları 9.3.2'nin düzeltilen sorunları arasında "AGP 9.3 lint crashes on JDK 17 — NoSuchMethodError: java.util.List.removeLast() in bundled intellij-core JavaDocParser" maddesini listeliyor (developer.android.com/build/releases/agp-9-3-0-release-notes).
+**Kök neden:** `bba9949` AGP'yi 9.0.1 → 9.3.1'e yükseltti. AGP 9.3.0/9.3.1 ile gelen intellij-core `JavaDocParser`, JDK 21 API'si `java.util.List.removeLast()` çağırıyor; JDK 17 çalışma zamanında bu metod yok. Kanıt:
+
+- CI günlüğü (run 48338289119, `apk`, 15:43:03): `Message: 'java.lang.Object java.util.List.removeLast()'` — `NoSuchMethodError`'ın eksik metodu.
+- AGP sürüm notları (developer.android.com/build/releases/agp-9-3-0-release-notes), 9.3.2 → Lint: "[Issue #522845800] AGP 9.3 lint crashes on JDK 17 --- NoSuchMethodError: java.util.List.removeLast() in bundled intellij-core JavaDocParser". 9.3.1 için: "No public issues were marked as fixed". AGP 9.3 uyumluluk tablosunda JDK minimum 17. (Sayfada 9.3.3 da var; en küçük değişiklik olarak 9.3.2 seçildi.)
 
 **Yeniden üretme:** Yerelde üretilemedi: yerel Android JDK'sı Android Studio JBR (OpenJDK 25), `removeLast()` orada var. Baseline worktree'de (`36636e6`) atılabilir test anahtarıyla `flutter build apk --release` lintVital dahil başarılı oldu (77,9 MB). Bu yüzden NOT REPRODUCED LOCALLY; kanıt CI günlüğü + sürüm notu.
 

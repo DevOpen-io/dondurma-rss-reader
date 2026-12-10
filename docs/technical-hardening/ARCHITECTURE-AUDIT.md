@@ -28,7 +28,7 @@ Bu sayfa mevcut mimari rehberleri tekrar etmez; kaynak kodla karşılaştırman�
 
 Başlangıçta 2.179 satır, 27 `notifyListeners()` çağrı noktası, 37 import. Sorumlulukların önemli kısmı zaten ayrı saf servislerde: `feed_refresh` (geçiş orkestrasyonu), `feed_cache_policy`, `feed_list_filter`, `feed_decisions`, `feed_schedule`, `feed_backoff`, `feed_date_groups`, `read_state`. Provider'da kalanlar büyük ölçüde bunları birbirine bağlayan durum ve lifecycle çitleri (`_resetGeneration`, `_cacheGeneration`, ticket'lar, birleştirilmiş refresh döngüsü).
 
-**Ölçüm:** okundu işaretleme, toplu okundu işaretleme ve arama başına tam **1** `notifyListeners` (benchmark `provider.notify_counts`); 5.000 öğede okundu işaretleme + filtre yeniden hesaplama medyanı 0,68 ms, arama + filtre 2,78 ms. Bildirim sıklığında ya da filtrelemede ölçülebilir bir darboğaz bulunmadı; bu yüzden selector/granüler bildirim değişikliği yapılmadı (rebuild azaltımı kanıtsız olurdu).
+**Ölçüm:** okundu işaretleme, toplu okundu işaretleme ve arama başına tam **1** `notifyListeners` (benchmark `provider.notify_counts`); 5.000 öğede okundu işaretleme + filtre yeniden hesaplama medyanı 0,69 ms → 0,81 ms, arama + filtre 2,52 → 2,57 ms (baseline → final; değişmeyen kod, gürültü bandında). Bildirim sıklığında ya da filtrelemede ölçülebilir bir darboğaz bulunmadı; bu yüzden selector/granüler bildirim değişikliği yapılmadı (rebuild azaltımı kanıtsız olurdu).
 
 **Yapılan ayrıştırma:** HTTP fetch metadata kalıcılığı (`FeedFetchMetadata`, TH-011) — ön ve arka plan isolate'inin ayrı kopyalarını birleştirdi; depolama formatı değişmedi.
 

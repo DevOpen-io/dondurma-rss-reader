@@ -12,19 +12,19 @@
 
 ## Ölçümler (host VM, JIT, 2 KiB gövde/kayıt; ham veri: [benchmarks/](benchmarks/))
 
-Baseline (`36636e6`) medyan değerleri:
+Baseline (`36636e6`) medyan değerleri, [benchmarks/baseline.json](benchmarks/baseline.json):
 
 | Kayıt | State dosyası | Soğuk okuma | Sıcak okuma | Tek güncelleme | Tek ekleme | Listeleme | 20 seri güncelleme |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 100 | 0,26 MB | 0,9 ms | 0,3 ms | 2,5 ms | 3,2 ms | 2,4 ms | 67 ms |
-| 1.000 | 2,6 MB | 8,8 ms | 3,6 ms | 21,3 ms | 20,3 ms | 7,5 ms | 448 ms |
-| 5.000 | 12,9 MB | 56 ms | 16 ms | 101 ms | 97 ms | 42 ms | 1.964 ms |
-| 10.000 | 25,8 MB | 103 ms | 29 ms | 188 ms | 182 ms | 76 ms | 3.559 ms |
-| 25.000 | 64,7 MB | 225 ms | 62 ms | 412 ms | 399 ms | 176 ms | 7.795 ms |
+| 100 | 0,3 MB | 1,0 ms | 0,4 ms | 2,4 ms | 2,7 ms | 2,1 ms | 56,9 ms |
+| 1.000 | 2,6 MB | 7,3 ms | 2,6 ms | 17,8 ms | 19,0 ms | 6,6 ms | 367 ms |
+| 5.000 | 12,9 MB | 42,1 ms | 9,7 ms | 76,0 ms | 75,7 ms | 29,5 ms | 1.625 ms |
+| 10.000 | 25,8 MB | 85,8 ms | 20,2 ms | 151 ms | 151 ms | 69,3 ms | 3.013 ms |
+| 25.000 | 64,7 MB | 205 ms | 56,6 ms | 433 ms | 443 ms | 176 ms | 8.776 ms |
 
-Her mutasyon dosya boyutuyla doğrusal. Gerçek çıkarılmış gövdeler 2 KiB'tan büyüktür (sıklıkla 10–30 KiB), dolayısıyla aynı kayıt sayısında dosya ve gecikme daha büyük olur.
+Koşular arası gürültü ±%7–19 ([PERFORMANCE-REPORT.md](PERFORMANCE-REPORT.md)). Her mutasyon dosya boyutuyla doğrusal. Gerçek çıkarılmış gövdeler 2 KiB'tan büyüktür (sıklıkla 10–30 KiB), dolayısıyla aynı kayıt sayısında dosya ve gecikme daha büyük olur.
 
-100.000 kayıt stres testi çalıştırılmadı: 25.000 kayıtta (64,7 MB) bir güncelleme 412 ms; 100.000'de ~260 MB JSON'un her mutasyonda yeniden yazılması doğrusal olarak ~1,6 s/mutasyon ve GB düzeyinde geçici bellek demektir. Bu tahmin ölçüm değildir; ölçülen eğilim tabloda.
+100.000 kayıt stres testi çalıştırılmadı: 25.000 kayıtta (64,7 MB) bir güncelleme 433 ms; 100.000'de ~260 MB JSON'un her mutasyonda yeniden yazılması doğrusal olarak ~1,6 s/mutasyon ve GB düzeyinde geçici bellek demektir. Bu tahmin ölçüm değildir; ölçülen eğilim tabloda.
 
 ## Yapılan iyileştirme (TH-009)
 
@@ -32,7 +32,8 @@ Her mutasyon dosya boyutuyla doğrusal. Gerçek çıkarılmış gövdeler 2 KiB'
 
 | Ölçüm (1.000 kayıt, değişiklik yok) | Önce | Sonra |
 |---|---:|---:|
-| `cleanup.sweep_noop` medyan | 3.709 ms | 37 ms |
+| `cleanup.sweep_noop` medyan ([comparison.csv](benchmarks/comparison.csv)) | 3.481 ms | 38,4 ms |
+| aynı, dönüşümlü A/B iki çift ([ab-1000/](benchmarks/ab-1000/)) | 3.683 / 4.184 ms | 37,1 / 37,8 ms |
 
 Kesin önce/sonra tablosu: [PERFORMANCE-REPORT.md](PERFORMANCE-REPORT.md).
 

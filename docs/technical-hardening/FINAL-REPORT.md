@@ -4,17 +4,17 @@
 
 ## 1. Özet
 
-`main` @ `36636e6` (1.8.0+23) üzerinde, yerel `feat/technical-hardening` branch'inde 14 commit. Önce baseline alındı; bulunan sorunların çoğu önce kırmızı bir testle yeniden üretildi, sonra düzeltildi. Düzeltilenler:
+`main` @ `36636e6` (1.8.0+23) üzerinde, yerel `feat/technical-hardening` branch'inde 18 commit. Önce baseline alındı; bulunan sorunların çoğu önce kırmızı bir testle yeniden üretildi, sonra düzeltildi. Düzeltilenler:
 
 - extraction deferred yarışı,
 - restore'da yer imi kaybı ve sessiz hata,
 - regex ReDoS'un üstel sınıfı,
 - sınırsız Google News okuması,
 - karesel paylaşılan-link temizliği,
-- cleanup sweep'in kayıt başına dosya taraması (1.000 kayıtta 3,7 s → 37 ms),
+- cleanup sweep'in kayıt başına dosya taraması (1.000 kayıtta 3.481 ms → 38,4 ms),
 - reset sırasında takılan yükleniyor durumu.
 
-Android release lint çökmesinin kök nedeni bulundu ve AGP 9.3.2 ile hedeflendi; CI doğrulaması push gerektiriyor. 22 boşa geçen masaüstü testi gerçek koşuma alındı. Test paketi 1.116 geçen / 0 başarısız / 10 gerekçeli atlanan; kapsam %75,42 → %76,84; analyze 0 issue; kritik dosyalarda 20 tekrarda flaky yok.
+Android release lint çökmesinin kök nedeni bulundu ve AGP 9.3.2 ile hedeflendi; CI doğrulaması push gerektiriyor. 22 boşa geçen masaüstü testi gerçek koşuma alındı. Test paketi 1.117 geçen / 0 başarısız / 10 gerekçeli atlanan; kapsam %75,42 → %76,85; analyze 0 issue; kritik dosyalarda 20 tekrarda flaky yok.
 
 ## 2. Başlangıç durumu
 
@@ -40,7 +40,7 @@ Tam tablo [FINDINGS.md](FINDINGS.md):
 
 [STORAGE-ANALYSIS.md](STORAGE-ANALYSIS.md):
 
-- Her mutasyon tüm JSON'u yeniden yazıyor; maliyet dosya boyutuyla doğrusal: 1k kayıt 21 ms, 5k 101 ms, 25k 412 ms.
+- Her mutasyon tüm JSON'u yeniden yazıyor; maliyet dosya boyutuyla doğrusal: 1k kayıt 17,8 ms, 5k 76 ms, 25k 433 ms.
 - `mutateMany` eklendi ve sweep'te kullanıldı (%98,9).
 - Gerçek ölçekte DB göçü gerekmiyor. Önerilen sonraki adım: gövdeleri ana JSON'dan ayırmak.
 - SQLite/Drift/FTS5 karşılaştırması belgede; prototip yazılmadı.
@@ -75,7 +75,7 @@ TH-003/004/005 düzeltildi. Restore hâlâ tek transaction değil. Tam çevrimd�
 
 ## 17. Android release build
 
-AGP 9.3.1'in gömülü intellij-core'u JDK 17'de bulunmayan `List.removeLast()`'i çağırıyor. AGP 9.3.2 bunu düzeltiyor. Lint açık kaldı. Yerel derleme geçti; CI (JDK 17) doğrulaması bekliyor ([CI-RELEASE-ANALYSIS.md](CI-RELEASE-ANALYSIS.md)).
+AGP 9.3.1'in gömülü intellij-core'u JDK 17'de bulunmayan `List.removeLast()`'i çağırıyor; CI günlüğü eksik metodu açıkça adlandırıyor. AGP 9.3.2 notları bunu Issue #522845800 olarak düzeltilmiş listeliyor. Lint açık kaldı. Yerel derleme geçti; CI (JDK 17) doğrulaması bekliyor ([CI-RELEASE-ANALYSIS.md](CI-RELEASE-ANALYSIS.md)).
 
 ## 18. CI/CD
 
@@ -99,7 +99,7 @@ Store preflight için 7 secret eksik: BLOCKED, giderme adımları belgelendi. ma
 
 ## 23. Testler
 
-[TEST-REPORT.md](TEST-REPORT.md): 1.126 test (1.116 geçti, 0 başarısız, 10 atlandı), kapsam %76,84, 20 tekrarda flaky yok.
+[TEST-REPORT.md](TEST-REPORT.md): 1.127 test (1.117 geçti, 0 başarısız, 10 atlandı), kapsam %76,85, 20 tekrarda flaky yok (son iki düzeltmenin dokunduğu dosyalar ayrıca 20 kez koşuldu).
 
 ## 24–25. Değiştirilen ve yeni dosyalar
 
@@ -109,7 +109,7 @@ Store preflight için 7 secret eksik: BLOCKED, giderme adımları belgelendi. ma
 
 ## 26. Commitler
 
-`f26d86e`, `511f9a6`, `20d7a7b`, `2a0469d`, `e2e86f9`, `7c3e28a`, `a60565c`, `1817ad8`, `7976144`, `b4627ed`, `2aea22b`, `a535a21`, `a701e04`, `5018d40` ve bu dokümantasyon commit'i. Ayrıntı [IMPLEMENTATION.md](IMPLEMENTATION.md).
+`f26d86e`, `511f9a6`, `20d7a7b`, `2a0469d`, `e2e86f9`, `7c3e28a`, `a60565c`, `1817ad8`, `7976144`, `b4627ed`, `2aea22b`, `a535a21`, `a701e04`, `5018d40`, `56e5534` (dokümanlar), `4bf9679`, `1561e1b` ve son doküman düzeltmesi. `4bf9679` ve `1561e1b` bu çalışmanın kendi regresyonlarını (`1817ad8`, `7c3e28a`) düzeltir; ikisi de review'da yakalandı. Ayrıntı [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 ## 27. Çözülmeyenler
 
