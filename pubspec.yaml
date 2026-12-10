@@ -65,6 +65,7 @@ dependencies:
   code_assets: ^2.1.0
   flutter_tts: ^4.2.5
   material_ui: ^1.13.0
+  sqlite3: ^3.9.3
 
 dev_dependencies:
   flutter_test:
