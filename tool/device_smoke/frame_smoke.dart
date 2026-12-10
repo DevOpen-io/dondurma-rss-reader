@@ -25,6 +25,9 @@ import 'package:path_provider/path_provider.dart';
 const _feeds = 5;
 const _perFeed = 200;
 
+/// Durable archive size; `--dart-define=FRAME_SMOKE_ARCHIVE=<n>`.
+const _archive = int.fromEnvironment('FRAME_SMOKE_ARCHIVE');
+
 String _feedUrl(int f) => 'http://127.0.0.1:9/feed$f.xml';
 
 Future<void> _seed() async {
@@ -44,6 +47,50 @@ Future<void> _seed() async {
   ];
   String text(int n) =>
       [for (var i = 0; i < n; i++) words[rnd.nextInt(words.length)]].join(' ');
+  // A durable archive of [_archive] articles (journal v3 snapshot): what a
+  // long-time user's offline collection looks like. An indexed build
+  // migrates it on first use.
+  final archive = File('${feeds.path}.article-archive.v3.json');
+  if (_archive > 0 && !archive.existsSync()) {
+    final out = archive.openSync(mode: FileMode.write);
+    out.writeStringSync('{"gen":1,"schema":2,"records":{');
+    for (var i = 0; i < _archive; i++) {
+      if (i > 0) out.writeStringSync(',');
+      final feed = _feedUrl(i % _feeds);
+      out.writeStringSync(
+        '${jsonEncode(jsonEncode([feed, 'arch-$i']))}:${jsonEncode({
+          'id': 'arch-$i',
+          'feedUrl': feed,
+          'link': 'https://site.example/arch/$i',
+          'title': 'Archived $i ${text(6)}',
+          'body': '<p>${text(1600)}</p>',
+          'bodyState': 'ready',
+          'bodySource': 'extracted',
+          'owners': [i.isEven ? 'bookmark' : 'tempCache'],
+          'generation': 1,
+        })}',
+      );
+    }
+    out.writeStringSync('},"seen":{},"quarantine":{},"epoch":1}');
+    out.closeSync();
+    // The journal's empty log of generation 1 (a header frame).
+    final header = utf8.encode('{"gen":1}');
+    var hash = 0x811c9dc5;
+    for (final b in header) {
+      hash = ((hash ^ b) * 0x01000193) & 0xffffffff;
+    }
+    File('${archive.path}.log').writeAsBytesSync([
+      0,
+      0,
+      0,
+      header.length,
+      (hash >> 24) & 0xff,
+      (hash >> 16) & 0xff,
+      (hash >> 8) & 0xff,
+      hash & 0xff,
+      ...header,
+    ]);
+  }
   final start = DateTime.utc(2026, 12, 1);
   await feeds.putAll({
     'subscriptions': jsonEncode([
@@ -146,19 +193,62 @@ Future<void> _run(Stopwatch sinceMain) async {
   frames.clear();
   final position = list.position;
   result['list_extent_px'] = position.maxScrollExtent.round();
-  final target = min(position.maxScrollExtent, 40000.0);
-  await position.animateTo(
-    target,
-    duration: const Duration(seconds: 6),
-    curve: Curves.linear,
-  );
+  // Sustained: to the end of the list over and over (each end loads the
+  // next page), then back up.
+  var scrolled = 0.0;
+  for (var pass = 0; pass < 12; pass++) {
+    final from = position.pixels;
+    final to = position.maxScrollExtent;
+    if (to - from < 50) break;
+    await position.animateTo(
+      to,
+      duration: Duration(milliseconds: ((to - from) / 4).round()),
+      curve: Curves.linear,
+    );
+    scrolled += to - from;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+  result['scrolled_px'] = scrolled.round();
+  result['list_extent_after_px'] = position.maxScrollExtent.round();
   await position.animateTo(
     0,
-    duration: const Duration(seconds: 3),
+    duration: const Duration(seconds: 4),
     curve: Curves.easeOut,
   );
+  result['rss_after_scroll_bytes'] = ProcessInfo.currentRss;
+  result['max_rss_bytes'] = ProcessInfo.maxRss;
   await Future<void>.delayed(const Duration(milliseconds: 500));
   result['scroll_frames'] = _summary(frames);
+
+  // Open an archived (offline) article: its body comes from the durable
+  // archive, not from the feed list.
+  if (_archive > 0) {
+    frames.clear();
+    final archived = FeedItem(
+      id: 'arch-2',
+      siteName: 'Synthetic feed 2',
+      title: 'Archived 2',
+      description: '',
+      link: 'https://site.example/arch/2',
+      feedUrl: _feedUrl(2),
+    );
+    final opened = Stopwatch()..start();
+    unawaited(
+      appRouter.push(
+        '/article',
+        extra: {
+          'items': [archived],
+          'initialIndex': 0,
+        },
+      ),
+    );
+    await WidgetsBinding.instance.endOfFrame;
+    result['offline_article_first_frame_ms'] = opened.elapsedMilliseconds;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    result['offline_article_frames'] = _summary(frames);
+    appRouter.pop();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
 
   // Open an article.
   frames.clear();
