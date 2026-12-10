@@ -621,6 +621,9 @@ String _gatePath(String lockPath) => '$lockPath.gate';
 /// reader: once escalated, it wins the gate in turn with the writers.
 const Duration _readerEscalation = Duration(milliseconds: 20);
 
+/// Longest a queued writer waits for readers of its own isolate.
+const Duration _readerYield = Duration(milliseconds: 50);
+
 /// Runs [action] holding [lockPath] shared; polls for up to [wait] (zero:
 /// one attempt) while a writer holds or waits for it.
 Future<ExclusiveResult<T>> _underReaderLock<T>(
@@ -630,33 +633,94 @@ Future<ExclusiveResult<T>> _underReaderLock<T>(
 }) async {
   final bindings = LifecycleMutexBindings();
   final stopwatch = Stopwatch()..start();
-  while (true) {
-    final escalate = stopwatch.elapsed >= _readerEscalation;
-    final gate = bindings.open(_gatePath(lockPath));
-    LifecycleMutexHandle? handle;
-    try {
-      if (escalate ? gate.tryAcquire() : gate.tryAcquireShared()) {
-        final main = bindings.open(lockPath);
-        // A writer holds the gate while it holds the lock, so with the gate
-        // held this only fails on an error.
-        if (main.tryAcquireShared()) {
-          handle = main;
-        } else {
-          main.close();
-        }
+  var waiting = false;
+  try {
+    while (true) {
+      final result = await _tryReader(
+        bindings,
+        lockPath,
+        action,
+        escalate: stopwatch.elapsed >= _readerEscalation,
+      );
+      if (result != null) return result;
+      if (stopwatch.elapsed >= wait) return ExclusiveResult<T>.timeout();
+      if (!waiting) {
+        waiting = true;
+        _ReaderIntent.enter(lockPath);
       }
-    } finally {
-      gate.close();
+      await Future<void>.delayed(_readerPoll);
     }
-    if (handle != null) {
+  } finally {
+    if (waiting) _ReaderIntent.leave(lockPath);
+  }
+}
+
+/// Readers of this isolate waiting for a lock. Writers of this isolate
+/// queued behind each other let them in first (for a bounded time): with
+/// coarse timers (Windows: ~15 ms) a reader's poll would otherwise keep
+/// missing the moment between two queued writes.
+abstract final class _ReaderIntent {
+  static final _waiting = <String, int>{};
+  static final _left = <String, Completer<void>>{};
+
+  static void enter(String path) => _waiting[path] = (_waiting[path] ?? 0) + 1;
+
+  static void leave(String path) {
+    final n = (_waiting[path] ?? 1) - 1;
+    if (n <= 0) {
+      _waiting.remove(path);
+    } else {
+      _waiting[path] = n;
+    }
+    _left.remove(path)?.complete();
+  }
+
+  /// Waits, at most [limit], while readers of this isolate wait for [path].
+  static Future<void> yieldTo(String path, Duration limit) async {
+    final deadline = DateTime.now().add(limit);
+    while ((_waiting[path] ?? 0) > 0) {
+      final left = DateTime.now().isAfter(deadline)
+          ? Duration.zero
+          : deadline.difference(DateTime.now());
+      if (left == Duration.zero) return;
       try {
-        return ExclusiveResult<T>.acquired(await action());
-      } finally {
-        handle.close();
+        await (_left[path] ??= Completer<void>()).future.timeout(left);
+      } on TimeoutException {
+        return;
       }
     }
-    if (stopwatch.elapsed >= wait) return ExclusiveResult<T>.timeout();
-    await Future<void>.delayed(_readerPoll);
+  }
+}
+
+/// One attempt at the reader lock; null when a writer holds or awaits it.
+/// [escalate]: compete for the gate exclusively, like a writer.
+Future<ExclusiveResult<T>?> _tryReader<T>(
+  LifecycleMutexBindings bindings,
+  String lockPath,
+  Future<T> Function() action, {
+  required bool escalate,
+}) async {
+  final gate = bindings.open(_gatePath(lockPath));
+  LifecycleMutexHandle? handle;
+  try {
+    if (escalate ? gate.tryAcquire() : gate.tryAcquireShared()) {
+      final main = bindings.open(lockPath);
+      // A writer holds the gate while it holds the lock, so with the gate
+      // held this only fails on an error.
+      if (main.tryAcquireShared()) {
+        handle = main;
+      } else {
+        main.close();
+      }
+    }
+  } finally {
+    gate.close();
+  }
+  if (handle == null) return null;
+  try {
+    return ExclusiveResult<T>.acquired(await action());
+  } finally {
+    handle.close();
   }
 }
 
@@ -765,7 +829,12 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
       // through an event-loop turn. Resumed as a microtask, the next writer
       // would retake the lock before any waiting reader's poll could run,
       // so a burst of writes from one isolate would starve its readers.
-      if (queued) await Future<void>.delayed(Duration.zero);
+      if (queued) {
+        await Future<void>.delayed(Duration.zero);
+        // Readers of this isolate waiting for the lock go first, for a
+        // bounded time (writers are not starved either).
+        await _ReaderIntent.yieldTo(kernelLockFile.path, _readerYield);
+      }
       await stateFile.parent.create(recursive: true);
       final bindings = LifecycleMutexBindings();
       // Gate first: it stops new readers while this writer waits for the
