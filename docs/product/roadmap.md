@@ -6,7 +6,9 @@ PR #60 sonrası ertelenen iyileştirmeler. Her madde ayrı PR adayıdır.
 
 ## 1. `www.` normalizasyonunu doğrulanmış eşdeğer host'larla sınırlama
 
-**Durum:** `lib/utils/host_key.dart` `www.` ön ekini tüm domain'lerden kaldırıyor.
+**Durum:** Değerlendirildi, birleştirme korunuyor (`feat/technical-hardening`, TH-035). `www.X` her zaman `X`'in sahibine ait bir alt alan adı; yanlış birleştirmenin bedeli aynı sahibin iki host'unda paylaşılan cooldown. Ayırmak ise www↔apex yönlendirmesinde 429'u cevap vermeyen host'a yazar ve aynı rate limiter'a patlamaya izin verir. Yönlendirme hedefinin host'u artık cooldown'da ayrıca kontrol edilip kaydediliyor. Testler: `test/host_key_test.dart`, `test/feed_backoff_test.dart`, `test/feed_redirect_backoff_test.dart`.
+
+Önceki durum: `lib/utils/host_key.dart` `www.` ön ekini tüm domain'lerden kaldırıyor.
 
 Reddit için doğru — `reddit.com` ↔ `www.reddit.com` aynı servis. Ancak `www.example.com` ile `example.com` teknik olarak farklı servisler olabilir; aynı cooldown/pacing kovasına düşmeleri gereksiz kısıtlama üretebilir.
 
