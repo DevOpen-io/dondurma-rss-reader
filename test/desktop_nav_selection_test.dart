@@ -121,159 +121,182 @@ void main() {
       .length;
 
   // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('feed selection marks its parent as ancestor, not selected', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
+  testWidgets(
+    'feed selection marks its parent as ancestor, not selected',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
 
-    feedOf(tester).selectFeed('https://a.example/feed');
-    await tester.pumpAndSettle();
+      feedOf(tester).selectFeed('https://a.example/feed');
+      await tester.pumpAndSettle();
 
-    expect(feedOf(tester).selectedFeedParentCategory, 'Tech');
-    expect(ancestorBars(tester), 1);
-    // Selected feed is visible: the collapsed parent auto-expanded.
-    expect(find.text('Feed A1'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
-
-  // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('switching feed to another category moves the indicator', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
-
-    feedOf(tester).selectFeed('https://a.example/feed');
-    await tester.pumpAndSettle();
-    expect(ancestorBars(tester), 1);
-
-    feedOf(tester).selectFeed('https://b.example/feed');
-    await tester.pumpAndSettle();
-
-    expect(feedOf(tester).selectedFeedParentCategory, 'Science');
-    expect(ancestorBars(tester), 1);
-    expect(find.text('Feed B1'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+      expect(feedOf(tester).selectedFeedParentCategory, 'Tech');
+      expect(ancestorBars(tester), 1);
+      // Selected feed is visible: the collapsed parent auto-expanded.
+      expect(find.text('Feed A1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 
   // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('direct category selection uses primary state, no ancestor', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
+  testWidgets(
+    'switching feed to another category moves the indicator',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
 
-    feedOf(tester).selectCategory('Tech');
-    await tester.pumpAndSettle();
+      feedOf(tester).selectFeed('https://a.example/feed');
+      await tester.pumpAndSettle();
+      expect(ancestorBars(tester), 1);
 
-    expect(feedOf(tester).selectedFeedParentCategory, isNull);
-    expect(ancestorBars(tester), 0);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+      feedOf(tester).selectFeed('https://b.example/feed');
+      await tester.pumpAndSettle();
 
-  // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('All Articles clears feed and category scope', (tester) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
-
-    feedOf(tester).selectFeed('https://a.example/feed');
-    await tester.pumpAndSettle();
-    expect(ancestorBars(tester), 1);
-
-    // The rail's All Articles entry calls selectCategory(null).
-    feedOf(tester).selectCategory(null);
-    await tester.pumpAndSettle();
-
-    expect(feedOf(tester).selectedCategory, isNull);
-    expect(feedOf(tester).selectedFeedUrl, isNull);
-    expect(feedOf(tester).selectedFeedParentCategory, isNull);
-    expect(ancestorBars(tester), 0);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+      expect(feedOf(tester).selectedFeedParentCategory, 'Science');
+      expect(ancestorBars(tester), 1);
+      expect(find.text('Feed B1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 
   // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('moving the selected feed reparents the ancestor', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
-    final ctx = tester.element(find.byType(DesktopSidebar));
+  testWidgets(
+    'direct category selection uses primary state, no ancestor',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
 
-    feedOf(tester).selectFeed('https://a.example/feed');
-    await tester.pumpAndSettle();
-    expect(feedOf(tester).selectedFeedParentCategory, 'Tech');
+      feedOf(tester).selectCategory('Tech');
+      await tester.pumpAndSettle();
 
-    await ctx.read<SubscriptionProvider>().moveFeedToCategory(
-      'https://a.example/feed',
-      'Science',
-    );
-    await tester.pumpAndSettle();
-
-    expect(feedOf(tester).selectedFeedParentCategory, 'Science');
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+      expect(feedOf(tester).selectedFeedParentCategory, isNull);
+      expect(ancestorBars(tester), 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 
   // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('All Articles tile is pinned above the scrollable tree', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
+  testWidgets(
+    'All Articles clears feed and category scope',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
 
-    // Not a descendant of the scrollable ListView — it lives in the fixed
-    // section header column, so it can't scroll away.
-    expect(find.text('All Articles'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(ListView),
-        matching: find.text('All Articles'),
-      ),
-      findsNothing,
-    );
+      feedOf(tester).selectFeed('https://a.example/feed');
+      await tester.pumpAndSettle();
+      expect(ancestorBars(tester), 1);
 
-    // Deep-scroll the tree; the tile must stay put and visible.
-    await tester.fling(
-      find.descendant(
-        of: find.byType(DesktopSidebar),
-        matching: find.byType(ListView),
-      ),
-      const Offset(0, -400),
-      800,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('All Articles'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+      // The rail's All Articles entry calls selectCategory(null).
+      feedOf(tester).selectCategory(null);
+      await tester.pumpAndSettle();
+
+      expect(feedOf(tester).selectedCategory, isNull);
+      expect(feedOf(tester).selectedFeedUrl, isNull);
+      expect(feedOf(tester).selectedFeedParentCategory, isNull);
+      expect(ancestorBars(tester), 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 
   // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('All Articles tap clears scope and shows selected state', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    await seed(tester);
+  testWidgets(
+    'moving the selected feed reparents the ancestor',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
+      final ctx = tester.element(find.byType(DesktopSidebar));
 
-    feedOf(tester).selectFeed('https://a.example/feed');
-    await tester.pumpAndSettle();
+      feedOf(tester).selectFeed('https://a.example/feed');
+      await tester.pumpAndSettle();
+      expect(feedOf(tester).selectedFeedParentCategory, 'Tech');
 
-    await tester.tap(find.text('All Articles'));
-    await tester.pumpAndSettle();
+      await ctx.read<SubscriptionProvider>().moveFeedToCategory(
+        'https://a.example/feed',
+        'Science',
+      );
+      await tester.pumpAndSettle();
 
-    expect(feedOf(tester).selectedCategory, isNull);
-    expect(feedOf(tester).selectedFeedUrl, isNull);
-    expect(ancestorBars(tester), 0);
+      expect(feedOf(tester).selectedFeedParentCategory, 'Science');
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 
-    final tile = tester.widget<Semantics>(
-      find.ancestor(
-        of: find.text('All Articles'),
-        matching: find.byWidgetPredicate(
-          (w) => w is Semantics && w.properties.selected == true,
+  // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
+  testWidgets(
+    'All Articles tile is pinned above the scrollable tree',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
+
+      // Not a descendant of the scrollable ListView — it lives in the fixed
+      // section header column, so it can't scroll away.
+      expect(find.text('All Articles'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('All Articles'),
         ),
-      ),
-    );
-    expect(tile.properties.selected, isTrue);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+        findsNothing,
+      );
+
+      // Deep-scroll the tree; the tile must stay put and visible.
+      await tester.fling(
+        find.descendant(
+          of: find.byType(DesktopSidebar),
+          matching: find.byType(ListView),
+        ),
+        const Offset(0, -400),
+        800,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('All Articles'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
+
+  // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
+  testWidgets(
+    'All Articles tap clears scope and shows selected state',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      await seed(tester);
+
+      feedOf(tester).selectFeed('https://a.example/feed');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('All Articles'));
+      await tester.pumpAndSettle();
+
+      expect(feedOf(tester).selectedCategory, isNull);
+      expect(feedOf(tester).selectedFeedUrl, isNull);
+      expect(ancestorBars(tester), 0);
+
+      final tile = tester.widget<Semantics>(
+        find.ancestor(
+          of: find.text('All Articles'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.selected == true,
+          ),
+        ),
+      );
+      expect(tile.properties.selected, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 
   testWidgets('status-only notifications do not rebuild the mobile list', (
     tester,
@@ -442,37 +465,42 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     // Skipped (TH-012): never ran before (desktop guard on android); fails on linux, see docs/technical-hardening/TEST-REPORT.md.
-    testWidgets('Focus Read Mode toggles and Escape exits it', (tester) async {
-      if (!PlatformCaps.isDesktop) return;
+    testWidgets(
+      'Focus Read Mode toggles and Escape exits it',
+      (tester) async {
+        if (!PlatformCaps.isDesktop) return;
 
-      Hive.box('feeds').put(
-        'cachedItemsJson',
-        jsonEncode([
-          FeedItem(
-            id: 'a1',
-            siteName: 'Feed',
-            title: 'Article One',
-            description: 'body',
-            link: 'https://x/a1',
-            feedUrl: 'https://x/feed',
-            pubDate: DateTime.utc(2026, 10, 17),
-          ).toJson(),
-        ]),
-      );
-      await pumpDesktop(tester);
+        Hive.box('feeds').put(
+          'cachedItemsJson',
+          jsonEncode([
+            FeedItem(
+              id: 'a1',
+              siteName: 'Feed',
+              title: 'Article One',
+              description: 'body',
+              link: 'https://x/a1',
+              feedUrl: 'https://x/feed',
+              pubDate: DateTime.utc(2026, 10, 17),
+            ).toJson(),
+          ]),
+        );
+        await pumpDesktop(tester);
 
-      await tester.tap(find.text('Article One').first);
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Article One').first);
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Focus Read Mode'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
+        await tester.tap(find.byTooltip('Focus Read Mode'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Focus Read Mode'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Focus Read Mode'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      skip: true,
+    );
 
     testWidgets('consecutive Escape presses stay safe', (tester) async {
       if (!PlatformCaps.isDesktop) return;
@@ -491,24 +519,31 @@ void main() {
   });
 
   // Skipped (TH-012): never ran before (desktop guard on android); on linux the setup awaits real Hive I/O in the fake-async zone and hangs.
-  testWidgets('a category literally named All News stays a normal node', (
-    tester,
-  ) async {
-    if (!PlatformCaps.isDesktop) return;
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(sidebarApp());
-    final ctx = tester.element(find.byType(DesktopSidebar));
-    await ctx.read<SubscriptionProvider>().addFeedsBatch([
-      (url: 'https://n.example/feed', name: 'News Feed', category: 'All News'),
-    ]);
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a category literally named All News stays a normal node',
+    (tester) async {
+      if (!PlatformCaps.isDesktop) return;
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpWidget(sidebarApp());
+      final ctx = tester.element(find.byType(DesktopSidebar));
+      await ctx.read<SubscriptionProvider>().addFeedsBatch([
+        (
+          url: 'https://n.example/feed',
+          name: 'News Feed',
+          category: 'All News',
+        ),
+      ]);
+      await tester.pumpAndSettle();
 
-    // Selecting the user category must not resolve to the global scope.
-    ctx.read<FeedProvider>().selectCategory('All News');
-    await tester.pumpAndSettle();
-    expect(ctx.read<FeedProvider>().selectedCategory, 'All News');
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+      // Selecting the user category must not resolve to the global scope.
+      ctx.read<FeedProvider>().selectCategory('All News');
+      await tester.pumpAndSettle();
+      expect(ctx.read<FeedProvider>().selectedCategory, 'All News');
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    skip: true,
+  );
 }
