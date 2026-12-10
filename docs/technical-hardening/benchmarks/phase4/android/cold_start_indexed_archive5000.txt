@@ -1,0 +1,5 @@
+indexed launch 1 TotalTime: 1119 "list_usable_ms":616 "max_rss_bytes":539045888 pss_kb=240893 files: article-archive.db-wal":0 article-archive.db-shm":32768 article-archive.v3.json.flock.gate":0 article-archive.v3.json.flock":0 article-archive.db":69791744 
+indexed launch 2 TotalTime: 1190 "list_usable_ms":655 "max_rss_bytes":538316800 pss_kb=240704 files: article-archive.db-wal":0 article-archive.db-shm":32768 article-archive.v3.json.flock.gate":0 article-archive.v3.json.flock":0 article-archive.db":69791744 
+indexed launch 3 TotalTime: 1136 "list_usable_ms":619 "max_rss_bytes":526569472 pss_kb=236513 files: article-archive.db-wal":0 article-archive.db-shm":32768 article-archive.v3.json.flock.gate":0 article-archive.v3.json.flock":0 article-archive.db":69791744 
+indexed launch 4 TotalTime: 1155 "list_usable_ms":638 "max_rss_bytes":542130176 pss_kb=238407 files: article-archive.db-wal":0 article-archive.db-shm":32768 article-archive.v3.json.flock.gate":0 article-archive.v3.json.flock":0 article-archive.db":69791744 
+launch 5: emulator crashed (process exited); not measured
