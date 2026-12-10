@@ -71,6 +71,9 @@ class FullTextExtractionService {
   /// Largest article page read; bigger responses are abandoned mid-stream.
   static const int maxPageBytes = 8 * 1024 * 1024;
 
+  /// Largest Google News redirect answer read.
+  static const int maxRedirectAnswerBytes = 256 * 1024;
+
   static const _userAgent =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
       'AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -495,25 +498,32 @@ class FullTextExtractionService {
       ts,
       sg,
     ]);
-    final response = await client
-        .post(
-          Uri.parse(url).resolve('/_/DotsSplashUi/data/batchexecute'),
-          headers: {
-            'User-Agent': _userAgent,
-            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          },
-          body: {
+    final request =
+        http.Request(
+            'POST',
+            Uri.parse(url).resolve('/_/DotsSplashUi/data/batchexecute'),
+          )
+          ..headers['User-Agent'] = _userAgent
+          ..bodyFields = {
             'f.req': jsonEncode([
               [
                 ['Fbv4je', payload, null, 'generic'],
               ],
             ]),
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) return null;
+          };
+    // The answer is a few hundred bytes; any host can serve an /articles/
+    // stub, so the read is capped like every other response.
+    final (response, bytes) = await sendBounded(
+      client,
+      request,
+      maxBytes: maxRedirectAnswerBytes,
+      accept: (response) => response.statusCode == 200,
+      timeout: const Duration(seconds: 15),
+    );
+    if (response.statusCode != 200 || bytes == null) return null;
     // `)]}'` guard line, then one JSON envelope per line.
-    for (final line in const LineSplitter().convert(response.body)) {
+    final body = utf8.decode(bytes, allowMalformed: true);
+    for (final line in const LineSplitter().convert(body)) {
       if (!line.startsWith('[')) continue;
       try {
         for (final entry in jsonDecode(line) as List) {
