@@ -11,6 +11,26 @@ export 'lifecycle_gate.dart';
 /// storage, or the single-isolate [MemoryLifecycleGate] on web.
 Future<LifecycleGate> openAppLifecycleGate() => openPlatformLifecycleGate();
 
+/// Desktop: claims this user's storage for the process before anything opens
+/// it (TH-024); call first in `main()`, before the window or Hive.
+///
+/// Another process owning it ends this one with exit code 0 and a log line:
+/// the native runner has normally activated that primary already (only a
+/// degraded launch reaches here), and the window is still hidden until the
+/// first frame, so nothing lingers. A lock that cannot be taken ends it with
+/// code 1 — storage is never opened unlocked.
+Future<void> claimAppStorageOrExit() async {
+  final bool owned;
+  try {
+    owned = await claimPlatformStorage();
+  } catch (error) {
+    exitPlatformProcess(1, 'Cannot lock app storage, not starting: $error');
+  }
+  if (!owned) {
+    exitPlatformProcess(0, 'App storage is owned by a running instance.');
+  }
+}
+
 /// Entry-point setup for every isolate (UI, background dispatcher): installs
 /// the isolate's gate and finishes an interrupted reset. Call after the Hive
 /// boxes open and before anything reads them.

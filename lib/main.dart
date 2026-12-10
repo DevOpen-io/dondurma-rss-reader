@@ -60,6 +60,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
   if (PlatformCaps.isDesktop) {
+    // One process per storage: a second instance exits before it opens it.
+    await claimAppStorageOrExit();
     await windowManager.ensureInitialized();
   }
   if (PlatformCaps.supportsHomeWidget) {
