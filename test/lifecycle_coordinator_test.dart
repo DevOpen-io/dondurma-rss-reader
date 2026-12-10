@@ -8,6 +8,8 @@ import 'package:ice_cream_rss_reader/services/lifecycle_coordinator.dart';
 
 import 'support/lifecycle_worker.dart';
 
+import 'support/worker_bundle.dart';
+
 class _Worker {
   _Worker(this.process) {
     lines = StreamIterator(
@@ -60,12 +62,10 @@ void main() {
 
   Future<_Worker> process(String mode) async {
     final worker = _Worker(
-      await Process.start('dart', [
-        'run',
-        File('test/support/lifecycle_worker.dart').absolute.path,
-        mode,
-        root.path,
-      ]),
+      await Process.start(
+        await workerExecutable('test/support/lifecycle_worker.dart'),
+        [mode, root.path],
+      ),
     );
     addTearDown(worker.close);
     return worker;

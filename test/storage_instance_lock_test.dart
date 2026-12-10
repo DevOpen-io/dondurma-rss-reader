@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ice_cream_rss_reader/services/lifecycle_coordinator.dart';
 import 'package:ice_cream_rss_reader/services/storage_instance_lock.dart';
 
+import 'support/worker_bundle.dart';
+
 class _Launch {
   _Launch(this.process) {
     lines = StreamIterator(
@@ -22,11 +24,10 @@ class _Launch {
 
   static Future<_Launch> start(String root) async {
     final launch = _Launch(
-      await Process.start('dart', [
-        'run',
-        File('test/support/storage_lock_worker.dart').absolute.path,
-        root,
-      ]),
+      await Process.start(
+        await workerExecutable('test/support/storage_lock_worker.dart'),
+        [root],
+      ),
     );
     addTearDown(launch.close);
     return launch;
