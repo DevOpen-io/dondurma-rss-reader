@@ -59,14 +59,20 @@ abstract final class AppResetService {
     final names = [for (final (name, _) in stages) name];
     LifecycleReset reset;
     try {
+      reset = await gate.beginReset(cleanupStages: names);
+    } on LifecycleUnavailable catch (error) {
+      debugPrint('AppResetService: reset could not start: $error');
+      return ResetOutcome.notStarted;
+    } on LifecycleResetPending {
+      // An earlier reset never finished: complete it, then start this one.
+      // Its stages may already have deleted data, so a failure from here
+      // on is never reported as "nothing deleted".
       try {
-        reset = await gate.beginReset(cleanupStages: names);
-      } on LifecycleUnavailable {
-        rethrow;
-      } on LifecycleResetPending {
-        // An earlier reset never finished: complete it, then start this one.
         await recover(gate);
         reset = await gate.beginReset(cleanupStages: names);
+      } catch (error) {
+        debugPrint('AppResetService: earlier reset still pending: $error');
+        return ResetOutcome.pending;
       }
     } catch (error) {
       debugPrint('AppResetService: reset could not start: $error');

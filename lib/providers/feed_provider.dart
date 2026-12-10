@@ -1537,6 +1537,19 @@ class FeedProvider extends ChangeNotifier {
         _passSubscriptionUrls = null;
         await _performRefresh();
       } while (_refreshQueued || (_connectivityReturnedMidPass && _isOffline));
+    } on LifecycleResetPending catch (error) {
+      // The lifecycle gate refused the pass (a reset is pending, or storage
+      // protection is unavailable): the pass is void, not a fault. Timers,
+      // connectivity and resume call this fire-and-forget; rethrowing would
+      // surface an unhandled error on every tick.
+      debugPrint('Refresh skipped: $error');
+      if (!_disposed) {
+        refreshProgress.value = refreshProgress.value.copyWith(
+          phase: RefreshPhase.failed,
+          inFlight: 0,
+          completedAt: DateTime.now(),
+        );
+      }
     } catch (error, stackTrace) {
       failure = error;
       failureStack = stackTrace;

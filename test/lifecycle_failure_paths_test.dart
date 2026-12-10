@@ -211,4 +211,25 @@ void main() {
       expect(await ArticleMediaStore().verify(media), isFalse);
     },
   );
+
+  test('over a pending reset whose recovery fails, start reports pending, '
+      'not "nothing deleted"', () async {
+    await seed();
+    final gate = await openCoordinator();
+    // An earlier reset began (its journal is durable) and never finished.
+    await gate.beginReset(cleanupStages: AppResetService.allStages);
+    // Its recovery cannot finish now: a store it must clear is unavailable.
+    await Hive.box('bookmarks').close();
+    var discarded = false;
+
+    final outcome = await AppResetService.start(
+      gate,
+      AppResetService.appStages(feedStorage: AppResetService.wipeFeedStorage),
+      onStarted: () => discarded = true,
+    );
+
+    expect(outcome, ResetOutcome.pending);
+    expect(discarded, isFalse, reason: 'this reset itself never began');
+    await expectLater(gate.beginWork(), throwsA(isA<LifecycleResetPending>()));
+  });
 }
