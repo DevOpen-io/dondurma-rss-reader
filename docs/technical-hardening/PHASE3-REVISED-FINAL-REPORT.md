@@ -403,7 +403,7 @@ Kalan Android bulgusu: okuma yükü altındaki yazım testinde her koşuda bir y
 | `4057596` | Rapor taslağı |
 | `84c0b91` | F: `feeds.hive` büyümesi; cihaz düzenekleri |
 | `1719eac` | E ölçümleri, rapor tamamlandı |
-| (son commit) | Danışman incelemesi: onaylanmamış frame testi, okuyucu gecikmesi ölçümü, sıkıştırma alan tahmini, Apple'da boş alan sorgusu yok, ifade düzeltmeleri |
+| `598ec2e` | İnceleme düzeltmeleri: onaylanmamış frame testi, okuyucu gecikmesi ölçümü, sıkıştırma alan tahmini, Apple'da boş alan sorgusu yok, ifade düzeltmeleri |
 
 Hiçbiri push edilmedi.
 
