@@ -15,6 +15,7 @@ import '../services/article_identity.dart';
 import '../services/feed_backoff.dart';
 import '../services/app_reset_service.dart';
 import '../services/feed_cache_policy.dart';
+import '../services/bounded_regex_matcher.dart';
 import '../services/feed_fetch_metadata.dart';
 import '../services/lifecycle_gate.dart';
 import '../services/read_state.dart';
@@ -392,6 +393,7 @@ class FeedProvider extends ChangeNotifier {
        _ownsPreparation = preparation == null,
        _hostPacer = hostPacer ?? HostPacer(),
        _feedBackoff = backoff ?? FeedBackoff() {
+    BoundedRegexMatcher.instance.version.addListener(_onRegexVerdicts);
     _preparation =
         preparation ??
         ArticlePreparationService(
@@ -768,6 +770,16 @@ class FeedProvider extends ChangeNotifier {
       _scheduleReadStateSave();
     }
     return changed;
+  }
+
+  /// Budgeted keyword rules (see [BoundedRegexMatcher]) answered or were
+  /// paused as too slow: their verdicts are filter inputs, so the list and
+  /// the "mark read" rules are worked out again.
+  void _onRegexVerdicts() {
+    if (_disposed) return;
+    _applyReadRules();
+    _invalidateFilterCache();
+    notifyListeners();
   }
 
   /// Gives unresolved legacy read ids to the instances now in view (items
@@ -2122,6 +2134,7 @@ class FeedProvider extends ChangeNotifier {
     _cacheTimer?.cancel();
     _refreshPublishTimer?.cancel();
     _connectivitySub?.cancel();
+    BoundedRegexMatcher.instance.version.removeListener(_onRegexVerdicts);
     refreshProgress.dispose();
     _feedService.dispose();
     if (_ownsPreparation) _preparation.dispose();

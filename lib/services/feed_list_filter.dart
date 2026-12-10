@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../models/feed_item.dart';
 import 'article_identity.dart';
+import 'bounded_regex_matcher.dart';
 import 'feed_decisions.dart';
 
 /// Runs the full feed filtering pipeline in the documented order:
@@ -130,10 +133,15 @@ Object articleKey(FeedItem item) =>
 /// a regular expression, either after `title:` to look at the title only.
 /// Matching ignores case.
 class KeywordRule {
-  KeywordRule._(this._pattern, this._titleOnly);
+  KeywordRule._(this._pattern, this._titleOnly, {bool budgeted = false})
+    : _budgeted = budgeted;
 
   final RegExp _pattern;
   final bool _titleOnly;
+
+  /// Matched by [BoundedRegexMatcher] under a time budget instead of
+  /// directly (see [_needsBudget]).
+  final bool _budgeted;
 
   static const _titlePrefix = 'title:';
 
@@ -144,21 +152,30 @@ class KeywordRule {
   // Rules are compiled once per text, not on every filter pass.
   static final _compiled = <String, KeywordRule?>{};
 
-  /// Whether [source] repeats a group (`+`, `*` or `{n}`/`{n,m}`) that holds a
-  /// quantifier or an alternation at any depth, like `(\w+\s?)+`,
-  /// `((a+))+` or `(a|aa)+` — the shapes that backtrack exponentially and
-  /// would freeze the list on an unlucky title. Escapes and character
-  /// classes are skipped, so `\(a+\)+` and `[(a+)]+` are plain atoms.
-  static bool _repeatsVariableGroup(String source) {
+  /// Whether [source] may backtrack for a long time on an unlucky text, so
+  /// it must run under a time budget off the UI isolate: it repeats a group
+  /// (`+`, `*`, `{n}`, `{n,m}`) holding a quantifier or an alternation at any
+  /// depth — `(\w+\s?)+`, `(a|aa)+`, exponential — or it holds more than one
+  /// variable quantifier — `a*a*x`, `\d+-\d+`, polynomial. A pattern with
+  /// at most one variable quantifier and no such group scans each start
+  /// position once and runs directly. Escapes and character classes are
+  /// skipped, so `\(a+\)+` and `[(a+)]+` are plain atoms.
+  static bool _needsBudget(String source) {
     // Per open group: whether it holds a quantifier or `|` so far.
     final open = <bool>[];
+    var variableQuantifiers = 0;
     var i = 0;
+    // `{n,}` / `{n,m}` vary; `{n}` repeats a fixed count.
+    bool bracesVary(int at) {
+      final close = source.indexOf('}', at);
+      return close > at && source.substring(at, close).contains(',');
+    }
+
     bool isRepeat(int at) {
       if (at >= source.length) return false;
       final c = source[at];
       if (c == '+' || c == '*') return true;
-      // `{n}`, `{n,}` and `{n,m}`: a fixed count of a variable group also
-      // multiplies its backtracking.
+      // A fixed count of a variable group also multiplies its backtracking.
       return c == '{' && RegExp(r'^\{\d').hasMatch(source.substring(at));
     }
 
@@ -166,10 +183,12 @@ class KeywordRule {
       if (open.isNotEmpty) open[open.length - 1] = true;
     }
 
+    var afterQuantifier = false;
     while (i < source.length) {
       final c = source[i];
       if (c == r'\') {
         i += 2;
+        afterQuantifier = false;
         continue;
       }
       if (c == '[') {
@@ -180,6 +199,7 @@ class KeywordRule {
           i += source[i] == r'\' ? 2 : 1;
         }
         i++;
+        afterQuantifier = false;
         continue;
       }
       if (c == '(') {
@@ -200,6 +220,7 @@ class KeywordRule {
             i++;
           }
         }
+        afterQuantifier = false;
         continue;
       }
       if (c == ')') {
@@ -208,12 +229,36 @@ class KeywordRule {
         if (repeated && variable) return true;
         if (repeated || variable) markVariable();
         i++;
+        afterQuantifier = false;
         continue;
       }
-      if (c == '|' || c == '?' || isRepeat(i)) markVariable();
+      if (c == '|') {
+        markVariable();
+      } else if (c == '?' && afterQuantifier) {
+        // Lazy modifier of the previous quantifier, not a new one.
+        afterQuantifier = false;
+        i++;
+        continue;
+      } else if (c == '*' ||
+          c == '+' ||
+          c == '?' ||
+          (c == '{' && isRepeat(i))) {
+        markVariable();
+        if (c != '{' || bracesVary(i)) variableQuantifiers++;
+        if (c == '{') {
+          final close = source.indexOf('}', i);
+          i = close < 0 ? source.length : close + 1;
+          afterQuantifier = true;
+          continue;
+        }
+        afterQuantifier = true;
+        i++;
+        continue;
+      }
+      afterQuantifier = false;
       i++;
     }
-    return false;
+    return variableQuantifiers > 1;
   }
 
   /// Only ASCII punctuation, like `//` (an empty pattern) or `/`: never a
@@ -237,10 +282,12 @@ class KeywordRule {
     try {
       if (isRegex(text)) {
         final source = text.substring(1, text.length - 1);
-        if (_repeatsVariableGroup(source)) return null;
         pattern = RegExp(source, caseSensitive: false, unicode: true);
         // A pattern that matches empty text would hide or read everything.
         if (pattern.hasMatch('')) return null;
+        if (_needsBudget(source)) {
+          return KeywordRule._(pattern, titleOnly, budgeted: true);
+        }
       } else {
         if (_punctuationOnly.hasMatch(text)) return null;
         // Word edges by Unicode letters and digits: `\b` only knows ASCII,
@@ -283,9 +330,40 @@ class KeywordRule {
     return rules;
   }
 
-  bool matches({required String title, required String description}) =>
-      _pattern.hasMatch(_capped(title)) ||
-      (!_titleOnly && _pattern.hasMatch(_capped(description)));
+  /// Whether the rule matches. A budgeted rule answers from
+  /// [BoundedRegexMatcher]: false while its verdict is pending (it is then
+  /// queued, and the matcher's `version` changes when it lands) and while
+  /// the rule is paused as too slow.
+  bool matches({required String title, required String description}) {
+    if (!_budgeted) {
+      return _pattern.hasMatch(_capped(title)) ||
+          (!_titleOnly && _pattern.hasMatch(_capped(description)));
+    }
+    return BoundedRegexMatcher.instance.verdict(
+          _pattern.pattern,
+          title: _capped(title),
+          description: _capped(description),
+          titleOnly: _titleOnly,
+        ) ??
+        false;
+  }
+
+  @visibleForTesting
+  bool get debugBudgeted => _budgeted;
+
+  /// How a stored [rule] behaves now: whether it applies, cannot apply
+  /// (does not compile, matches empty text, punctuation only) or is paused
+  /// because one of its matches ran past the time budget. The rule text is
+  /// kept either way; the user edits or removes it.
+  static KeywordRuleStatus statusOf(String rule) {
+    final parsed = tryParse(rule);
+    if (parsed == null) return KeywordRuleStatus.invalid;
+    if (parsed._budgeted &&
+        BoundedRegexMatcher.instance.isTooSlow(parsed._pattern.pattern)) {
+      return KeywordRuleStatus.tooSlow;
+    }
+    return KeywordRuleStatus.active;
+  }
 
   static String _capped(String text) =>
       text.length <= _maxText ? text : text.substring(0, _maxText);
@@ -354,3 +432,6 @@ Iterable<FeedItem> _applyKeywordFilters(
     ),
   );
 }
+
+/// See [KeywordRule.statusOf].
+enum KeywordRuleStatus { active, invalid, tooSlow }

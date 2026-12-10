@@ -112,23 +112,19 @@ void main() {
     );
   });
 
-  test('unsafe patterns are refused: empty matches, nested repeats', () {
-    for (final rule in [
-      '/.*/',
-      '/a*/',
-      '/x|/',
-      '/^/',
-      r'/(\w+\s?)+$/',
-      '/(a+)+b/',
-    ]) {
+  test('patterns that match empty text are refused', () {
+    for (final rule in ['/.*/', '/a*/', '/x|/', '/^/']) {
       expect(KeywordRule.tryParse(rule), isNull, reason: rule);
     }
     expect(KeywordRule.tryParse(r'/^\d+ (deals|offers)$/'), isNotNull);
   });
 
-  test('repeated groups that backtrack exponentially are refused', () {
-    // Each of these took seconds on a ~30-character title before.
+  test('patterns that can backtrack are kept and run under a time budget', () {
+    // Formerly refused (or accepted and run directly): every one is valid
+    // and keeps applying, but off the UI isolate with a per-match budget.
     for (final rule in [
+      r'/(\w+\s?)+$/',
+      '/(a+)+b/',
       r'/((a+))+$/',
       r'/(?:(a+))+$/',
       r'/(a|aa)+$/',
@@ -138,19 +134,37 @@ void main() {
       r'/(a+){12}$/',
       r'/(a|aa){20}$/',
       r'title: /((a+)b?)+$/',
+      '/(foo|bar)+/',
+      '/(colou?r)+/',
+      '/a*a*x/',
+      r'/\d+-\d+/',
+      r'/\w+\s*\w+x/',
+      // Conservative: two quantifiers on disjoint characters cannot blow
+      // up, but the classifier does not prove that; the budget costs only
+      // a worker round trip.
+      r'/\(a+\)+x/',
     ]) {
-      expect(KeywordRule.tryParse(rule), isNull, reason: rule);
+      final parsed = KeywordRule.tryParse(rule);
+      expect(parsed, isNotNull, reason: rule);
+      expect(parsed!.debugBudgeted, isTrue, reason: rule);
     }
-    // Groups that are not repeated, or repeat a fixed text, stay usable.
+    // One variable quantifier at most and no repeated variable group: one
+    // scan per start position, matched directly.
     for (final rule in [
       r'/^\d+ (deals|offers)$/',
       r'/(sponsored)+ post/',
       r'/(ab)?c/',
       r'/[(a+)]+x/',
-      r'/\(a+\)+x/',
       r'/a{1,3}b/',
+      r'/colou?r/',
+      r'/a+?b/',
+      r'/x{3}y/',
+      'crypto',
+      'title: news',
     ]) {
-      expect(KeywordRule.tryParse(rule), isNotNull, reason: rule);
+      final parsed = KeywordRule.tryParse(rule);
+      expect(parsed, isNotNull, reason: rule);
+      expect(parsed!.debugBudgeted, isFalse, reason: rule);
     }
   });
 

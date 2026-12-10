@@ -1289,6 +1289,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invalidKeywordRule => 'This pattern is not valid.';
 
   @override
+  String get keywordRuleInvalidStored =>
+      'This rule can\'t be applied. Tap to edit it, or remove it.';
+
+  @override
+  String get keywordRuleTooSlow =>
+      'This pattern took too long and is paused. Tap to simplify it, or remove it.';
+
+  @override
   String get readKeywords => 'Mark read automatically';
 
   @override

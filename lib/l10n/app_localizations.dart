@@ -2413,6 +2413,18 @@ abstract class AppLocalizations {
   /// **'This pattern is not valid.'**
   String get invalidKeywordRule;
 
+  /// No description provided for @keywordRuleInvalidStored.
+  ///
+  /// In en, this message translates to:
+  /// **'This rule can\'t be applied. Tap to edit it, or remove it.'**
+  String get keywordRuleInvalidStored;
+
+  /// No description provided for @keywordRuleTooSlow.
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern took too long and is paused. Tap to simplify it, or remove it.'**
+  String get keywordRuleTooSlow;
+
   /// No description provided for @readKeywords.
   ///
   /// In en, this message translates to:

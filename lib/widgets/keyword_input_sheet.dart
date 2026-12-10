@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import '../l10n/app_localizations.dart';
+import '../services/bounded_regex_matcher.dart';
 import '../services/feed_list_filter.dart';
 import '../utils/motion.dart';
 
@@ -61,6 +62,55 @@ class _KeywordInputSheetState extends State<KeywordInputSheet> {
 
   void _removeKeyword(String keyword) {
     setState(() => _keywords.remove(keyword));
+  }
+
+  /// Puts a stored rule back into the field to be fixed; it leaves the list
+  /// until it is added again.
+  void _editKeyword(String keyword) {
+    setState(() {
+      _keywords.remove(keyword);
+      _invalid = false;
+    });
+    _controller.text = keyword;
+  }
+
+  /// A saved rule that cannot apply (does not compile) or is paused (ran
+  /// past its time budget) keeps its text and says so; tapping it moves it
+  /// into the field for editing.
+  Widget _chip(String keyword, AppLocalizations l10n, ColorScheme cs) {
+    final status = KeywordRule.statusOf(keyword);
+    if (status == KeywordRuleStatus.active) {
+      return Chip(
+        label: Text(keyword),
+        onDeleted: () => _removeKeyword(keyword),
+        deleteIcon: const Icon(Icons.cancel, size: 18),
+        visualDensity: VisualDensity.compact,
+      );
+    }
+    final message = status == KeywordRuleStatus.invalid
+        ? l10n.keywordRuleInvalidStored
+        : l10n.keywordRuleTooSlow;
+    return Tooltip(
+      message: message,
+      child: Semantics(
+        hint: message,
+        child: InputChip(
+          avatar: Icon(
+            status == KeywordRuleStatus.invalid
+                ? Icons.error_outline
+                : Icons.hourglass_disabled,
+            size: 18,
+            color: cs.error,
+          ),
+          label: Text(keyword),
+          side: BorderSide(color: cs.error),
+          onPressed: () => _editKeyword(keyword),
+          onDeleted: () => _removeKeyword(keyword),
+          deleteIcon: const Icon(Icons.cancel, size: 18),
+          visualDensity: VisualDensity.compact,
+        ),
+      ),
+    );
   }
 
   @override
@@ -222,17 +272,16 @@ class _KeywordInputSheetState extends State<KeywordInputSheet> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: _keywords.isNotEmpty
-                  ? Wrap(
-                      spacing: 8.0,
-                      runSpacing: 8.0,
-                      children: _keywords.map((keyword) {
-                        return Chip(
-                          label: Text(keyword),
-                          onDeleted: () => _removeKeyword(keyword),
-                          deleteIcon: const Icon(Icons.cancel, size: 18),
-                          visualDensity: VisualDensity.compact,
-                        );
-                      }).toList(),
+                  // Rule states change as budgeted patterns are matched.
+                  ? ValueListenableBuilder<int>(
+                      valueListenable: BoundedRegexMatcher.instance.version,
+                      builder: (context, _, _) => Wrap(
+                        spacing: 8.0,
+                        runSpacing: 8.0,
+                        children: _keywords
+                            .map((keyword) => _chip(keyword, l10n, cs))
+                            .toList(),
+                      ),
                     )
                   : Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),

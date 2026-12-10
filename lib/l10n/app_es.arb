@@ -421,6 +421,8 @@
   "noLinkInShare": "El texto compartido no tiene ningún enlace que seguir.",
   "keywordRulesHelp": "Una palabra o frase coincide con palabras completas. Escribe /…/ para un patrón; empieza con title: para buscar solo en títulos.",
   "invalidKeywordRule": "Este patrón no es válido.",
+  "keywordRuleInvalidStored": "Esta regla no se puede aplicar. Tócala para editarla o elimínala.",
+  "keywordRuleTooSlow": "Este patrón tardó demasiado y está en pausa. Tócalo para simplificarlo o elimínalo.",
   "readKeywords": "Marcar como leído automáticamente",
   "readKeywordsDesc": "Los artículos que coincidan se marcan como leídos al llegar",
   "onlyKeywords": "Mostrar solo coincidencias",

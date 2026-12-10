@@ -12,6 +12,7 @@ import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
 import 'package:ice_cream_rss_reader/providers/settings_provider.dart';
 import 'package:ice_cream_rss_reader/providers/subscription_provider.dart';
+import 'package:ice_cream_rss_reader/services/bounded_regex_matcher.dart';
 import 'package:ice_cream_rss_reader/services/feed_service.dart';
 
 const _feed = 'https://a.test/feed';
@@ -107,6 +108,37 @@ void main() {
     feed.update(subs, settings, bookmarks);
     expect(feed.unreadCount(), 0, reason: 'hide rules count too');
 
+    feed.dispose();
+  });
+
+  test('budgeted rules hide and mark read once their verdicts land', () async {
+    final matcher = BoundedRegexMatcher.instance = BoundedRegexMatcher();
+    addTearDown(matcher.dispose);
+    final settings = SettingsProvider();
+    // Both run on the worker: a repeated alternation group.
+    await settings.setGlobalReadKeywords(['/(weather|forecast)+/']);
+    await settings.setGlobalExcludedKeywords([r'/(\[ad\]\s?)+/']);
+    final subs = SubscriptionProvider();
+    final bookmarks = BookmarkProvider();
+    final feed = FeedProvider(
+      feedService: FeedService(
+        client: MockClient((_) async => http.Response('', 404)),
+      ),
+    );
+    feed.update(subs, settings, bookmarks);
+    await feed.refreshAll();
+    bool read(String id) => feed.isRead(_item(id, ''));
+    List<String> shown() => [for (final i in feed.filteredItems) i.id];
+
+    // The pending state (nothing hidden yet) is covered in
+    // bounded_regex_matcher_test; here verdicts may land during refresh.
+    await matcher.idle();
+    await Future<void>.delayed(Duration.zero); // the batched notification
+
+    expect(shown(), isNot(contains('ad')));
+    expect(shown(), containsAll(['flutter', 'weather']));
+    expect(read('weather'), isTrue);
+    expect(read('flutter'), isFalse);
     feed.dispose();
   });
 }

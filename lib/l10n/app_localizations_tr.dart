@@ -1285,6 +1285,14 @@ class AppLocalizationsTr extends AppLocalizations {
   String get invalidKeywordRule => 'Bu desen geçerli değil.';
 
   @override
+  String get keywordRuleInvalidStored =>
+      'Bu kural uygulanamıyor. Düzenlemek için dokunun ya da kaldırın.';
+
+  @override
+  String get keywordRuleTooSlow =>
+      'Bu desen çok uzun sürdü ve duraklatıldı. Sadeleştirmek için dokunun ya da kaldırın.';
+
+  @override
   String get readKeywords => 'Otomatik okundu işaretle';
 
   @override

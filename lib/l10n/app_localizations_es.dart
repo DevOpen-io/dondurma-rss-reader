@@ -1308,6 +1308,14 @@ class AppLocalizationsEs extends AppLocalizations {
   String get invalidKeywordRule => 'Este patrón no es válido.';
 
   @override
+  String get keywordRuleInvalidStored =>
+      'Esta regla no se puede aplicar. Tócala para editarla o elimínala.';
+
+  @override
+  String get keywordRuleTooSlow =>
+      'Este patrón tardó demasiado y está en pausa. Tócalo para simplificarlo o elimínalo.';
+
+  @override
   String get readKeywords => 'Marcar como leído automáticamente';
 
   @override
