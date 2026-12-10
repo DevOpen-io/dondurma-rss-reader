@@ -185,6 +185,9 @@ void main() {
     app.feed.dispose();
     app.bookmarks.dispose();
     await app.feed.idle;
+    // Registrations still queued would write into the directory the
+    // teardown deletes.
+    await app.prep.idle;
   }
 
   Future<RestoreSummary> restore(dynamic app) => restoreAppBackup(
