@@ -1541,17 +1541,19 @@ class FeedProvider extends ChangeNotifier {
     // Fixed when the pass starts: a user request joining later is served by
     // the trailing pass refreshAll queues for it.
     final honorIntervals = !_refreshIsUserInitiated;
-    _isLoading = true;
-    notifyListeners();
-
-    final stopwatch = Stopwatch()..start();
     // A factoryReset landing mid-fetch must void the whole apply phase:
     // subscriptions, items, validators, notifications, and the widget all
     // belong to the era being wiped (#40).
     final resetGeneration = _resetGeneration;
     // Lifecycle ticket before any input snapshot or HTTP: observation
-    // claims of this pass publish only while its era is current.
+    // claims of this pass publish only while its era is current. Taken
+    // before the loading state: a gate refusing the pass (reset pending)
+    // must not leave the list loading for the rest of the session.
     final ticket = await _gate?.beginWork();
+    _isLoading = true;
+    notifyListeners();
+
+    final stopwatch = Stopwatch()..start();
 
     // Pick up cooldowns the background isolate wrote since the last
     // pass — a stale in-memory snapshot must never bypass a fresh 429.
