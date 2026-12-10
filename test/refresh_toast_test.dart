@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 
 import 'package:ice_cream_rss_reader/l10n/app_localizations.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/models/refresh_progress.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
@@ -95,6 +96,7 @@ void main() {
   setUp(() async {
     await Hive.box('settings').clear();
     await Hive.box('feeds').clear();
+    await clearListSnapshot(Hive.box('feeds'));
     await Hive.box('bookmarks').clear();
     await ArticleRecordStore.forBox(Hive.box('feeds')).wipeAll();
     appToastController.dismiss();

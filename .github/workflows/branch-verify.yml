@@ -65,3 +65,10 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: flutter build ios --release --no-codesign
+      # The privacy manifest must reach the built bundle (Phase 4 L).
+      - name: Privacy manifest is in Runner.app
+        run: |
+          manifest=build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
+          test -f "$manifest"
+          plutil -lint "$manifest"
+          plutil -p "$manifest"

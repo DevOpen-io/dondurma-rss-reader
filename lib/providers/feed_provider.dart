@@ -699,7 +699,7 @@ class FeedProvider extends ChangeNotifier {
       ]);
     }
 
-    final String? cachedItemsData = _box.get('cachedItemsJson');
+    final String? cachedItemsData = readListSnapshot(_box);
     if (_box.containsKey('feedValidators') &&
         FeedCachePolicy.isTrimmedLegacySnapshot(
           snapshot: cachedItemsData,
@@ -2085,7 +2085,7 @@ class FeedProvider extends ChangeNotifier {
     // still lose to the delete, so the second bump fences it entirely —
     // the same pattern factoryReset uses around box.clear().
     await _bumpCacheEpoch();
-    await _box.delete('cachedItemsJson');
+    await clearListSnapshot(_box);
     await _bumpCacheEpoch();
     // Cross-isolate fence on the RECORD side too: a background task's
     // fenced mutations captured before this bump are now rejected, so an

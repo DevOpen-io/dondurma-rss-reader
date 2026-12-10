@@ -114,6 +114,13 @@ jobs:
       # Unsigned debug-signed release build — artifact runs locally but is not
       # notarized. Signing/notarization secrets are a follow-up release task.
       - run: flutter build macos --release
+      # The privacy manifest must reach the built bundle (Phase 4 L).
+      - name: Privacy manifest is in the app bundle
+        run: |
+          manifest="build/macos/Build/Products/Release/Dondurma RSS Reader.app/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$manifest"
+          plutil -lint "$manifest"
+          plutil -p "$manifest"
       - name: Package .app artifact
         run: |
           cd "build/macos/Build/Products/Release"

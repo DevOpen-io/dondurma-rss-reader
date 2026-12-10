@@ -5,12 +5,12 @@ import 'package:hive_ce/hive.dart';
 
 import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 
-/// Phase 3 addendum F (cold start): Hive appends every put and compacts the
-/// box only after 60 overwritten values, and a cold start reads the whole
-/// file. Rewriting an unchanged multi-megabyte list snapshot on every
-/// refresh grew `feeds.hive` by the snapshot's size per pass (measured on
-/// the emulator: 5.5 MB per launch, 61 MB before Hive compacted it, list
-/// usable 1,111 ms vs 522 ms at 5.5 MB).
+/// Phase 3 F / Phase 4 H: the whole-feed list snapshot and `feeds.hive`.
+/// Hive appends every put and compacts only after 60 overwritten values,
+/// while a cold start reads the whole file: rewriting an unchanged list grew
+/// it per launch (Phase 3), and genuine changes still grew it to 16.7x the
+/// list over 100 refreshes (Phase 4). The snapshot now lives in its own
+/// file, replaced atomically.
 void main() {
   late Directory dir;
   late Box box;
@@ -26,26 +26,74 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  int fileBytes() => File('${dir.path}/feeds.hive').lengthSync();
+  File snapshotFile() => File('${dir.path}/feeds.hive.list-snapshot.json');
+  int boxBytes() => File('${dir.path}/feeds.hive').lengthSync();
+
+  test(
+    'the snapshot is a file of its own, not a value in feeds.hive',
+    () async {
+      final snapshot = 'x' * 200000;
+      expect(await putListSnapshot(box, snapshot), isTrue);
+      expect(snapshotFile().readAsStringSync(), snapshot);
+      expect(box.containsKey(legacyListSnapshotKey), isFalse);
+      expect(box.get(wholeFeedSnapshotKey), isTrue);
+      expect(readListSnapshot(box), snapshot);
+      expect(boxBytes(), lessThan(10000));
+    },
+  );
 
   test('an unchanged snapshot is not written again', () async {
-    final snapshot = 'x' * 200000;
-    expect(await putListSnapshot(box, snapshot), isTrue);
-    final size = fileBytes();
+    final snapshot = 'y' * 200000;
+    await putListSnapshot(box, snapshot);
+    final modified = snapshotFile().lastModifiedSync();
     for (var i = 0; i < 5; i++) {
       expect(await putListSnapshot(box, snapshot), isFalse);
     }
-    expect(fileBytes(), size);
-    expect(box.get('cachedItemsJson'), snapshot);
+    expect(snapshotFile().lastModifiedSync(), modified);
+  });
+
+  test('genuine changes do not grow feeds.hive', () async {
+    await putListSnapshot(box, 'a' * 100000);
+    final start = boxBytes();
+    for (var i = 0; i < 30; i++) {
+      expect(await putListSnapshot(box, '$i${'b' * 100000}'), isTrue);
+    }
+    expect(boxBytes(), start);
+    expect(snapshotFile().lengthSync(), lessThan(100100));
+    expect(readListSnapshot(box), startsWith('29'));
+  });
+
+  test(
+    'a snapshot still in the box is read, then moved on the next write',
+    () async {
+      await box.put(legacyListSnapshotKey, '[1]');
+      expect(readListSnapshot(box), '[1]');
+      expect(await putListSnapshot(box, '[2]'), isTrue);
+      expect(box.containsKey(legacyListSnapshotKey), isFalse);
+      expect(readListSnapshot(box), '[2]');
+      // Even an identical list moves out of the box.
+      await box.put(legacyListSnapshotKey, '[3]');
+      await box.put(wholeFeedSnapshotKey, true);
+      expect(await putListSnapshot(box, '[2]'), isTrue);
+      expect(box.containsKey(legacyListSnapshotKey), isFalse);
+    },
+  );
+
+  test('a missing marker is written', () async {
+    await putListSnapshot(box, '[1]');
+    await box.delete(wholeFeedSnapshotKey);
+    expect(await putListSnapshot(box, '[1]'), isTrue);
     expect(box.get(wholeFeedSnapshotKey), isTrue);
   });
 
-  test('a changed snapshot, or a missing marker, is written', () async {
-    await putListSnapshot(box, 'a' * 1000);
-    expect(await putListSnapshot(box, 'b' * 1000), isTrue);
-    expect(box.get('cachedItemsJson'), 'b' * 1000);
-    await box.delete(wholeFeedSnapshotKey);
-    expect(await putListSnapshot(box, 'b' * 1000), isTrue);
-    expect(box.get(wholeFeedSnapshotKey), isTrue);
+  test('clearing removes the snapshot wherever it is', () async {
+    await putListSnapshot(box, '[1]');
+    await box.put(legacyListSnapshotKey, '[old]');
+    await clearListSnapshot(box);
+    expect(snapshotFile().existsSync(), isFalse);
+    expect(box.containsKey(legacyListSnapshotKey), isFalse);
+    expect(readListSnapshot(box), isNull);
+    // And a later write of the same list is a write, not a skip.
+    expect(await putListSnapshot(box, '[1]'), isTrue);
   });
 }

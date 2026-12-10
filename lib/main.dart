@@ -27,6 +27,7 @@ import 'services/article_record_store.dart';
 import 'services/background_fetch_service.dart';
 import 'services/desktop_window_service.dart';
 import 'services/feed_backoff.dart';
+import 'services/feed_cache_policy.dart';
 import 'services/notification_service.dart';
 import 'services/restore_journal.dart';
 import 'screens/restore_recovery_screen.dart';
@@ -306,12 +307,11 @@ void _openArticleFromWidget(Uri? uri) {
 
 /// Searches the feed and bookmark caches for an item with [id].
 FeedItem? _findCachedItemById(String id) {
-  const sources = [
-    ('feeds', 'cachedItemsJson'),
-    ('bookmarks', 'bookmarkedItemsJson'),
+  final sources = [
+    readListSnapshot(Hive.box('feeds')),
+    Hive.box('bookmarks').get('bookmarkedItemsJson') as String?,
   ];
-  for (final (boxName, key) in sources) {
-    final raw = Hive.box(boxName).get(key) as String?;
+  for (final raw in sources) {
     if (raw == null) continue;
     try {
       final list = jsonDecode(raw) as List<dynamic>;
@@ -320,7 +320,7 @@ FeedItem? _findCachedItemById(String id) {
         if (map['id'] == id) return FeedItem.fromJson(map);
       }
     } catch (e) {
-      debugPrint('Widget article lookup failed in $boxName: $e');
+      debugPrint('Widget article lookup failed: $e');
     }
   }
   return null;
