@@ -22,7 +22,7 @@ Karar: **HARDENING COMPLETE WITH LIMITATIONS** (bkz. §30). Yayına hazırlık: 
 |---|---|
 | Orijinal `main` baseline | [`36636e6`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/36636e6d5710d38860a12e3541bf715aebc125e5) |
 | Phase 1 adayı | [`936862c`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/936862c) |
-| Phase 2 adayı | bu raporu içeren commit (branch başı) |
+| Phase 2 adayı (son kod commit'i) | [`230ef7d`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/230ef7d); sonraki commit'ler yalnız dokümantasyondur |
 | Branch | https://github.com/DevOpen-io/dondurma-rss-reader/tree/feat/technical-hardening |
 
 Merge, tag, sürüm artışı, release ya da store gönderimi yapılmadı. Force push yok.
@@ -43,6 +43,11 @@ Merge, tag, sürüm artışı, release ya da store gönderimi yapılmadı. Force
 | [`6451096`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/6451096) | CI'da yakalanan, bu fazın getirdiği flaky test düzeltildi |
 | [`211f5ad`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/211f5ad), [`183c8f4`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/183c8f4), [`8282557`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/8282557) | Atlanan 10 masaüstü testi: harness, kısayol odak hatası, eskimiş assertion |
 | [`56b0be0`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/56b0be0) | Regex responsiveness benchmark'ı ve Phase 2 ham ölçümleri |
+| [`7a454c7`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/7a454c7) | Gerçek süreç worker'ları önceden derlenmiş bundle'dan (native-asset yarışı) |
+| [`9fe4417`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/9fe4417) | Bu rapor ve önceki belgelerin uzlaştırılması |
+| [`a76e3de`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/a76e3de) | İncelemede bulundu: tek seferlik anahtar kelime kararları worker kararını bekliyor (cache üyeliği, rozetler) |
+| [`9a61ff7`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/9a61ff7) | İncelemede bulundu: bekleyen reset kurtarılamazsa `pending`; reddedilen refresh hata fırlatmıyor |
+| [`230ef7d`](https://github.com/DevOpen-io/dondurma-rss-reader/commit/230ef7d) | İncelemede bulundu: arka plan görevi restore journal'ını asla geri almaz, geçişi atlar |
 
 ## 6–7. Düzeltilen problemler ve kök nedenler
 
@@ -58,6 +63,10 @@ Merge, tag, sürüm artışı, release ya da store gönderimi yapılmadı. Force
 | Yeni | Öğrenilmiş yönlendirmeyle çekilen feed'in 429'u hedef host'u soğutmuyordu; soğumuş hedef feed'i durdurmuyordu | backoff yalnız abonelik URL'sinin host'unda tutuluyordu | `isBackedOff` / `recordFailure` `fetchUrl` alıyor (ekleyici, koruma zayıflamıyor) | `feed_redirect_backoff_test`, `feed_backoff_test` |
 | Yeni | `lintDebug` 4 NewApi hatası | splash öznitelikleri API 27/29, minSdk 24 | `tools:targetApi`; lint açık | JDK 17 `lintDebug` geçti |
 | Yeni (bu faz) | CI'da flaky test | yeni testte dispose sonrası okundu yazımı tearDown ile yarışıyordu | flush, dispose, idle | 20/20 |
+| TH-006 (inceleme) | Bütçeli kurallar tek seferlik kararlarda hiç uygulanmıyordu: temp cache üyeliği (arka plan isolate'i dahil) dışlanan makaleleri cache'liyordu; okunmamış rozetleri bekleyen kararı "gizli değil" olarak önbellekte tutuyordu | Bekleyen karar "eşleşmiyor" sayılıyordu, yalnız liste yeniden hesaplanıyordu | `KeywordExcluder.settle` (üyelik, karar vermeden önce bekliyor); rozet önbelleği kararlar değişince sıfırlanıyor | `s4_temp_cache_selection_test`, `read_rules_test` (ikisi de düzeltmesiz kırmızı) |
+| TH-023 (inceleme) | Kurtarılamayan bekleyen bir reset üzerinde `start` "hiçbir şey silinmedi" diyordu | Kurtarma hatası `notStarted`'a düşüyordu | `pending` | `lifecycle_failure_paths_test` |
+| TH-022 (inceleme) | Kalıcı olarak kapalı gate'te timer/bağlantı/resume refresh'leri her seferinde işlenmemiş hata üretiyordu | `refreshAll` `LifecycleResetPending`'i fire-and-forget çağırana fırlatıyordu | Reddedilen geçiş boş sayılıyor, ilerleme "başarısız" | `refresh_reset_pending_test` |
+| Restore (inceleme) | Arka plan görevi, UI'de süren bir restore'u geri alabilirdi (yavaş devir) | Arka planda `RestoreJournal.recover()` | Journal varken arka plan geçişi atlanıyor, geri almayı yalnız uygulama girişi yapıyor | belgelendi (arka plan isolate testi yok) |
 | Yeni (harness) | Gerçek süreç testleri 20× koşuda 7/20 düşüyordu | eşzamanlı `dart run` worker'larında native-asset geçici dizini yarışı | worker başına önceden derlenmiş `dart build cli` bundle'ı | aynı 20× koşu 20/20 |
 
 ## 8. Kalan riskler
@@ -68,6 +77,7 @@ Güncel liste: [REMAINING-RISKS.md](REMAINING-RISKS.md). Öne çıkanlar:
 - **Tek-örnek:** Native devir Windows/macOS'ta yalnız CI'da derlendi, hiç çalıştırılmadı. Windows `FindWindowW` sabit pencere başlığına dayanıyor, yerelleştirilmiş başlıkla pencere öne gelmeyebilir.
 - **Kilit alınamazsa:** Uygulama yalnız bir log satırıyla exit 1 yapıyor. Masaüstü simgesinden açılışta bu satır görünmüyor.
 - **Masaüstü odak:** Ctrl+F → Esc sonrası odak yeniden kabuğun dışına düşebilir (test edilmedi).
+- **Bütçeli regex kararları partinin sonunda yayınlanıyor:** Binlerce öğede bütçenin altında kalan yavaş bir kural, parti bitene kadar ne etkisini ne durumunu gösterir.
 - **Storage:** Gerçekçi gövdelerle 1.000 kayıtta mutasyon başına 248 ms, bunun ~200 ms'si UI isolate'ini blokluyor ([ADR-001](ADR-001-storage-body-separation.md)). Body separation öneriliyor; göç bu fazda yapılmadı.
 - **Restore:** Hive'ın kendi fsync garantisi kadar dayanıklı; disk dolu durumu gerçek ortamda sınanmadı.
 - **Yayın:** Store secret'ları hâlâ eksik.
@@ -140,7 +150,7 @@ Bildirim davranışı: geri yüklenen aboneliklere eskisi gibi yeni bildirim epo
 |---|---|---|---|
 | Android | Yeni yalıtılmış AVD (`dondurma-hardening`, Android 17, x86_64, swiftshader, `-no-window`); mevcut AVD'lere dokunulmadı | Release APK (test anahtarı) kurulumu; onboarding ekran görüntüsü ve UI ağacı; "Skip for now"; yerel HTTP feed sunucusu (`adb reverse`) ile feed ekleme | Kuruldu ve açıldı. Önce yanlış URL ile uygulama doğru hata mesajını verdi (otomasyon hatası), sonra feed yerel sunucudan HTTP 200 ile çekildi. Bundan sonraki adımlarda `uiautomator dump` animasyonlu Flutter ekranında takıldı ve emülatör bir kez düştü; makale açma, yer imi, yedek, reset adımları **otomasyonla tamamlanamadı** |
 | Android | aynı | Soğuk/sıcak açılış, PSS (§20) | ölçüldü |
-| Linux | Release bundle, gamescope headless, özel D-Bus, yalıtılmış veri | Açılış, ikinci örnek, `SIGKILL` + yeniden açılış, RSS | Çalıştı. Ekran görüntüsü alınamadı: ImageMagick nested Xwayland kökünü yakalayamadı. Etkileşim aracı (xdotool) yok |
+| Linux | Release bundle, gamescope headless, özel D-Bus, yalıtılmış veri | Açılış, ikinci örnek, `SIGKILL` + yeniden açılış, RSS | Çalıştı. RSS açılıştan ~4 sn sonra 232.820 KB, 10 sn sonra 13.552 KB okundu; düşüş açıklanamadı, bu yüzden bellek metriği olarak kullanılmıyor. Ekran görüntüsü alınamadı: ImageMagick nested Xwayland kökünü yakalayamadı. Etkileşim aracı (xdotool) yok |
 | Windows, macOS, iOS | — | Çalıştırılmadı | **NOT VERIFIED** (yalnız CI derlemesi) |
 
 Ekran görüntüleri ve ham çıktılar oturum scratch dizininde kaldı; depoya alınmadı.
@@ -167,7 +177,10 @@ Ekran görüntüleri ve ham çıktılar oturum scratch dizininde kaldı; depoya 
 | [48550835176](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48550835176) Branch verification | `f2db49a` | android-release-jdk17 ✓, ios-unsigned ✓ |
 | [48555078601](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48555078601) Desktop builds | `6451096` | tümü ✓ |
 | [48555079523](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48555079523) Branch verification | `6451096` | tümü ✓ |
-| Son aday için koşular | rapor commit'i | §17 notu |
+| [48561012706](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48561012706) Desktop builds | `9fe4417` | analyze-test ✓, linux ✓, windows ✓, **macos: runner atanmadı** (0 adım) |
+| [48561015133](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48561015133) Branch verification | `9fe4417` | android-release-jdk17 ✓, ios-unsigned ✓ |
+| [48564024116](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48564024116) Desktop builds (yeniden) | `9fe4417` | analyze-test ✓, linux ✓, windows ✓, **macos: runner yine atanmadı** |
+| Son kod commit'i `230ef7d` için koşular | `230ef7d` ve sonrası | push sonrası tetiklendi; sonuçları kullanıcıya verilen özette |
 
 Store/tag workflow'ları (`build-and-release`, `github-apk-release`) branch push'unda tetiklenmez. Tetikleyiciler incelendi, değiştirilmedi.
 
@@ -182,7 +195,7 @@ Store/tag workflow'ları (`build-and-release`, `github-apk-release`) branch push
 | Linux | ✓ | ✓ (masaüstü testleri dahil, 0 atlanan) | — | ✓ yerel + CI | Kısmi: headless gerçek süreç, tek-örnek davranışı | Derleme + süreç düzeyi |
 | Web | ✓ (ortak) | — | — | NOT BUILT | NOT VERIFIED | Kapsam dışı |
 
-Son aday commit'i için CI koşusu rapor commit'inden sonra tetiklendi. Sonuçları bir sonraki raporda doğrulanmalı; bu tabloda yalnız `6451096` itibarıyla bilinenler yer alıyor.
+macOS en son [48555078601](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48555078601) (`6451096`, native tek-örnek kodu dahil) koşusunda yeşildi. Sonraki iki denemede GitHub macOS runner'ı atanmadı; sonraki commit'ler macOS native koduna dokunmuyor (Dart ve test değişiklikleri).
 
 ## 18. Storage ölçeklenebilirliği
 
@@ -218,7 +231,7 @@ Mevcut tasarım 1.000 kayıtta mutasyon başına ~200 ms boyunca UI isolate'ini 
 | Android soğuk açılış (medyan, n=17) | 1.026 ms | ölçülmedi | 1.078 ms | +52 ms | +%5,1 (**belirsiz**: %95 GA −1.048…+200 ms) | Yalıtılmış AVD, release, `am start -W`, dönüşümlü A/B ×3 tur, her blok öncesi `pm clear` |
 | Android sıcak açılış (medyan, n=18) | 51 ms | ölçülmedi | 51,5 ms | +0,5 ms | +%1 (**belirsiz**: −124,5…+26 ms) | aynı |
 | Android PSS, boşta (3 tur) | 137.985 / 138.303 / 138.529 KB | ölçülmedi | 136.505 / 139.240 / 138.691 KB | ≈0 | ≈%0 | `dumpsys meminfo` |
-| Linux release RSS (açılış sonrası) | ölçülmedi | ölçülmedi | 232.820 KB (tepe 238.128) | — | — | `/proc/<pid>/status`, gamescope headless |
+| Linux release RSS | ölçülmedi | ölçülmedi | 232.820 KB (açılıştan ~4 sn sonra) → 13.552 KB (+10 sn), açıklanamadı | — | — | `/proc/<pid>/status`; güvenilir metrik sayılmadı |
 | Regex polinom UI takılması | 2.336–2.399 ms | (aynı kod yolu, ölçülmedi) | 2,6–2,9 ms | −2,3 s | −%99,9 | §10 |
 | Cleanup sweep, 1.000 kayıt | 3.481 ms | 38,4 ms | (değişmedi) | −3.443 ms | −%98,9 | Phase 1 |
 | Isınmış filtre, 10.000 öğe | 28,76 ms | ~28,3 ms | 28,80 ms | +0,04 ms | +%0,1 | §10 |
@@ -235,8 +248,8 @@ Bunlar için değer uydurulmadı.
 
 | | Orijinal baseline | Phase 1 adayı | Phase 2 adayı | Fark (P1→P2) |
 |---|---:|---:|---:|---:|
-| Toplam | 1.104 | 1.127 | 1.182 | +55 |
-| Geçen | 1.104 | 1.117 | 1.182 | +65 |
+| Toplam | 1.104 | 1.127 | 1.185 | +58 |
+| Geçen | 1.104 | 1.117 | 1.185 | +68 |
 | Başarısız | 0 | 0 | 0 | 0 |
 | Atlanan | 0 (22'si boşa geçiyordu) | 10 | **0** | −10 |
 | Test dosyası | 103 | 107 | 112 | +5 |
@@ -249,6 +262,7 @@ Başarısız: yok. Atlanan: yok. Phase 1'deki 10 atlanan testin her biri artık 
 
 - **Kritik dosyalar, ilk 20× koşu: 7/20 koşuda birer hata.** Phase 2 ve eşzamanlılık/lifecycle/kalıcılık dosyaları (20 dosya) 20 kez koşuldu. 6 hata önceden var olan `lifecycle_coordinator_test` gerçek süreç testlerinde, 1 hata yeni `storage_instance_lock_test`'teydi. Kök neden: `dart run` ile başlatılan worker'lar eşzamanlıyken süreç başına native-asset geçici dizininden `liblifecycle_mutex.so`'yu bazen bulamıyordu ("cannot open shared object file"). Bu bir harness yarışıydı, kilitleme hatası değildi. İkinci bir dosyanın da eşzamanlı worker başlatmasıyla görünür oldu. Düzeltme: worker'lar dosya başına bir kez `dart build cli` ile derlenip doğrudan çalıştırılıyor.
 - **Kritik dosyalar, düzeltme sonrası aynı 20× koşu: 20/20**, koşu başına 287 test, 0 hata.
+- **İncelemede bulunan düzeltmelerin dokunduğu 6 dosya: 20/20** (61 test/koşu).
 - **Yeni Phase 2 dosyaları:** 20/20 (38 test/koşu).
 - **Flaky düzeltmesi:** Bu fazda CI'da bir flaky test yakalandı (`read_rules_test` tearDown yarışı, run 48550714153) ve kök nedeninden düzeltildi (`6451096`). Rastgele bekleme kullanılmadı.
 
@@ -256,7 +270,7 @@ Başarısız: yok. Atlanan: yok. Phase 1'deki 10 atlanan testin her biri artık 
 
 | Orijinal baseline | Phase 1 adayı | Phase 2 adayı | Fark (baseline→P2) |
 |---:|---:|---:|---:|
-| %75,42 (10.982/14.561) | %76,85 (11.235/14.619) | **%77,54** (11.608/14.971) | +2,12 puan |
+| %75,42 (10.982/14.561) | %76,85 (11.235/14.619) | **%77,55** (11.630/14.996) | +2,13 puan |
 
 ## 26–27. Analyzer ve format
 
@@ -265,7 +279,7 @@ Başarısız: yok. Atlanan: yok. Phase 1'deki 10 atlanan testin her biri artık 
 
 ## 28. Güvenlik değerlendirmesi
 
-- **Kapatılan:** Regex DoS'un tamamı (üstel + polinom) artık UI isolate'ini bloklayamıyor. Worker öldürülebiliyor, sonsuz eşleştirme yok.
+- **Kapatılan:** Regex DoS'un tamamı (tek seferlik karar yolları dahil, `a76e3de`) (üstel + polinom) artık UI isolate'ini bloklayamıyor. Worker öldürülebiliyor, sonsuz eşleştirme yok.
 - **Yeni yüzey:** Yeni CI workflow'u secret kullanmıyor, artifact yüklemiyor, yalnız bu branch'e push'ta çalışıyor. `instance.lock` kullanıcının uygulama destek dizininde.
 - **Bilinen yeni kritik güvenlik sorunu yok.**
 - **Açık kalan (LOW):** TH-033 (URL loglama), TH-034 (harici açma şeması), TH-038.
@@ -282,6 +296,8 @@ Başarısız: yok. Atlanan: yok. Phase 1'deki 10 atlanan testin her biri artık 
 ## 30. Karar
 
 **Hardening: `HARDENING COMPLETE WITH LIMITATIONS`.**
+
+Son kalite kapıları (`230ef7d`): `flutter analyze` 0 issue; 1.185 test geçti, 0 başarısız, 0 atlanan; kapsam %77,55; format listesi baseline ile aynı (36, yeni ihlal yok).
 
 Gerekçe:
 

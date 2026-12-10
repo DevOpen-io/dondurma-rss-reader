@@ -23,6 +23,7 @@ Aşağıdaki Phase 1 tablolarındaki durumlar bu tabloyla güncellenmiştir; çe
 | TH-036 (kısayollar) | FIXED (açılış durumu) | "Focus Read Mode…" testi | `183c8f4` |
 | TH-020 | DEFERRED — ADR-001 body separation öneriliyor, göç onay bekliyor | `benchmarks/storage-scaling/` | `bf9fffd`, `c9a2b90` |
 | Yeni | FIXED — redirect hedef host backoff'u; lintDebug NewApi; CI'da yakalanan flaky test; gerçek süreç worker native-asset yarışı | ilgili testler | `3a9e83b`, `01d7b69`, `6451096`, `7a454c7` |
+| İnceleme | FIXED — tek seferlik keyword kararları (cache üyeliği, rozetler); bekleyen reset kurtarılamazsa `pending`; reddedilen refresh hata fırlatmıyor; arka plan restore journal'ını geri almıyor | `s4_temp_cache_selection_test`, `read_rules_test`, `lifecycle_failure_paths_test`, `refresh_reset_pending_test` | `a76e3de`, `9a61ff7`, `230ef7d` |
 
 ## Phase 1 kaydı
 
