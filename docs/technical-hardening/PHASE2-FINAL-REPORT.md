@@ -180,7 +180,10 @@ Ekran görüntüleri ve ham çıktılar oturum scratch dizininde kaldı; depoya 
 | [48561012706](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48561012706) Desktop builds | `9fe4417` | analyze-test ✓, linux ✓, windows ✓, **macos: runner atanmadı** (0 adım) |
 | [48561015133](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48561015133) Branch verification | `9fe4417` | android-release-jdk17 ✓, ios-unsigned ✓ |
 | [48564024116](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48564024116) Desktop builds (yeniden) | `9fe4417` | analyze-test ✓, linux ✓, windows ✓, **macos: runner yine atanmadı** |
-| Son kod commit'i `230ef7d` için koşular | `230ef7d` ve sonrası | push sonrası tetiklendi; sonuçları kullanıcıya verilen özette |
+| [48567848270](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48567848270) Desktop builds | `5327973` (kod = `230ef7d`) | analyze-test ✓, linux ✓, windows ✓, **macos: runner atanmadı** |
+| [48567850890](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48567850890) Branch verification | `5327973` | android-release-jdk17 ✓, **ios-unsigned: runner atanmadı** |
+
+macOS runner'ı gerektiren işler (macOS masaüstü, iOS) son üç denemede GitHub kapasitesi nedeniyle hiç başlamadı (0 adım). En son yeşil oldukları koşu `6451096`: [48555078601](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48555078601), [48555079523](https://github.com/DevOpen-io/dondurma-rss-reader/actions/runs/48555079523). O commit'ten sonra native koda dokunulmadı, yalnız Dart/test/doküman değişti. Son aday için macOS ve iOS derlemesi bu yüzden **NOT VERIFIED** sayılmalı ve yeniden tetiklenmeli.
 
 Store/tag workflow'ları (`build-and-release`, `github-apk-release`) branch push'unda tetiklenmez. Tetikleyiciler incelendi, değiştirilmedi.
 
