@@ -9,7 +9,12 @@
 
 ## Durum özeti
 
-**Depolama mimarisi READY değildir.** Ek, beş özelliğin bağımsız doğrulanmasını şart koşuyor: onaylanmış yazımın dayanıklılığı, eşzamanlı görünürlük, başarısız yazımın kurtarılması, sınırlı kaynak kullanımı ve migration davranışı. Bu raporda hepsi için test ve ölçüm var, ama bağımsız doğrulamaları yapılmadı. Windows/macOS'ta yeni native kod (paylaşımlı kilit, kapı kilidi, boş alan sorgusu) hiç koşmadı. Android'de yeni sürüm koşmadı.
+**Depolama mimarisi READY değildir.**
+
+- Ek, beş özelliğin bağımsız doğrulanmasını şart koşuyor: onaylanmış yazımın dayanıklılığı, eşzamanlı görünürlük, başarısız yazımın kurtarılması, sınırlı kaynak kullanımı ve migration davranışı. Bu raporda hepsi için test ve ölçüm var, ama bağımsız doğrulamaları yapılmadı.
+- "Sınırlı kaynak kullanımı" ayrıca **sağlanmıyor**: journal, arşivin tamamını isolate başına bellekte tutuyor (50k'da 3,5 GB, E bölümü).
+- Windows/macOS'ta yeni native kod (paylaşımlı kilit, kapı kilidi, boş alan sorgusu) hiç koşmadı.
+- Android'de yalnız emülatörde (Android 17, x86_64) koştu; gerçek cihazda koşmadı.
 
 | Bulgu | Sonuç | Commit |
 |---|---|---|
@@ -18,8 +23,8 @@
 | B'. Okuyucu kilidinin yazarı aç bırakması (düzeltmenin yan etkisi) | Doğrulandı, düzeltildi | `993961d` |
 | C. Uzun görülmemiş kuyruğun UI isolate'ini tutması | Doğrulandı, düzeltildi | `fdb5625`, `993961d` |
 | D. Bakım sırasında disk alanı güvenliği | Doğrulandı (artık geçici dosya, kontrolsüz deneme), düzeltildi | `fdb5625` |
-| E. Bellek verimli mimari karşılaştırması | Aşağıda; ölçülenler ve ölçülmeyenler ayrı | — |
-| F. Gerçek kullanıcı performansı | Aşağıda | — |
+| E. Bellek verimli mimari karşılaştırması | Doğrulandı (bellek arşivle doğrusal); karşılaştırma ölçüldü, mimari seçilmedi | ölçüm verisi |
+| F. Gerçek kullanıcı performansı | Android donmasının kökü depolama değil (kontrollü); büyüyen `feeds.hive` bulundu ve düzeltildi | `84c0b91` |
 
 ## Tutarlılık garantileri (düzeltmeden sonra)
 
@@ -144,7 +149,7 @@ Okuyucu kilidi ve kapı kaldırılınca bu testler kırmızıya dönüyor (mutas
 **Kalan risk:**
 
 - Windows ve macOS'ta paylaşımlı `LockFileEx`, kapı kilidi ve `GetDiskFreeSpaceExW` hiç koşmadı. CI adımı eklendi, ama koşması bir sonraki yetkili push'a bağlı.
-- Bu dosya tanımlayıcısı düzeyindeki kilit yarışları tek isolate'te iki örnekle sınandı. Gerçek iki isolate ile 40+40 yazım testi daha önce geçmişti ve yine geçiyor (`writers in another isolate`), ama B senaryosu iki isolate arasında ayrıca koşturulmadı.
+- Bu dosya tanımlayıcısı düzeyindeki kilit yarışları tek isolate'te iki örnekle sınandı. Gerçek iki isolate ile 40+40 yazım testi daha önce geçmişti ve yine geçiyor (`writers in another isolate`), ama B senaryosu iki isolate arasında ayrıca koşturulmadı. Android emülatöründe (AOT) okuyucu kilidiyle 40+40 eşzamanlı yazım (5/5 koşu) ve okuma yükü altında 50 yazım (0 başarısız) geçti.
 
 ## C. Sınırlı kuyruk yakalama
 
@@ -233,15 +238,164 @@ Bulunanlar:
 
 ## E. Bellek verimli depolama mimarisi
 
-_Bu bölüm henüz tamamlanmadı._
+**Sonuç:** Doğrulandı. Journal, yazım maliyetini çözdü ama arşivin tamamını (gövdeler dahil) bellekte çözülmüş tutuyor. Bellek ve soğuk yükleme kayıt sayısıyla doğrusal büyüyor. **Burada mimari seçilmedi;** aşağıdakiler karar için ölçümlerdir.
+
+**Yöntem:**
+
+- Aynı sentetik veri seti: gövde medyanı 16 KiB, çiftler Türkçe. Disk btrfs; her ölçekten önce ham `append+fsync` ölçüldü ve tohumlamadan sonra `sync` çağrıldı.
+- Journal `flutter test` (JIT) içinde koştu: [`tool/benchmarks/phase3_memory_bench_test.dart`](../../tool/benchmarks/phase3_memory_bench_test.dart).
+- SQLite, uygulamanın `pubspec.yaml`/`pubspec.lock`'una dokunmadan scratch'te ayrı bir Dart paketinde koştu: `sqlite3` 2.9.4, sistem SQLite 3.54.1, WAL + `synchronous=FULL` (her commit fsync'li, journal'la aynı dayanıklılık). Meta veri ve gövdeler ayrı tablolarda; liste gövdelere dokunmuyor.
+- "Hibrit" varyant: meta veri SQLite'ta, gövdeler ayrı dosyalarda.
+- Kaynak ve kilit dosyası: [benchmarks/phase3/arch/](benchmarks/phase3/arch/) (`sqlite_bench.dart.txt`).
+- Süreçlerin taban RSS'leri farklı (flutter test ~400 MB, dart ~310 MB). Bu yüzden bellek için **ilk listeden sonraki RSS artışı** karşılaştırılır.
+
+| Kayıt | Varyant | Disk | Soğuk ilk liste | RSS artışı | Soğuk arama | Sıcak arama | Gövde okuma | Meta güncelleme | Gövde güncelleme | Bakım |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1k | Journal (mevcut) | 21 MB | 195 ms | 98 MB | 159 ms | 0,32 ms | 0,32 ms* | 1,21 ms | 1,50 ms | 298 ms (sıkıştırma) |
+| 1k | SQLite | 23 MB | 9,8 ms | ~0 | 0,32 ms | 0,017 ms | 0,053 ms | 0,87 ms | 1,13 ms | 4 ms (checkpoint) |
+| 1k | SQLite + gövde dosyaları | 21 MB | 9,3 ms | ~0 | 0,33 ms | 0,017 ms | 0,041 ms | 0,95 ms | 1,14 ms | 2 ms |
+| 10k | Journal | 214 MB | 1.623 ms | 757 MB | 1.470 ms | 0,26 ms | 0,26 ms* | 1,19 ms | 1,70 ms | 2.854 ms |
+| 10k | SQLite | 232 MB | 31,5 ms | 0,1 MB | 0,35 ms | 0,016 ms | 0,073 ms | 0,99 ms | 1,11 ms | 5 ms |
+| 25k | Journal | 537 MB | 3.924 ms | 1.766 MB | 3.766 ms | 0,27 ms | 0,27 ms* | 1,12 ms | 1,67 ms | 7.497 ms |
+| 25k | SQLite | 582 MB | 65,7 ms | 0,8 MB | 0,42 ms | 0,017 ms | 0,082 ms | 0,96 ms | 1,24 ms | 5 ms |
+| 50k | Journal | 1.079 MB | 8.260 ms | 3.543 MB | 8.132 ms | 0,29 ms | 0,29 ms* | 1,09 ms | 1,79 ms | 16.122 ms |
+| 50k | SQLite | 1.169 MB | 147 ms | 26,7 MB | 0,53 ms | 0,016 ms | 0,078 ms | 0,86 ms | 1,21 ms | 6 ms |
+| 100k | SQLite | 2.333 MB | 302 ms | 46,2 MB | 0,64 ms | 0,018 ms | 0,083 ms | 4,22 ms** | 1,96 ms | 5 ms |
+| 100k | SQLite + gövde dosyaları | 2.162 MB | 292 ms | 6,1 MB | 0,66 ms | 0,017 ms | 0,039 ms | 3,08 ms** | 3,53 ms | 4 ms |
+
+\* Journal'da arama gövdeyi de döndürür; ayrı bir gövde okuması yoktur.
+\*\* Bu koşudan önceki ham `append+fsync` 0,92 ms'ydi. Yükselmenin sebebi ayrıca incelenmedi. Diğer ölçeklerde hibrit varyantın güncelleme süreleri de 0,9–3,6 ms arasında oynuyor.
+
+**Okuma notları:**
+
+- **Bellek:** Journal'ın çözülmüş durumu arşiv boyutunun ~3,3–4,7 katı kadar RSS tutuyor (50k'da 3,5 GB; isolate başına, yani arka plan isolate'i de kendi kopyasını tutar). Benchmark'ta üç depo örneği açık olduğundan tepe RSS 50k'da 11,6 GB oldu. Bu yüzden 100k journal koşulmadı.
+- **Soğuk açılış ve ilk liste:** Journal'da kayıt sayısıyla doğrusal, 10k'da 1,6 sn. SQLite'ta meta veri listesi 10k'da 31 ms.
+- **UI donması:** Journal'ın soğuk liste donması 10k'da 72 ms, 50k'da 484 ms. Büyük durum nesnesinin aktarımı ve `ArticleRecord` çözümü UI isolate'inde yapılıyor.
+- **Bakım:** Journal'ın sıkıştırması tüm arşivi yeniden yazar (50k'da 16 sn, kilit altında). SQLite'ın WAL checkpoint'i 2–6 ms.
+- **Tek yazım:** Kalıcı tek yazımda fark küçük; iki taraf da fsync maliyetine bağlı.
+- **Ham fsync:** Aynı makinede bir saat içinde 0,88 ile 5,9 ms arasında değişti (p95 75 ms'ye kadar). **Evrensel bir fsync tabanı yoktur.**
+
+**Seçenekler ve kanıt durumu:**
+
+| Seçenek | Ölçüldü mü | Not |
+|---|---|---|
+| 1. Mevcut snapshot + journal | Evet (1k–50k) | Yukarıda |
+| 2. Journal + ayrı değişmez gövde deposu | **Hayır, inşa edilmedi** | En yakın ölçüm: ADR-001'in gövde ayırma prototipi (journal'sız, her yazımda index'i baştan yazar): 10k'da soğuk okuma 51 ms, güncelleme 57 ms ([storage-scaling/](benchmarks/storage-scaling/)). Journal'lı sürümün sayıları bilinmiyor |
+| 3. İndeksli SQLite | Evet (1k–100k) | Yukarıda |
+| 4. SQLite + Drift | **Hayır** | Drift aynı motor üzerinde kod üretimli bir katman; ek yükü ölçülmedi |
+| 5. Hibrit (SQLite meta veri + dış gövde dosyaları) | Evet (1k–100k) | Yukarıda |
+
+**Ölçülmeyenler:**
+
+- İkili (binary) boyut. Bu ölçüm sistem `libsqlite3`'ünü kullandı; uygulamaya gömülü kütüphanenin APK'ya etkisi ölçülmedi.
+- SQLite'ta eşzamanlı okuyucu/yazıcı davranışı ve isolate'ler arası paylaşım.
+- Doğrudan GC duraklamaları. Yalnız UI isolate'inin en uzun durması ölçüldü.
+- v3 journal'dan SQLite'a göç güvenliği.
+- Cihazda ölçüm.
+
+**UI liste modelleri:** Liste ekranı makaleleri Hive'daki `cachedItemsJson`'dan (`FeedItem`, içerik dahil) kuruyor. Gövdeleri liste modellerinden çıkarmak bu çalışmada yapılmadı.
 
 ## F. Gerçek kullanıcı performansı
 
-_Bu bölüm henüz tamamlanmadı._
+**Ortam:** İzole AVD `dondurma-hardening`, Android 17, x86_64 emülatör, profile (AOT) derleme, Impeller (OpenGLES). Gerçek cihaz değil. Raster süreleri emülatörün yazılımsal çizicisinden gelir ve cihaz sayısı sayılmamalı. UI iş parçacığı (build) süreleri daha anlamlıdır. Tüm veriler sentetik; uygulama verisi yalnız bu AVD'de.
+
+**Düzenekler** (ham veri: [benchmarks/phase3/android/](benchmarks/phase3/android/)):
+
+- [`tool/device_smoke/frame_smoke.dart`](../../tool/device_smoke/frame_smoke.dart): uygulamanın kendi `main()`'ini 5 kaynak × 200 makale sentetik veriyle açar. Ölçülenler `FrameTiming` ile (zamanlayıcı yoklaması değil): ilk kare, ilk kullanılabilir liste, kaydırma, makale açma.
+- [`tool/device_smoke/journal_smoke.dart`](../../tool/device_smoke/journal_smoke.dart): depolama, kontrol deneyleriyle birlikte.
+
+### F.1 Android'deki 144–181 ms "depolama donmasının" kök nedeni
+
+Önceki raporda Android'de göç (181 ms) ve sıkıştırma (144 ms) donmaları "nedeni bilinmiyor" diye geçmişti. Kontrol deneyleri (5 koşu):
+
+| Ölçüm (UI isolate'in en uzun durması) | Sonuç |
+|---|---|
+| İlk kareden sonra **hiçbir iş yapmadan** ilk 500 ms | **161–224 ms** |
+| Sonraki 500 ms'lik boş pencereler | 1. pencere 81–94 ms, sonrakiler 1,9–2,1 ms |
+| Yardımcı isolate yalnız bellek ayırıyor (300 bin nesne) | 5,7–8,5 ms |
+| Yardımcı isolate'te 11 MB JSON çözme + kodlama | 4,7–6,4 ms |
+| Yardımcı isolate'te 11 MB yazma + fsync + rename | 3,6–5,2 ms |
+| Göç, başlangıç penceresi bittikten sonra | **6,9–9,0 ms** |
+| Göç, başlangıca denk gelince | 115–133 ms |
+| Sıkıştırma ×5, başlangıçtan sonra | **1,5–9,3 ms** |
+
+**Sonuç:** Donma depolamadan gelmiyordu. Süreç açılışının ilk ~1 sn'sinde bizim Dart kodumuz hiçbir şey yapmazken de 160–220 ms'lik bir durma oluyor. Önceki ölçümler bu pencereye denk gelmişti. Durmanın kaynağı (platform, motor ya da emülatör) belirlenmedi. GC, CPU işi ve dosya I/O'su kontrol deneyleriyle dışlandı.
+
+### F.2 Soğuk açılış: büyüyen `feeds.hive` (bulundu ve düzeltildi)
+
+**Bulgu:** Art arda soğuk açılışlarda süre her seferinde büyüyordu. `am start -W` ile ölçülen `TotalTime` 1.206 → 1.530 ms; liste kullanılabilir olana kadar geçen süre 694 → 1.019 ms (6 açılış).
+
+**Kök neden:**
+
+- Her yenileme geçişi, liste değişmemiş olsa bile tüm makale listesini (`cachedItemsJson`, bu veride 5,5 MB) Hive `feeds` kutusuna yeniden yazıyordu.
+- Hive her `put`'u dosyanın sonuna ekler. Kutuyu ancak 60'tan fazla değer üzerine yazıldığında sıkıştırır. Soğuk açılış dosyanın tamamını okur.
+- Ölçülen: açılış başına +5,5 MB; Hive sıkıştırmadan önce 61 MB. 61 MB'ta liste 1.111 ms'de, 5,5 MB'ta 522 ms'de kullanılabilir oldu.
+
+**Çözüm:** `putListSnapshot` aynı anlık görüntüyü yeniden yazmaz. Hem ön plan hem arka plan yazıcısı bunu kullanır. Test: [`test/feed_snapshot_write_test.dart`](../../test/feed_snapshot_write_test.dart); denetim kaldırılınca kırmızıya dönüyor.
+
+| | 6 açılışta `feeds.hive` | `TotalTime` | Liste kullanılabilir |
+|---|---|---:|---:|
+| Önce | +5,5 MB / açılış | 1.206 → 1.530 ms (sürekli artış) | 694 → 1.019 ms |
+| Sonra | 11,08 MB'ta sabit (+158 B / açılış) | 1.116–1.161 ms | 576–920 ms |
+
+Commit: `84c0b91`.
+
+**Kalan risk:** Liste gerçekten değiştiğinde yazım yine dosya sonuna eklenir. Sık güncellenen bir kullanıcıda dosya, Hive'ın 60 değerlik eşiğine kadar anlık görüntü boyutunun katları kadar büyüyebilir. Önerilen düzeltme anlık görüntüyü Hive dışında, atomik değiştirilen tek bir dosyada tutmaktır. Bu bir format değişikliği olduğu için yapılmadı.
+
+### F.3 Kare zamanlaması (3 koşu, emülatör)
+
+| Senaryo | Kare | Build p50 / p99 / max | Bütçeyi (16,7 ms) aşan build | Raster p50 | Bütçeyi aşan raster |
+|---|---:|---|---:|---:|---:|
+| Açılış (ilk 2 sn) | 99–105 | 0,51–0,58 / 1,7–42,9 / 7,4–42,9 ms | 0–1 | 16,6 ms | 45–53 |
+| Kaydırma (6 sn aşağı, 3 sn yukarı) | 540–546 | 0,31–0,32 / 1,32–1,40 / 2,2–6,1 ms | **0** | 16,6 ms | 244–256 |
+| Makale açma (2 sn) | 22–23 | 0,52–0,58 / 3,7–4,3 / 3,7–4,3 ms | 0 | 16,5 ms | 9–10 |
+
+- **UI iş parçacığı:** Kaydırma ve makale açmada bütçeyi aşan tek build karesi yok. Açılışta en kötü tek kare 42,9 ms.
+- **Raster:** Emülatörde yazılımsal çizici yüzünden medyan bütçe sınırında. Bu, cihazda kare düşürme olup olmadığı hakkında bilgi vermez. **"Sıfır kare düşmesi" iddia edilmez.**
+- **Makale açma:** Push'tan sonraki ilk kare 18 ms.
+- **İlk kullanılabilir liste:** Dart `main`'den sonra 650–828 ms (ilk açılış, tohumlama dahil); soğuk açılışlarda yukarıdaki tablo.
+
+### F.4 Öncelik sırasına göre durum
+
+| Öncelik | Durum |
+|---|---|
+| 1. Veri bütünlüğü | B ve A düzeltildi. READY değil (bağımsız doğrulama yok) |
+| 2. Migration ve kurtarma | v2 göçü cihazda doğru (5/5), v2 boşaltıldı; disk alanı kontrolü; geçici dosya temizliği |
+| 3. Sıkıştırma donması | Android'de depolamadan değil (F.1). Host'ta 7–9 ms. 10k'da kilit tutma ~2,8 sn (kalan risk) |
+| 4. Arka plan kuyruk yakalama | 381 → 5 ms (host); cihazda 12,7 MB kuyruk 48–51 ms'de, donma 4,5–5,1 ms |
+| 5. Soğuk açılış | Büyüyen `feeds.hive` bulundu ve düzeltildi (F.2) |
+| 6–7. Kararlı ve tepe bellek | E bölümü |
+| 8. Filtrenin ilk geçişi | Değişmedi: 10k makalede 15 ms, ~10 ms'si URL normalleştirme (MAX-PERFORMANCE) |
+| 9. Makale açma | İlk kare 18 ms (emülatör) |
+| 10. Kare akışı | UI iş parçacığında bütçe aşımı yok; raster emülatörde ölçülemez |
+
+Kalan Android bulgusu: okuma yükü altındaki yazım testinde her koşuda bir yazım ~240 ms sürdü (hiçbiri başarısız olmadı). Bu, yardımcı isolate'teki ilk yazım; büyük olasılıkla o isolate'in arşivi soğuk yüklemesi. Ayrıca ölçülmedi.
 
 ## Kalan riskler (toplu)
 
-- Depolama mimarisi READY değil (bkz. durum özeti).
-- Windows/macOS'ta yeni native kod koşmadı; Android'de yeni sürüm koşmadı.
-- 10k kayıtta sıkıştırma kilidi > 2 sn.
-- Tüm sayılar host JIT; telefon için taban iddia edilmez.
+- **READY değil:** Depolama mimarisi READY değil (bkz. durum özeti).
+- **Bellek:** Journal arşivin tamamını isolate başına bellekte tutuyor; 10k'da ~0,76 GB, 50k'da ~3,5 GB. Ölçeklenen bir çözüm (E: SQLite veya hibrit) bir mimari karar gerektiriyor ve bu çalışmada seçilmedi.
+- **Sıkıştırma kilidi:** 10k kayıtta ~2,8 sn, 50k'da ~16 sn sürüyor. Bu süre yazarların 2 sn'lik zaman aşımını aşıyor.
+- **Hive dosyası:** Liste değiştikçe `feeds.hive` yine anlık görüntü boyutu kadar büyüyor; Hive ancak 60 değerden sonra sıkıştırıyor.
+- **Native kod:** Windows/macOS'ta yeni native kod koşmadı. CI adımı hazır; koşması bir sonraki yetkili push'a bağlı.
+- **Cihaz:** Gerçek Android/iOS cihaz ölçümü yok. Emülatör raster sayıları cihaz sayısı değil.
+- **Belirsiz sonuç:** `unknown` sonuçlu bir yazım daha sonra görünür olabilir (tasarım gereği raporlanıyor).
+
+## Commit'ler
+
+| Commit | İçerik |
+|---|---|
+| `8dc563f` | B: okuyucu kilidi, `unknown` sonucu; A: `MembershipPass`, `clearCache` sonucu |
+| `fdb5625` | C: kuyruk katlama; D: boş alan kontrolü, bekleme süresi, geçici dosya temizliği |
+| `993961d` | B': yazar öncelikli kapı; paylaşılan katlama; sınırlı yeniden deneme; CI; doküman düzeltmeleri |
+| `4057596` | Rapor taslağı |
+| `84c0b91` | F: `feeds.hive` büyümesi; cihaz düzenekleri |
+| (bu commit) | E ölçümleri, rapor tamamlandı |
+
+Hiçbiri push edilmedi.
+
+## Doğrulama
+
+- `flutter analyze`: sorun yok.
+- `flutter test`: 1235/1235 geçti (son tam koşu, `84c0b91` üzerinde).
+- Yeni testler: `journal_visibility_test` (10), `journal_fold_test` (4), `journal_maintenance_test` (4), `membership_write_failure_test` (7), `feed_snapshot_write_test` (2).

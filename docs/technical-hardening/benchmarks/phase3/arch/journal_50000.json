@@ -1,0 +1,35 @@
+{
+ "variant": "journal",
+ "records": 50000,
+ "seed_us": 14250079,
+ "disk_bytes": 1078828036,
+ "cold_list_us": 8260284,
+ "cold_list_stall_us": 484109,
+ "list_rows": 50000,
+ "rss_after_list_delta": 3715366912,
+ "cold_lookup_us": 8132414,
+ "warm_lookup": {
+  "median_us": 293,
+  "p95_us": 372,
+  "max_us": 6478
+ },
+ "body_fetch": {
+  "median_us": 293,
+  "p95_us": 372,
+  "max_us": 6478
+ },
+ "update_meta": {
+  "median_us": 1089,
+  "p95_us": 2114,
+  "max_us": 5031
+ },
+ "update_body": {
+  "median_us": 1795,
+  "p95_us": 3085,
+  "max_us": 3085
+ },
+ "compaction_us": 16121508,
+ "compaction_stall_us": 526663,
+ "rss_steady": 11014606848,
+ "max_rss": 12191629312
+}

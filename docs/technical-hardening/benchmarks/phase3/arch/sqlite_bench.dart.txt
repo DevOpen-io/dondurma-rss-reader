@@ -1,0 +1,212 @@
+// SQLite comparison for Phase 3 addendum E. Same synthetic dataset as
+// tool/benchmarks/storage_scaling_bench_test.dart (body length log-normal,
+// median 16 KiB; even records Turkish). Metadata and bodies in separate
+// tables so lists never touch bodies. WAL + synchronous=FULL: every commit
+// is fsynced, the journal's durability.
+//
+//   dart run bin/bench.dart <root-dir> <n> <out.json> [meta+files]
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:sqlite3/sqlite3.dart';
+
+int bodyLength(int i) {
+  final rnd = Random(i * 7919 + 17);
+  final u1 = 1.0 - rnd.nextDouble();
+  final u2 = rnd.nextDouble();
+  final z = sqrt(-2 * log(u1)) * cos(2 * pi * u2);
+  return exp(log(16384) + 0.6 * z).round().clamp(4096, 65536);
+}
+
+const _en = ['the', 'reader', 'offline', 'article', 'privacy', 'river', //
+  'mountain', 'signal', 'quiet', 'garden', 'harbor', 'lantern', 'meadow',
+  'local'];
+const _tr = ['ve', 'bir', 'için', 'çevrimdışı', 'gizlilik', 'ağaç', 'şehir',
+  'güneş', 'yağmur', 'öğrenci', 'kütüphane', 'ılık', 'dağ', 'haber'];
+
+String bodyFor(int i) {
+  final target = bodyLength(i);
+  final rnd = Random(i * 104729 + 3);
+  final words = i.isEven ? _tr : _en;
+  final sb = StringBuffer('<article><h2>Article $i</h2><p>');
+  var sentence = 0;
+  while (sb.length < target) {
+    sb
+      ..write(words[rnd.nextInt(words.length)])
+      ..write(rnd.nextInt(1000).toRadixString(36))
+      ..write(' ');
+    if (rnd.nextInt(12) == 0) {
+      sb.write('. ');
+      if (++sentence % 6 == 0) sb.write('</p>\n<p>');
+      if (rnd.nextInt(10) == 0) {
+        sb.write('<a href="https://site${i % 200}.example/x/$sentence">link</a> ');
+      }
+    }
+  }
+  return sb.toString().substring(0, target);
+}
+
+String keyOf(int i) => jsonEncode(['https://feed${i % 200}.example/rss', 'id-$i']);
+
+Map<String, Object?> metaFor(int i) => {
+  'id': 'id-$i',
+  'feedUrl': 'https://feed${i % 200}.example/rss',
+  'link': 'https://site${i % 200}.example/post/$i',
+  'title': 'Article $i',
+  'siteName': 'Site ${i % 200}',
+  'bodyState': 'ready',
+  'bodySource': 'extracted',
+  'publishedAt': DateTime.utc(2026, 1, 1).add(Duration(minutes: i)).toIso8601String(),
+  'savedAt': DateTime.utc(2026, 6, 1).add(Duration(minutes: i)).toIso8601String(),
+  'imageUrls': ['https://cdn.example/img/$i.jpg'],
+  'owners': [i.isEven ? 'bookmark' : 'tempCache'],
+  'media': {
+    'https://cdn.example/img/$i.jpg': {'file': 'm/$i.jpg', 'byteSize': 40000, 'state': 'ready'},
+  },
+  'attempts': 0,
+};
+
+int dirBytes(Directory d) => d.listSync(recursive: true).whereType<File>().fold(0, (s, f) => s + f.lengthSync());
+
+Map<String, int> stats(List<int> v) {
+  final s = [...v]..sort();
+  return {'median_us': s[s.length ~/ 2], 'p95_us': s[min(s.length - 1, (s.length * .95).floor())], 'max_us': s.last};
+}
+
+void main(List<String> args) {
+  final root = Directory(args[0]);
+  final n = int.parse(args[1]);
+  final out = args[2];
+  final bodyFiles = args.length > 3 && args[3] == 'meta+files';
+  final dir = Directory('${root.path}/sqlite_${bodyFiles ? 'files' : 'db'}_$n');
+  if (dir.existsSync()) dir.deleteSync(recursive: true);
+  dir.createSync(recursive: true);
+  final path = '${dir.path}/archive.db';
+  final result = <String, Object?>{
+    'variant': bodyFiles ? 'sqlite_meta+body_files' : 'sqlite_meta+body_table',
+    'records': n,
+    'sqlite_version': sqlite3.version.libVersion,
+  };
+
+  Database open() {
+    final db = sqlite3.open(path);
+    db.execute('PRAGMA journal_mode=WAL');
+    db.execute('PRAGMA synchronous=FULL');
+    return db;
+  }
+
+  // Seed (also the one-time migration cost from a decoded archive).
+  var sw = Stopwatch()..start();
+  var db = open();
+  db.execute('''
+    CREATE TABLE articles(key TEXT PRIMARY KEY, feed_url TEXT, title TEXT,
+      published_at TEXT, owners TEXT, meta TEXT) WITHOUT ROWID;
+    CREATE INDEX articles_published ON articles(published_at);
+    CREATE TABLE bodies(key TEXT PRIMARY KEY, body TEXT) WITHOUT ROWID;
+  ''');
+  db.execute('BEGIN');
+  final insMeta = db.prepare('INSERT INTO articles VALUES(?,?,?,?,?,?)');
+  final insBody = db.prepare('INSERT INTO bodies VALUES(?,?)');
+  for (var i = 0; i < n; i++) {
+    final m = metaFor(i);
+    insMeta.execute([keyOf(i), m['feedUrl'], m['title'], m['publishedAt'], jsonEncode(m['owners']), jsonEncode(m)]);
+    if (bodyFiles) {
+      File('${dir.path}/b$i.html').writeAsStringSync(bodyFor(i));
+    } else {
+      insBody.execute([keyOf(i), bodyFor(i)]);
+    }
+  }
+  db.execute('COMMIT');
+  insMeta.dispose();
+  insBody.dispose();
+  db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.dispose();
+  result['seed_us'] = sw.elapsedMicroseconds;
+  result['disk_bytes'] = dirBytes(dir);
+  // Seeding left tens of MB dirty: flush them so later fsyncs measure the
+  // store, not the seed (the journal run does the same).
+  Process.runSync('sync', const []);
+
+  // Cold: open + first usable list (metadata of every article, newest first).
+  final rssBefore = ProcessInfo.currentRss;
+  sw = Stopwatch()..start();
+  db = open();
+  final list = db.select('SELECT key, title, feed_url, published_at, owners FROM articles ORDER BY published_at DESC');
+  final rows = [for (final r in list) (r['key'] as String, r['title'] as String)];
+  result['cold_list_us'] = sw.elapsedMicroseconds;
+  result['list_rows'] = rows.length;
+  result['rss_after_list_delta'] = ProcessInfo.currentRss - rssBefore;
+
+  // Cold lookup on a fresh connection.
+  final probe = keyOf(n ~/ 2);
+  db.dispose();
+  sw = Stopwatch()..start();
+  db = open();
+  final getMeta = db.prepare('SELECT meta FROM articles WHERE key = ?');
+  final first = getMeta.select([probe]).first['meta'] as String;
+  result['cold_lookup_us'] = sw.elapsedMicroseconds;
+  if (!first.contains('"id-${n ~/ 2}"')) throw StateError('lookup');
+
+  final warm = <int>[];
+  for (var k = 0; k < 200; k++) {
+    sw = Stopwatch()..start();
+    jsonDecode(getMeta.select([keyOf((k * 7919) % n)]).first['meta'] as String);
+    warm.add(sw.elapsedMicroseconds);
+  }
+  result['warm_lookup'] = stats(warm);
+
+  final getBody = db.prepare('SELECT body FROM bodies WHERE key = ?');
+  final bodies = <int>[];
+  for (var k = 0; k < 50; k++) {
+    final i = (k * 7919) % n;
+    sw = Stopwatch()..start();
+    final body = bodyFiles
+        ? File('${dir.path}/b$i.html').readAsStringSync()
+        : getBody.select([keyOf(i)]).first['body'] as String;
+    bodies.add(sw.elapsedMicroseconds);
+    if (body.length != bodyLength(i)) throw StateError('body');
+  }
+  result['body_fetch'] = stats(bodies);
+
+  // Durable single-record metadata update (one fsynced commit each).
+  final upd = db.prepare("UPDATE articles SET meta = json_set(meta, '\$.attempts', ?) WHERE key = ?");
+  final updates = <int>[];
+  for (var k = 0; k < 50; k++) {
+    sw = Stopwatch()..start();
+    upd.execute([k % 5, keyOf((k * 31) % n)]);
+    updates.add(sw.elapsedMicroseconds);
+  }
+  result['update_meta'] = stats(updates);
+
+  // Body replace (same length class), durable.
+  final updBody = db.prepare('UPDATE bodies SET body = ? WHERE key = ?');
+  final bodyUpdates = <int>[];
+  for (var k = 0; k < 20; k++) {
+    final i = (k * 131) % n;
+    final body = bodyFor(i + n);
+    sw = Stopwatch()..start();
+    if (bodyFiles) {
+      final t = File('${dir.path}/b$i.html.tmp');
+      t.writeAsStringSync(body, flush: true);
+      t.renameSync('${dir.path}/b$i.html');
+    } else {
+      updBody.execute([body, keyOf(i)]);
+    }
+    bodyUpdates.add(sw.elapsedMicroseconds);
+  }
+  result['update_body'] = stats(bodyUpdates);
+
+  // Maintenance: fold the WAL back into the database.
+  result['wal_bytes_before_checkpoint'] = File('$path-wal').existsSync() ? File('$path-wal').lengthSync() : 0;
+  sw = Stopwatch()..start();
+  db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+  result['checkpoint_us'] = sw.elapsedMicroseconds;
+
+  result['rss_steady'] = ProcessInfo.currentRss;
+  result['max_rss'] = ProcessInfo.maxRss;
+  db.dispose();
+  File(out).writeAsStringSync(const JsonEncoder.withIndent(' ').convert(result));
+  dir.deleteSync(recursive: true);
+  print(jsonEncode(result));
+}
