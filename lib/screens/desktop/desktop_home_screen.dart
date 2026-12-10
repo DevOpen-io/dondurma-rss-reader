@@ -86,10 +86,15 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   final FocusNode _listFocusNode = FocusNode();
 
+  /// The shell's own focus anchor: its shortcuts fire only while focus is
+  /// inside it, so focus leaving a field goes back here.
+  final FocusNode _shellFocusNode = FocusNode(debugLabel: 'desktop shell');
+
   @override
   void dispose() {
     _searchFocusNode.dispose();
     _listFocusNode.dispose();
+    _shellFocusNode.dispose();
     super.dispose();
   }
 
@@ -146,7 +151,9 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       return;
     }
     if (_searchFocusNode.hasFocus) {
-      _searchFocusNode.unfocus();
+      // unfocus() would hand focus to the route's scope, above the shell's
+      // shortcuts: Ctrl+F, Ctrl+R… would stop working.
+      _shellFocusNode.requestFocus();
       return;
     }
   }
@@ -263,6 +270,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       // an autofocus anchor the shell would ignore every shortcut until
       // something inside it was focused by keyboard.
       child: Focus(
+        focusNode: _shellFocusNode,
         autofocus: true,
         child: Scaffold(
           // When the explorer isn't pinned it lives in the scaffold drawer,
@@ -565,7 +573,9 @@ class _PaneSlot extends StatelessWidget {
           child: SizedBox(
             width: naturalWidth,
             height: double.infinity,
-            child: child,
+            // A collapsed pane stays mounted (state survives) but must not
+            // take keyboard focus: Tab would land somewhere invisible.
+            child: ExcludeFocus(excluding: width == 0, child: child),
           ),
         ),
       ),

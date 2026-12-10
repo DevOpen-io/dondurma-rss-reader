@@ -110,7 +110,18 @@ void main() {
     debugRestoreStepHook = null;
     debugSimulateCrashOnRestoreFailure = false;
     await Hive.close();
-    await root.delete(recursive: true);
+    // A lock taken by work still finishing after stop() (seen on CI: the
+    // records' `.lock.guard`) can reappear while the directory is being
+    // deleted. Cleanup only: retried a bounded number of times.
+    for (var attempt = 1; ; attempt++) {
+      try {
+        await root.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        if (attempt == 20) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
   });
 
   /// Existing user data the restore must never damage.
