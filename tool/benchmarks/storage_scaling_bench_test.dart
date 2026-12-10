@@ -558,14 +558,14 @@ void main() {
           if (variant == 'current' &&
               n > 10000 &&
               _env['BENCH_FORCE_CURRENT'] != '1') {
-            // Measured at 10k: 214 MB state file, maxRss 3.7 GB, 2.4 s per
-            // mutation; RSS and time grow linearly with the file.
+            // Measured: 10k 214 MB, 2.4 s per mutation; 25k (forced) 537 MB,
+            // store ops peak 6.1 GB, 6.2 s. Both grow linearly with the file.
             _results.add({
               'name': 'current.skipped n=$n',
               ..._runInfo,
               'skipped':
-                  'single-file store over ~2 GB RAM (3.7 GB maxRss at 10k, '
-                  'linear); set BENCH_FORCE_CURRENT=1 to run anyway',
+                  'single-file store far over ~2 GB RAM (store ops peak 6.1 GB '
+                  'at 25k, linear); set BENCH_FORCE_CURRENT=1 to run anyway',
             });
           } else if (variant == 'current') {
             await benchCurrent(dir, n);

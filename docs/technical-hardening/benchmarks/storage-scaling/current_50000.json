@@ -10,8 +10,8 @@
   "sizes": [
     50000
   ],
-  "current_rss_at_start": 139010048,
-  "max_rss_at_end": 138989568,
+  "current_rss_at_start": 137191424,
+  "max_rss_at_end": 139501568,
   "datasets": [
     {
       "records": 50000,
@@ -29,7 +29,7 @@
       "name": "current.skipped n=50000",
       "variant": "current",
       "records": 50000,
-      "skipped": "single-file store over ~2 GB RAM (3.7 GB maxRss at 10k, linear); set BENCH_FORCE_CURRENT=1 to run anyway"
+      "skipped": "single-file store far over ~2 GB RAM (store ops peak 6.1 GB at 25k, linear); set BENCH_FORCE_CURRENT=1 to run anyway"
     }
   ]
 }
