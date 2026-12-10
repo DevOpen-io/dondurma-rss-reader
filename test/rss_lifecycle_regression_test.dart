@@ -740,6 +740,41 @@ void main() {
     },
   );
 
+  // Phase 4 D (TH-029): the reset generation was checked before the
+  // subscription write but not after the observation claim; a reset landing
+  // while the claim ran let the add write its errors and article cache into
+  // the wiped box.
+  test('a reset during a new subscription\'s claim leaves the wiped box '
+      'wiped', () async {
+    final url = server.url('/added-during-reset.xml');
+    server.handlers['/added-during-reset.xml'] = (request) =>
+        _respond200(request, _rss('Added', ['added-article']));
+    final subscriptions = SubscriptionProvider();
+    final settings = SettingsProvider();
+    final bookmarks = BookmarkProvider();
+    final observed = _PausingClaims(Hive.box('feeds'));
+    final feed = FeedProvider(observedArticleStore: observed);
+    feed.update(subscriptions, settings, bookmarks);
+    await _waitForRefresh(feed);
+
+    final adding = feed.addSubscriptionAndRefresh(url, 'Added', 'Test');
+    await observed.claiming.future;
+    expect(await feed.factoryReset(), isTrue);
+    final wiped = Map.of(Hive.box('feeds').toMap());
+    observed.release.complete();
+    final added = await adding;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(added, isFalse);
+    expect(
+      _persistedItems().map((i) => i.id),
+      isNot(contains('added-article')),
+    );
+    expect(Hive.box('feeds').get('feedErrors'), wiped['feedErrors']);
+    expect(feed.items.map((i) => i.id), isNot(contains('added-article')));
+    feed.dispose();
+  });
+
   test('an add without a name takes the feed\'s own title', () async {
     final url = server.url('/rss/index.xml');
     server.handlers['/rss/index.xml'] = (request) => _respond200(
@@ -2319,4 +2354,36 @@ void main() {
       feed.dispose();
     });
   });
+}
+
+/// Holds the first feed claim until [release] completes.
+class _PausingClaims extends ObservedArticleStore {
+  _PausingClaims(super.box) : super.forBox();
+  final claiming = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<ObservedClaimResult> claimFeedBatch({
+    required String feedUrl,
+    String observationEpoch = 'legacy-v1',
+    required Iterable<FeedItem> items,
+    bool allowInitialization = true,
+    DateTime? observedAt,
+    bool Function()? claimCheck,
+    LifecycleTicket? ticket,
+  }) async {
+    if (!claiming.isCompleted && feedUrl.contains('added-during-reset')) {
+      claiming.complete();
+      await release.future;
+    }
+    return super.claimFeedBatch(
+      feedUrl: feedUrl,
+      observationEpoch: observationEpoch,
+      items: items,
+      allowInitialization: allowInitialization,
+      observedAt: observedAt,
+      claimCheck: claimCheck,
+      ticket: ticket,
+    );
+  }
 }

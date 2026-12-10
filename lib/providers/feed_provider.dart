@@ -1405,7 +1405,15 @@ class FeedProvider extends ChangeNotifier {
       final subscription = subscriptions.subscriptions.firstWhere(
         (item) => item.url == url,
       );
-      await _applyNewSubscriptionResult(subscription, prefetched, ticket);
+      if (!await _applyNewSubscriptionResult(
+        subscription,
+        prefetched,
+        ticket,
+        resetGeneration,
+      )) {
+        _knownSubscriptionUrls = previousKnownUrls;
+        return false;
+      }
       return true;
     } catch (e) {
       debugPrint('Failed to add feed $url: $e');
@@ -1426,22 +1434,14 @@ class FeedProvider extends ChangeNotifier {
     return host == null || host.isEmpty ? url : host;
   }
 
-  Future<void> _applyNewSubscriptionResult(
+  /// False when a factory reset landed meanwhile: the add belongs to the
+  /// wiped era and writes nothing more.
+  Future<bool> _applyNewSubscriptionResult(
     FeedSubscription subscription,
     FeedFetchResult result,
     LifecycleTicket? ticket,
+    int resetGeneration,
   ) async {
-    final merged = _items
-        .where((item) => item.feedUrl != subscription.url)
-        .toList();
-    merged.addAll(result.items);
-    // Clamps implausible future dates (mislabeled tz, CMS clock skew) so
-    // they can't pin above legitimately newer items.
-    sortByEffectivePubDateDesc(merged, DateTime.now());
-    _items = merged;
-    _bindLegacyReads();
-    _applyReadRules();
-
     final validators = FeedFetchMetadata.loadValidators(_box);
     if (result.etag != null || result.lastModified != null) {
       validators[subscription.url] = {
@@ -1466,6 +1466,20 @@ class FeedProvider extends ChangeNotifier {
       allowInitialization: true,
       ticket: ticket,
     );
+    // Phase 4 D (TH-029): a reset that landed during the claim wiped the
+    // box; nothing below (articles, errors, list snapshot) may be written.
+    if (resetGeneration != _resetGeneration) return false;
+
+    final merged = _items
+        .where((item) => item.feedUrl != subscription.url)
+        .toList();
+    merged.addAll(result.items);
+    // Clamps implausible future dates (mislabeled tz, CMS clock skew) so
+    // they can't pin above legitimately newer items.
+    sortByEffectivePubDateDesc(merged, DateTime.now());
+    _items = merged;
+    _bindLegacyReads();
+    _applyReadRules();
 
     _isOffline = false;
     // A successful add proves the feed is reachable — drop any stale error a
@@ -1483,6 +1497,7 @@ class FeedProvider extends ChangeNotifier {
     notifyListeners();
     await _saveCachedItems();
     WidgetUpdateService.updateFeedWidgets(_items).ignore();
+    return true;
   }
 
   /// Fetches all subscribed feeds with bounded concurrency, merges bookmarks,
