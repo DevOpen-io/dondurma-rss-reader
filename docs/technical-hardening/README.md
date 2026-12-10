@@ -6,6 +6,7 @@
 
 | Belge | İçerik |
 |---|---|
+| [MAX-PERFORMANCE.md](MAX-PERFORMANCE.md) | Ulaşılabilir maksimum performans: her metrik için ölçülmüş taban ve neden aşılamayacağı |
 | [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) | **Güncel:** Phase 2 sonuçları, ölçümler, platform matrisi ve karar |
 | [FINAL-REPORT.md](FINAL-REPORT.md) | Phase 1 özeti, sayılar, karar |
 | [BASELINE.md](BASELINE.md) | Başlangıç ortamı ve kalite kapıları |

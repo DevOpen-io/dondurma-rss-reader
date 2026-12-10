@@ -1,0 +1,16 @@
+io.example.floor.empty_app 989 389 2 391 906
+io.devopen.dondurma 1265 148 158 306 1254
+io.example.floor.empty_app 400 124 2 126 393
+io.devopen.dondurma 1064 129 99 228 1054
+io.example.floor.empty_app 366 94 1 95 354
+io.devopen.dondurma 1134 149 96 245 1120
+io.example.floor.empty_app 434 163 37 200 414
+io.devopen.dondurma 930 138 105 243 913
+io.example.floor.empty_app 383 106 3 109 361
+io.devopen.dondurma 889 140 84 224 874
+io.example.floor.empty_app 356 82 1 83 336
+io.devopen.dondurma 839 127 91 218 824
+io.example.floor.empty_app 354 116 1 117 345
+io.devopen.dondurma 909 121 130 251 897
+io.example.floor.empty_app 360 91 1 92 343
+io.devopen.dondurma 945 132 100 232 929
