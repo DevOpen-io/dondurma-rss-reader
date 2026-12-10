@@ -139,6 +139,10 @@ void main() {
     expect(shown(), containsAll(['flutter', 'weather']));
     expect(read('weather'), isTrue);
     expect(read('flutter'), isFalse);
+    // The verdict applied a mark-read rule: its batched write must land
+    // before tearDown deletes the boxes.
+    await feed.flushReadStates();
     feed.dispose();
+    await feed.idle;
   });
 }
