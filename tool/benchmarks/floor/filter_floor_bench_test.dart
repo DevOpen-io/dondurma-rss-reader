@@ -61,6 +61,11 @@ Map<String, Object?> _bench(String name, int Function() body) {
 void main() {
   test('filter vs its floors, 10,000 items', () {
     final items = _items(10000);
+    // 3 warm-ups + 30 runs, each on its own copies of the same items.
+    final fresh = [
+      for (var k = 0; k < 33; k++)
+        [for (final i in items) FeedItem.fromJson(i.toJson())],
+    ];
     const rules = ['sponsored', 'giveaway'];
     final compiled = [
       for (final r in rules)
@@ -75,6 +80,21 @@ void main() {
         'actual_applyFeedFilters',
         () => applyFeedFilters(
           items: items,
+          isRead: (_) => false,
+          selectedCategory: null,
+          selectedFeedUrl: null,
+          searchQuery: '',
+          readFilter: 'all',
+          filterCategories: const {},
+          globalKeywords: rules,
+          feedKeywordsMap: const {},
+        ).length,
+      ),
+      // Every refresh builds new FeedItem instances: no cached dedup keys.
+      _bench(
+        'actual_first_pass_fresh_items',
+        () => applyFeedFilters(
+          items: fresh.removeLast(),
           isRead: (_) => false,
           selectedCategory: null,
           selectedFeedUrl: null,

@@ -575,6 +575,47 @@ Future<void> benchJournal(Directory dir, int n) async {
     'current_rss_after_seed': ProcessInfo.currentRss,
   });
 
+  // One-time first launch after the update: derive v3 from a v2 archive.
+  {
+    final v2 = File('${dir.path}/state.v2.json');
+    seedCurrent(v2, n);
+    final v2Bytes = v2.readAsBytesSync();
+    final samples = <int>[];
+    final stalls = <int>[];
+    for (var run = 0; run < p.heavyRuns; run++) {
+      final target = File('${dir.path}/migrated.v3.json');
+      for (final f in [target, File('${target.path}.log')]) {
+        if (f.existsSync()) f.deleteSync();
+      }
+      v2.writeAsBytesSync(v2Bytes);
+      final migrating = ArticleRecordStore(
+        KernelLockedArchivePersistence(stateFile: target),
+        previous: FileObservedArticlePersistence(stateFile: v2),
+      );
+      final stall = StallProbe()..start();
+      final sw = Stopwatch()..start();
+      expect((await migrating.read(probe))?.body, isNotNull);
+      samples.add(sw.elapsedMicroseconds);
+      stalls.add(stall.stop());
+    }
+    _results.add({
+      'name': 'journal.migrate_from_v2_first_read n=$n',
+      ..._runInfo,
+      ...stats(samples),
+      'samples_us': samples,
+      'stall_max_us': stalls.reduce(max),
+      'stall_median_us': ([...stalls]..sort())[stalls.length ~/ 2],
+      'stall_samples_us': stalls,
+      'v2_bytes': v2Bytes.length,
+    });
+    // ignore: avoid_print
+    print(
+      'journal.migrate_from_v2_first_read n=$n: median '
+      '${stats(samples)['median_us'] as int} us, longest UI-isolate stall '
+      '${stalls.reduce(max)} us',
+    );
+  }
+
   final check = await open().read(probe);
   expect(check?.body, bodyFor(probeIndex), reason: 'dataset sanity');
   expect(
@@ -663,6 +704,59 @@ Future<void> benchJournal(Directory dir, int n) async {
     runs: p.heavyRuns,
     warmup: 1,
   );
+
+  // The largest real batch: a cleanup pass flipping the bookmark claim of
+  // up to 300 records (patches only: no body is rewritten).
+  final many = [for (var k = 0; k < min(300, n); k++) refOf(k)];
+  await measure(
+    'journal.batch_owner_x${many.length} n=$n',
+    (_) async {
+      final r = await store.mutateMany(many, (_, c) {
+        final owners = {...c!.owners};
+        owners.contains('bookmark')
+            ? owners.remove('bookmark')
+            : owners.add('bookmark');
+        return c.copyWith(owners: owners);
+      });
+      expect(r, StoreWriteResult.applied);
+    },
+    runs: p.heavyRuns,
+    warmup: 1,
+    extra: appended,
+  );
+
+  // Where a single update's time goes, step by step on the same files.
+  final persistence = KernelLockedArchivePersistence(stateFile: file);
+  await measure(
+    'journal.step.lock_acquire_release n=$n',
+    (_) async => persistence.runExclusive(() async {}),
+    runs: p.runs,
+    warmup: p.warmup,
+  );
+  await measure(
+    'journal.step.read_snapshot_generation n=$n',
+    (_) async => persistence.readSnapshotGeneration(),
+    runs: p.runs,
+    warmup: p.warmup,
+  );
+  await measure(
+    'journal.step.read_log_tail n=$n',
+    (_) async => persistence.readLogTail(log.lengthSync()),
+    runs: p.runs,
+    warmup: p.warmup,
+  );
+  final frame = encodeJournalFrame({
+    'p': {
+      probe.key: {'attempts': 1},
+    },
+  });
+  await measure(
+    'journal.step.append_flush n=$n',
+    (_) async => persistence.appendLog(frame),
+    runs: p.runs,
+    warmup: p.warmup,
+  );
+  await store.read(probe); // the store catches up with the raw appends
 
   // The amortized cost: a mutation that also folds the log into a new
   // snapshot (threshold 0 forces it on every mutation).

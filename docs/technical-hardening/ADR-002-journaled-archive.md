@@ -37,7 +37,7 @@ ADR-001'in B seçeneği gövdeleri ayırıp 13 ms'ye iniyordu, ama tabana yakla�
 
 ## Doğruluk değişmezleri ve testleri
 
-Hepsi [`test/article_archive_journal_test.dart`](../../test/article_archive_journal_test.dart) içinde (17 test). Mevcut tüm depolama testleri ek olarak journal modunda koşar, çünkü `FileObservedArticlePersistence` artık journal'ı uygular.
+Hepsi [`test/article_archive_journal_test.dart`](../../test/article_archive_journal_test.dart) içinde (19 test). Mevcut tüm depolama testleri ek olarak journal modunda koşar, çünkü `FileObservedArticlePersistence` artık journal'ı uygular.
 
 | Değişmez | Test | Bozunca kırılıyor mu |
 |---|---|---|
@@ -47,7 +47,9 @@ Hepsi [`test/article_archive_journal_test.dart`](../../test/article_archive_jour
 | Başarısız ekleme geri kesilir, iz bırakmaz | `a failed append is rolled back…` | — |
 | Snapshot ile log arasındaki compaction çökmesi veri kaybettirmez; eski generation'da önbelleği olan yazar yeni snapshot'ı görüp eklemeden önce yeniden yükler | `a crash between snapshot and log loses nothing` | Evet: generation kontrolü kaldırılınca kırmızı |
 | `mutateMany` tek frame'dir; sonraki ref öncekinin sonucunu görür | `mutateMany is one frame…` | — |
-| v2 migration'ı bir kez yapılır, v2'ye dokunulmaz; okunamayan v2 fail closed'dur | migration testleri | — |
+| v2 migration'ı bir kez yapılır ve sonra v2 boşaltılır; okunamayan v2 fail closed'dur, hiçbir şey yazılmaz | migration testleri | — |
+| Yalnız meta değişikliği gövdeyi yazmaz (yama); değişiklik yoksa yazım yok | `a meta-only update writes a patch…` | — |
+| Aynı anda gelen soğuk okumalar tek tam yükleme paylaşır | `concurrent cold reads share one full load` | Evet: paylaşım kaldırılınca kırmızı |
 | `wipeAll` journal'ı ve tüm eski arşivleri boşaltır, epoch çitini korur | `wipeAll empties…` | — |
 | Kernel kilidi tutulurken yazım `failed` olur, okuma bloklanmaz; kilit dosyası silinmez | kernel lock testleri | — |
 | Başka bir isolate'teki yazarlarla aynı anda 60 yazım kayıpsızdır | `writers in another isolate…` | — |
@@ -60,59 +62,91 @@ Test çiftleri (`_BeforeLock`, `_BeforeWrite`, `_FailingWrites`), ortak [`test/s
 
 - Host VM, JIT (`flutter test`), i7-13650HX.
 - btrfs (`compress=zstd:1`), NVMe.
-- 3 tam tur. Eski tasarım (`f02d305`) ile journal sırayla, aynı veri setiyle, aynı benchmark koşturucusunda ölçüldü.
+- 3 tam tur. Eski tasarım (`f02d305`) ile journal aynı veri setiyle ve aynı benchmark koşturucusunda ölçüldü.
 - Gerçekçi gövdeler (medyan 16 KiB), [ADR-001](ADR-001-storage-body-separation.md) veri seti.
 
 **"UI donması" ölçümü:** işlem sırasında 1 ms'lik bir timer'ın çalışamadığı en uzun aralık. Bu, işlemin çağıran isolate'e koyduğu senkron iştir; UI isolate'inde ekranın donduğu süreye karşılık gelir. Timer aralığı yüzünden alt sınırı ~1–2 ms'dir.
 
-Hücreler: 3 turun medyanlarının ortancası.
+Hücreler: 3 turun medyanlarının ortancası. Eski tasarımın JSON'ları `run{1,2,3}/baseline_{n}.json`, journal'ınkiler `run{1,2,3}/journal_{n}.json`.
 
 | İşlem | Kayıt | Eski: süre | Eski: UI donması | Journal: süre | Journal: UI donması | Hızlanma (süre) |
 |---|---:|---:|---:|---:|---:|---:|
-| Tek kayıt, meta güncelleme | 1.000 | 215,9 ms | 153,1 ms | **1,75 ms** | **2,1 ms** | 123× |
-| Tek kayıt, gövde güncelleme | 1.000 | 214,3 ms | 149,9 ms | **1,95 ms** | **2,0 ms** | 110× |
-| `mutateMany` ×20 | 1.000 | 219,3 ms | 150,8 ms | **5,9 ms** | **4,8 ms** | 37× |
-| Sıcak okuma | 1.000 | 74,9 ms | 68,8 ms | **0,27 ms** | **0,5 ms** | 277× |
-| Listeleme | 1.000 | 76,2 ms | 79,4 ms | **4,6 ms** | 12,4 ms | 17× |
-| Soğuk okuma (ilk yükleme) | 1.000 | 138,0 ms | 133,9 ms | 143,1 ms | **6,7 ms** | 1× (süre), 20× (donma) |
-| Tek kayıt, meta güncelleme | 10.000 | 2.369 ms | 1.581 ms | **2,36 ms** | **2,2 ms** | ~1.000× |
-| Sıcak okuma | 10.000 | 824,9 ms | 729,3 ms | **0,33 ms** | **0,4 ms** | ~2.500× |
-| Soğuk okuma | 10.000 | 1.408 ms | 1.343 ms | 1.489 ms | **91,7 ms** | 1× (süre), 15× (donma) |
+| Tek kayıt, meta güncelleme | 1.000 | 215,9 ms | 153,1 ms | **1,27 ms** | **1,6 ms** | 170× |
+| Tek kayıt, gövde güncelleme | 1.000 | 214,3 ms | 149,9 ms | **2,08 ms** | **2,0 ms** | 103× |
+| `mutateMany` ×20 (meta) | 1.000 | 219,3 ms | 150,8 ms | **1,99 ms** | **1,9 ms** | 110× |
+| `mutateMany` ×300 (sahiplik değişimi; en büyük gerçek çağıran, temizlik geçişi) | 1.000 | — | — | **5,58 ms** | **4,5 ms** | — |
+| Sıcak okuma | 1.000 | 74,9 ms | 68,8 ms | **0,27 ms** | **0,4 ms** | 277× |
+| Listeleme | 1.000 | 76,2 ms | 79,4 ms | **4,59 ms** | 11,8 ms | 17× |
+| Soğuk okuma (ilk yükleme) | 1.000 | 138,0 ms | 133,9 ms | 140,3 ms | **6,5 ms** | 1× (süre), 21× (donma) |
+| Tek kayıt, meta güncelleme | 10.000 | 2.369 ms | 1.581 ms | **1,34 ms** | **1,6 ms** | ~1.770× |
+| Sıcak okuma | 10.000 | 824,9 ms | 729,3 ms | **0,28 ms** | **0,5 ms** | ~2.900× |
+| Soğuk okuma | 10.000 | 1.408 ms | 1.343 ms | 1.463 ms | **70,9 ms** | 1× (süre), 19× (donma) |
 
-100 ve 5.000 kayıt için tablolar JSON'larda (`run{1,2,3}/{baseline,journal}_{n}.json`). 100 kayıtta meta güncellemesi 29,9 ms'den 1,9 ms'ye, 5.000'de 1.064 ms'den 2,1 ms'ye iner.
+100 ve 5.000 kayıt JSON'larda. Meta güncellemesi 100 kayıtta 29,9 ms'den 1,31 ms'ye, 5.000'de 1.064 ms'den 1,27 ms'ye iner.
 
-**Amortize maliyet, compaction:** Compaction, log snapshot boyutunu geçtiğinde yapılır. 1.000 kayıtta bu ~21 MB, yani ~1.300 gövde güncellemesinde bir kez demektir. Ölçüm için her mutasyonda compaction'a zorlandı:
+**Kuyruk gecikmesi:** Tek tük 70 ms'lik süre örnekleri var (100 kayıtta güncelleme, 1.000'de `append_flush` adımı). Bunlar diskteki `fsync` gecikmeleridir; aynı anlarda UI donması ≤3 ms kalır.
 
-| Kayıt | Compaction'lı mutasyon süresi | UI donması | Kilidi tutma süresi |
-|---:|---:|---:|---:|
-| 100 | 34,5 ms | 3,0 ms | ≈ süre |
-| 1.000 | 289,7 ms | 11,3 ms | ≈ süre |
-| 5.000 | 1.440 ms | 54,0 ms | ≈ süre |
-| 10.000 | 3.118 ms | 102,5 ms | ≈ süre |
+**Meta değişikliği gövdeyi yazmaz.** Delta, yalnız değişen alanları taşıyan bir yamadır (`p`). Hiçbir şeyi değiştirmeyen bir güncelleme hiç yazmaz.
 
-Compaction yardımcı isolate'te çalışır. UI isolate'ine düşen pay, aynı isolate grubunda paylaşılan heap'in GC duraklamalarıdır.
+### Tek güncellemenin dökümü (1.000 kayıt, medyan)
 
-**Bilinen sınır:** 10.000 gerçekçi kayıtta compaction kilidi ~3,1 s tutar. Bu, 2 s'lik kilit zaman aşımını geçer. O pencerede diğer isolate'in (Workmanager) bir yazımı `failed` döner ve sözleşmeye göre sonra yeniden dener; veri kaybı yoktur. Ürünün beklenen ölçeği (≤300 geçici + yer imleri) bunun çok altındadır. Ölçek büyürse ADR-001'in body separation'ı compaction'ı da küçültür, yani ikinci aşama olarak eklenebilir.
+| Adım | Süre |
+|---|---:|
+| Kernel kilidini alıp bırakmak | 0,04 ms |
+| Snapshot'ın ilk baytlarından generation okumak | 0,05 ms |
+| Log'un görülmemiş kuyruğunu okumak | 0,11 ms |
+| Frame'i eklemek + `fsync` | **1,01 ms** |
+| **Toplam ölçülen güncelleme** | **1,27 ms** |
 
-**Soğuk okuma süresi düşmedi:** İlk yükleme yine tüm snapshot'ı okur ve çözer. Yalnız UI isolate'inden çıkarıldı: 1k'da donma 134 ms'den 6,7 ms'ye indi. Kalan donma, çözülmüş state'in isolate'ler arası aktarımı (`Isolate.exit` doğrulaması) ve GC'dir.
+Kalan ~0,06 ms, delta'nın kurulması ve kodlanmasıdır.
+
+### Tek seferlik ve seyrek maliyetler
+
+| İşlem | Kayıt | Süre | UI donması |
+|---|---:|---:|---:|
+| v2→v3 göçü (güncellemeden sonraki ilk açılışta bir kez, yardımcı isolate) | 1.000 | 294,7 ms | **10,5 ms** (isolate'e taşımadan önce 236 ms) |
+| v2→v3 göçü | 10.000 | 3.115 ms | 148 ms |
+| Compaction'lı mutasyon (log snapshot boyutunu geçince; 1k'da ~21 MB eklemede bir kez) | 1.000 | 292,5 ms | 10,9 ms |
+| Compaction'lı mutasyon | 10.000 | 3.045 ms | 82,7 ms |
+
+Compaction ve göç yardımcı isolate'te çalışır. UI isolate'ine düşen pay, büyük olasılıkla aynı isolate grubunda paylaşılan heap'in GC duraklamalarıdır; bu profillenmedi.
+
+### Android (AOT, emülatör)
+
+Yalıtılmış AVD `dondurma-hardening`: Android 17, x86_64, profile build. Giriş noktası [`tool/device_smoke/journal_smoke.dart`](../../tool/device_smoke/journal_smoke.dart), 1.000 sentetik kayıt. Ham sonuç: [android_profile_smoke.json](benchmarks/journal/android_profile_smoke.json).
+
+| Ölçüm | Değer |
+|---|---:|
+| Göç doğru, v2 boşaltıldı | evet, evet |
+| İki isolate'ten aynı anda 40 + 40 yazım | 80/80 uygulandı, 1.080 kayıt |
+| Tek güncelleme, medyan / en kötü | 1,71 / 9,8 ms |
+| Tek güncelleme, UI donması medyan / en kötü | 1,5 / 4,3 ms |
+| Soğuk okuma, süre / UI donması | 36,7 / 6,0 ms |
+| Göç (tek sefer), süre / UI donması | 343 / **181 ms** |
+| Compaction, süre / UI donması | 321 / **144 ms** |
+
+Android'de göç ve compaction, yardımcı isolate'e rağmen UI'yi ~150–180 ms donduruyor; host'ta bu 10 ms'dir. Muhtemel sebep yine paylaşılan heap'teki GC'dir ve doğrulanmadı.
+
+Compaction 1k kayıtta ~1.300 güncellemede bir olur, göç ise yalnız bir kez. Workmanager isolate'i bu duman testinde koşmadı. O isolate aynı native kilit bağlamasını lifecycle gate için zaten kullanıyor.
+
+### Bilinen sınırlar
+
+- **10k kayıtta kilit:** Compaction kilidi ~3 s tutar. Bu, 2 s'lik zaman aşımını geçer. O pencerede diğer isolate'in (Workmanager) bir yazımı `failed` döner ve sözleşmeye göre sonra yeniden dener; veri kaybı yoktur. Ürünün beklenen ölçeği (≤300 geçici + yer imleri) bunun çok altındadır. Ölçek büyürse ADR-001'in body separation'ı compaction'ı küçültür.
+- **Soğuk okuma süresi düşmedi:** İlk yükleme yine tüm snapshot'ı okur ve çözer; yalnız UI isolate'inden çıkarıldı.
+- **Platform kapsamı:** Journal testleri Linux host'ta ve Android emülatöründe koştu. Windows/macOS CI'da koşacak (dosya kilidi ve açık log üzerine rename).
 
 ## Tabana göre
 
-[MAX-PERFORMANCE.md](MAX-PERFORMANCE.md) §2'deki taban, aynı diskte tek bir dayanıklı küçük yazımdı (temp + `fsync` + rename): 0,97–1,20 ms.
+[MAX-PERFORMANCE.md](MAX-PERFORMANCE.md) §2'deki taban, aynı diskte tek bir dayanıklı küçük yazımdı: 0,97–1,20 ms.
 
-Journal'ın tek güncellemesi 1,75 ms'dir ve bunun ~1 ms'si `fsync`'tir. Kalan ~0,7 ms şunlardır:
-
-- kilit dosyasının açılması
-- snapshot generation'ının okunması
-- log kuyruğunun okunması
-- frame'in kodlanması
-
-Bu üç dosya açma işi, başka bir isolate'in yazımını görmenin ve generation'ı doğrulamanın asgari maliyetidir; kaldırılırsa çapraz isolate tutarlılığı ve çökme güvenliği kaybolur.
+Journal'ın tek güncellemesi 1,27 ms'dir ve bunun 1,01 ms'si append + `fsync`'tir. Kalan 0,26 ms, başka bir isolate'in yazımını görmek ve generation'ı doğrulamak için yapılan üç küçük okumadır (kilit 0,04, snapshot başı 0,05, log kuyruğu 0,11). Bunlar olmadan çapraz isolate tutarlılığı ve compaction çökmesine karşı güvenlik kaybolur.
 
 ## Sonuçlar
 
-- Dosya biçimi değişti: v3 snapshot + log + `.flock`. Eski bir sürüme geri dönülürse eski sürüm v2'yi okur. Bu, migration anındaki durumdur; sonradan yapılan değişiklikleri görmez. Play/App Store sürüm düşürmeye izin vermediği için pratikte kaldırıp yeniden kurma gerekir.
-- Arşiv yine ~1× veri boyutunda, artı en fazla snapshot boyutu kadar log. Disk kullanımı en kötü 2×'tir.
+- Dosya biçimi değişti: v3 snapshot + log + `.flock`. Eski bir sürüme geri dönülürse eski sürüm boşaltılmış v2'yi okur ve çevrimdışı arşivi boş görür. Play/App Store sürüm düşürmeye izin vermediği için pratikte kaldırıp yeniden kurma gerekir.
+- Arşiv ~1× veri boyutundadır, artı en fazla snapshot boyutu kadar log. Disk kullanımı en kötü 2×'tir.
+- Göç tamamlanıp dizin `fsync`'lendikten sonra v2 boş bir state'e yazılır. Böylece sonradan silinen makalelerin gövdeleri eski dosyada kalmaz.
+- v1 (schema 1) dosyası, eski davranış gereği göçten sonra değişmeden kalır ve reset'te temizlenir.
 - Web değişmedi.
 
 ## Değişen dosyalar

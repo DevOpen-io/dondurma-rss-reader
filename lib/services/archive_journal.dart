@@ -8,8 +8,10 @@ import 'dart:typed_data';
 /// Frame: 4-byte big-endian payload length, 4-byte big-endian FNV-1a-32 of
 /// the payload, then the UTF-8 JSON payload. The first frame of a log is its
 /// header `{"gen": G}`; the log only applies to the snapshot of the same
-/// generation. A delta is `{"r": {key: record|null}, "s": {key: iso|null},
-/// "e": epoch}` with every part optional; one frame is one atomic mutation.
+/// generation. A delta is `{"r": {key: record|null}, "p": {key: fields},
+/// "s": {key: iso|null}, "e": epoch}` with every part optional; `p` patches
+/// the named fields of an existing record (an unchanged body is not
+/// rewritten). One frame is one atomic mutation.
 
 const int journalFrameOverhead = 8;
 
@@ -160,6 +162,21 @@ void applyJournalDelta(Map<String, dynamic> state, Object? delta) {
 
   merge('r', 'records');
   merge('s', 'seen');
+  final patches = delta['p'];
+  if (patches != null) {
+    if (patches is! Map) throw const FormatException('journal patch part');
+    final records = state['records'] as Map<String, dynamic>;
+    for (final MapEntry(:key, :value) in patches.entries) {
+      final base = records[key];
+      if (base is! Map || value is! Map) {
+        throw const FormatException('journal patch');
+      }
+      records[key as String] = <String, dynamic>{
+        ...Map<String, dynamic>.from(base),
+        ...Map<String, dynamic>.from(value),
+      };
+    }
+  }
   final epoch = delta['e'];
   if (epoch != null) {
     if (epoch is! int) throw const FormatException('journal epoch');
@@ -270,4 +287,54 @@ final _snapshotPrefix = RegExp(r'^\{"gen":(\d{1,18})[,}]');
 int? snapshotGenerationOf(String head) {
   final match = _snapshotPrefix.firstMatch(head);
   return match == null ? null : int.parse(match.group(1)!);
+}
+
+/// The delta part for records changed from [records] to [changes]: a patch
+/// of the differing fields when the stored record is a map holding every
+/// key of the new one, else the whole record (or null: deleted). Unchanged
+/// records are left out.
+({Map<String, Object?> replace, Map<String, Object?> patch}) recordDelta(
+  Map<String, dynamic> records,
+  Map<String, Object?> changes,
+) {
+  final replace = <String, Object?>{};
+  final patch = <String, Object?>{};
+  for (final MapEntry(:key, :value) in changes.entries) {
+    final base = records[key];
+    if (value is! Map || base is! Map) {
+      replace[key] = value;
+      continue;
+    }
+    if (base.keys.any((k) => !value.containsKey(k))) {
+      replace[key] = value;
+      continue;
+    }
+    final fields = <String, Object?>{
+      for (final MapEntry(key: field, value: v) in value.entries)
+        if (!base.containsKey(field) || !jsonValueEquals(base[field], v))
+          field as String: v,
+    };
+    if (fields.isNotEmpty) patch[key] = fields;
+  }
+  return (replace: replace, patch: patch);
+}
+
+/// Deep equality of decoded JSON values.
+bool jsonValueEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final MapEntry(:key, :value) in a.entries) {
+      if (!b.containsKey(key) || !jsonValueEquals(value, b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!jsonValueEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }

@@ -364,8 +364,10 @@ class ArticleRecordStore {
   /// the store before the journal), else the legacy archive, else empty.
   /// Null when an existing input is undecodable (fail closed, migrate
   /// nothing).
-  Future<Map<String, dynamic>?> _migratedState() async {
-    final previous = await _previous?.read();
+  Future<Map<String, dynamic>?> _migratedState() async =>
+      _migrateFrom(await _previous?.read());
+
+  Future<Map<String, dynamic>?> _migrateFrom(String? previous) async {
     if (previous != null && previous.isNotEmpty) return _tryDecode(previous);
     final raw = await _legacy?.read();
     if (raw == null || raw.isEmpty) return _empty(0);
@@ -410,6 +412,18 @@ class ArticleRecordStore {
       }
     }
     return state;
+  }
+
+  /// Empties the schema-2 archive once its content lives in the durable
+  /// journal, so bodies of articles deleted later do not linger in it. The
+  /// directory is synced first: the journal's renames must survive a power
+  /// loss before the only other copy goes. Best effort — a failure leaves
+  /// the old file, which is never read again while the journal exists.
+  Future<void> _retirePrevious(ArchiveJournal journal, int epoch) async {
+    try {
+      await journal.syncDirectory();
+      await _previous?.write(jsonEncode(_empty(epoch)));
+    } catch (_) {}
   }
 
   Future<bool> _hasMigrationInput() async {
@@ -499,11 +513,16 @@ class ArticleRecordStore {
           }
         }
       }
-      final loaded = await _load(
-        journal,
-        locked: locked,
-        normalized: snapshot.generation != null,
-      );
+      final normalized = snapshot.generation != null;
+      // Concurrent lock-free readers share one full load: an archive is
+      // decoded once at startup however many callers ask at once.
+      final loaded = locked
+          ? await _load(journal, locked: true, normalized: normalized)
+          : await (_sharedLoad ??= _load(
+              journal,
+              locked: false,
+              normalized: normalized,
+            ).whenComplete(() => _sharedLoad = null));
       if (loaded.retry) continue;
       return loaded.state;
     }
@@ -524,6 +543,8 @@ class ArticleRecordStore {
     }
   }
 
+  Future<({Map<String, dynamic>? state, bool retry})>? _sharedLoad;
+
   Future<({Map<String, dynamic>? state, bool retry})> _load(
     ArchiveJournal journal, {
     required bool locked,
@@ -532,7 +553,9 @@ class ArticleRecordStore {
     final load = await journal.loadJournal(schema: schemaVersion);
     if (load.snapshotMissing) {
       if (!locked) {
-        if (!await _hasMigrationInput()) {
+        // Whether an older archive exists is decided under the lock: reading
+        // one here would decode it on the calling isolate.
+        if (_previous == null && _legacy == null) {
           return (state: _empty(0), retry: false);
         }
         final result = await _persistence.runExclusive(
@@ -540,11 +563,30 @@ class ArticleRecordStore {
         );
         return (state: result.acquired ? result.value : null, retry: false);
       }
-      final migrated = await _migratedState();
-      if (migrated == null) return (state: null, retry: false);
       // Past any orphan log's generation, so it can never replay onto the
       // migrated snapshot.
       final generation = (load.logGeneration ?? 0) + 1;
+      final previous = _previous;
+      if (previous != null) {
+        _invalidate();
+        final adopted = await journal.adoptPrevious(
+          previous,
+          schema: schemaVersion,
+          generation: generation,
+        );
+        if (!adopted.absent) {
+          final state = adopted.state;
+          if (state == null) return (state: null, retry: false);
+          _state = state;
+          _generation = generation;
+          _snapshotBytes = adopted.snapshotBytes;
+          _offset = adopted.logLength;
+          await _retirePrevious(journal, _epochOf(state));
+          return (state: state, retry: false);
+        }
+      }
+      final migrated = await _migrateFrom(null);
+      if (migrated == null) return (state: null, retry: false);
       return (
         state: await _publish(journal, migrated, generation),
         retry: false,
@@ -609,10 +651,10 @@ class ArticleRecordStore {
   Future<void> _append(
     ArchiveJournal journal,
     Map<String, dynamic> state,
-    Map<String, Object?> delta,
-  ) async {
-    final generation = _generation;
-    final start = _offset;
+    Map<String, Object?> delta, {
+    required int generation,
+    required int start,
+  }) async {
     final frame = encodeJournalFrame(delta);
     try {
       await journal.appendLog(frame);
@@ -738,14 +780,36 @@ class ArticleRecordStore {
   ) async {
     try {
       final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
+        var state = await _stateForMutation();
+        // A lock-free load finishing meanwhile may have replaced the cache
+        // with its own (consistent) view: catch that one up instead.
+        for (var retry = 0; retry < 3; retry++) {
+          if (state == null || _journal == null || identical(state, _state)) {
+            break;
+          }
+          state = await _stateForMutation();
+        }
         if (state == null) return StoreWriteResult.failed;
+        if (_journal != null && !identical(state, _state)) {
+          _invalidate();
+          return StoreWriteResult.failed;
+        }
+        // Where the locked refresh left the log for this state: the append
+        // offset (and a failed append's rollback point) belong to it.
+        final generation = _generation;
+        final start = _offset;
         final planned = plan(state);
         final delta = planned.delta;
         if (delta != null) {
           final journal = _journal;
           if (journal != null) {
-            await _append(journal, state, delta);
+            await _append(
+              journal,
+              state,
+              delta,
+              generation: generation,
+              start: start,
+            );
           } else {
             applyJournalDelta(state, delta);
             await _writeState(state);
@@ -760,6 +824,22 @@ class ArticleRecordStore {
   }
 
   static const _noChange = (result: StoreWriteResult.applied, delta: null);
+
+  /// The delta for [changes] (key → new record json, or null: delete):
+  /// fields that differ from the stored record, so an update that leaves
+  /// the body alone does not rewrite it.
+  static ({StoreWriteResult result, Map<String, Object?>? delta})
+  _recordsChanged(Map<String, dynamic> state, Map<String, Object?> changes) {
+    final delta = recordDelta(
+      state['records'] as Map<String, dynamic>,
+      changes,
+    );
+    if (delta.replace.isEmpty && delta.patch.isEmpty) return _noChange;
+    return _applied({
+      if (delta.replace.isNotEmpty) 'r': delta.replace,
+      if (delta.patch.isNotEmpty) 'p': delta.patch,
+    });
+  }
 
   static ({StoreWriteResult result, Map<String, Object?>? delta}) _applied(
     Map<String, Object?> delta,
@@ -892,10 +972,8 @@ class ArticleRecordStore {
       final current = _decodeRecord(state, ref);
       final next = update(current);
       if (identical(next, current)) return _noChange;
-      return _applied({
-        'r': {
-          ref.key: next?.copyWith(id: ref.id, feedUrl: ref.feedUrl).toJson(),
-        },
+      return _recordsChanged(state, {
+        ref.key: next?.copyWith(id: ref.id, feedUrl: ref.feedUrl).toJson(),
       });
     });
   }
@@ -929,7 +1007,7 @@ class ArticleRecordStore {
           ?.copyWith(id: ref.id, feedUrl: ref.feedUrl)
           .toJson();
     }
-    return changes.isEmpty ? _noChange : _applied({'r': changes});
+    return _recordsChanged(state, changes);
   });
 
   static ArticleRef _refOf(ArticleRecord record) =>
@@ -978,8 +1056,8 @@ class ArticleRecordStore {
           current.generation != expectedGeneration) {
         return (result: StoreWriteResult.rejected, delta: null);
       }
-      return _applied({
-        'r': {ref.key: record.copyWith(id: ref.id).toJson()},
+      return _recordsChanged(state, {
+        ref.key: record.copyWith(id: ref.id).toJson(),
       });
     });
   }

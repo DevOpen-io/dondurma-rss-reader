@@ -170,6 +170,55 @@ class FileObservedArticlePersistence
   }
 
   @override
+  Future<
+    ({
+      bool absent,
+      Map<String, dynamic>? state,
+      int snapshotBytes,
+      int logLength,
+    })
+  >
+  adoptPrevious(
+    ObservedArticlePersistence previous, {
+    required int schema,
+    required int generation,
+  }) async {
+    final snapshotPath = stateFile.path;
+    final logPath = logFile.path;
+    if (previous is FileObservedArticlePersistence) {
+      final previousPath = previous.stateFile.path;
+      Future<
+        ({
+          bool absent,
+          Map<String, dynamic>? state,
+          int snapshotBytes,
+          int logLength,
+        })
+      >
+      job() async {
+        final file = File(previousPath);
+        final text = await file.exists() ? await file.readAsString() : null;
+        return _adopt(text, snapshotPath, logPath, schema, generation);
+      }
+
+      final file = previous.stateFile;
+      final large = await file.exists() && await file.length() >= offloadBytes;
+      return large ? Isolate.run(job) : job();
+    }
+    return _adopt(
+      await previous.read(),
+      snapshotPath,
+      logPath,
+      schema,
+      generation,
+    );
+  }
+
+  @override
+  Future<void> syncDirectory() async =>
+      LifecycleMutexBindings().syncDirectory(stateFile.parent.path);
+
+  @override
   Future<void> appendLog(Uint8List frame) async {
     final file = await logFile.open(mode: FileMode.append);
     try {
@@ -373,6 +422,35 @@ Future<void> _replaceBytes(String path, List<int> bytes) async {
   } finally {
     if (await temp.exists()) await temp.delete();
   }
+}
+
+Future<
+  ({bool absent, Map<String, dynamic>? state, int snapshotBytes, int logLength})
+>
+_adopt(
+  String? text,
+  String snapshotPath,
+  String logPath,
+  int schema,
+  int generation,
+) async {
+  if (text == null || text.isEmpty) {
+    return (absent: true, state: null, snapshotBytes: 0, logLength: 0);
+  }
+  final state = decodeArchiveState(text, schema: schema);
+  if (state == null) {
+    return (absent: false, state: null, snapshotBytes: 0, logLength: 0);
+  }
+  final snapshot = encodeArchiveSnapshot(state, generation);
+  final header = journalHeader(generation);
+  await _replaceBytes(snapshotPath, utf8.encode(snapshot));
+  await _replaceBytes(logPath, header);
+  return (
+    absent: false,
+    state: state,
+    snapshotBytes: snapshot.length,
+    logLength: header.length,
+  );
 }
 
 Future<JournalLoad> _loadJournalFiles(

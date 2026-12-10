@@ -166,6 +166,37 @@ void main() {
       expect(snapshot.readAsBytesSync(), snapshotBefore);
     });
 
+    test('a meta-only update writes a patch, not the body', () async {
+      final s = store();
+      final body = 'b' * 20000;
+      await s.write(record('a', body: body));
+      final before = log().lengthSync();
+      await s.mutate(ref('a'), (c) => c!.copyWith(attempts: 3));
+      expect(log().lengthSync() - before, lessThan(200));
+      final fresh = await store().read(ref('a'));
+      expect(
+        fresh!.toJson(),
+        record('a', body: body).copyWith(attempts: 3).toJson(),
+      );
+      // An update that changes nothing writes nothing.
+      final unchanged = log().lengthSync();
+      await s.mutate(ref('a'), (c) => c!.copyWith());
+      expect(log().lengthSync(), unchanged);
+    });
+
+    test('concurrent cold reads share one full load', () async {
+      await store().write(record('a'));
+      final counting = _CountingLoads(
+        KernelLockedArchivePersistence(stateFile: snapshot),
+      );
+      final s = ArticleRecordStore(counting);
+      final reads = await Future.wait([
+        for (var i = 0; i < 10; i++) s.read(ref('a')),
+      ]);
+      expect(reads.every((r) => r?.id == 'a'), isTrue);
+      expect(counting.loads, 1);
+    });
+
     test('a failed append is rolled back and leaves no trace', () async {
       final persistence = _FailingAppend(
         KernelLockedArchivePersistence(stateFile: snapshot),
@@ -253,7 +284,7 @@ void main() {
       v1 = File('${dir.path}/feeds.hive.article-archive.json');
     });
 
-    test('the schema-2 archive migrates once and stays untouched', () async {
+    test('the schema-2 archive migrates once, then is emptied', () async {
       final raw = jsonEncode({
         'schema': 2,
         'records': {ref('old').key: record('old').toJson()},
@@ -266,11 +297,15 @@ void main() {
       final s = migrating();
       expect(await ids(s), ['old']);
       expect(await s.currentEpoch(), 7);
+      expect(await s.firstSeen(ref('old')), DateTime.utc(2026));
       expect(snapshot.existsSync(), isTrue);
-      expect(v2.readAsStringSync(), raw);
+      // Its content now lives in the journal; the old copy is emptied so
+      // bodies deleted later do not linger in it.
+      final retired = jsonDecode(v2.readAsStringSync()) as Map;
+      expect(retired['records'], isEmpty);
+      expect(retired['epoch'], 7);
       await s.write(record('new'));
       expect(await ids(migrating()), ['new', 'old']);
-      expect(v2.readAsStringSync(), raw);
     });
 
     test('an undecodable schema-2 archive fails closed', () async {
@@ -410,6 +445,33 @@ class _FailingAppend
       throw const FileSystemException('disk full');
     }
     await super.appendLog(frame);
+  }
+
+  @override
+  Future<String?> read() => _inner.read();
+
+  @override
+  Future<void> write(String value) => _inner.write(value);
+
+  @override
+  Future<ExclusiveResult<T>> runExclusive<T>(Future<T> Function() action) =>
+      _inner.runExclusive(action);
+}
+
+class _CountingLoads
+    with DelegatingJournal
+    implements ObservedArticlePersistence {
+  _CountingLoads(this._inner);
+  final ObservedArticlePersistence _inner;
+  int loads = 0;
+
+  @override
+  ObservedArticlePersistence get journalDelegate => _inner;
+
+  @override
+  Future<JournalLoad> loadJournal({required int schema}) {
+    loads++;
+    return super.loadJournal(schema: schema);
   }
 
   @override

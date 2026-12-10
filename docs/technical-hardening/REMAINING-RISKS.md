@@ -6,7 +6,12 @@ Phase 2 adayına göre güncel liste, öncelik sırasıyla. Phase 1'de burada ol
 
 1. **Yayın BLOCKED (TH-041).** 7 store secret'ı eksik, üretim imzalı artifact yok. Giderme: [CI-RELEASE-ANALYSIS.md](CI-RELEASE-ANALYSIS.md).
 2. **Çalışma zamanı doğrulaması eksik.** Windows, macOS ve iOS yalnız CI'da derlendi, hiç çalıştırılmadı. Android'de uçtan uca akış (makale, tam metin, yer imi, yedek/restore, factory reset) emülatörde otomasyonla tamamlanamadı. Linux'ta ekran görüntüsü ve etkileşim yok.
-3. **Storage ölçekleme (TH-020).** Gerçekçi gövdelerle 1.000 kayıtta mutasyon başına ~248 ms, bunun ~200 ms'si UI isolate'ini blokluyor. [ADR-001](ADR-001-storage-body-separation.md) body separation öneriyor; üretim göçü onay bekliyor.
+3. **Storage (TH-020, [ADR-002](ADR-002-journaled-archive.md) ile büyük ölçüde kapandı).** Mutasyon 1.000 kayıtta 216 ms'den 1,27 ms'ye, UI donması 153 ms'den 1,6 ms'ye indi. Kalanlar:
+   - Seyrek compaction ve tek seferlik v2→v3 göçü Android emülatöründe UI'yi 144–181 ms donduruyor (host'ta ~11 ms); profillenmedi.
+   - 10k gerçekçi kayıtta compaction kilidi ~3 s tutar (zaman aşımı 2 s). O pencerede arka plan yazımı `failed` döner ve yeniden dener.
+   - Soğuk okumanın süresi değişmedi, yalnız UI isolate'inden çıktı.
+   - Journal testleri Windows/macOS'ta yalnız CI'da koşar; Workmanager isolate'inde cihazda denenmedi.
+   - Eski sürüme dönüşte arşiv boş görünür (v2 boşaltılır).
 4. **Tek-örnek UX'i (TH-024 kalanı).**
    - Kilit alınamazsa (ör. yazılamayan dizin) uygulama yalnız bir log satırıyla exit 1 yapıyor; masaüstü simgesinden açılışta görünmüyor.
    - Windows'ta pencereyi öne getirme sabit başlığa (`FindWindowW`) dayanıyor; yerelleştirilmiş başlıkta pencere öne gelmeyebilir.

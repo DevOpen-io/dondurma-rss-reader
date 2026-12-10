@@ -35,6 +35,28 @@ abstract interface class ArchiveJournal {
     int from,
   );
 
+  /// Publishes [previous]'s archive of [schema] (the same shape) as this
+  /// journal's snapshot at [generation] with an empty log, decoding and
+  /// encoding off the calling isolate when large. [absent]: [previous] has
+  /// no content, nothing written. A null [state] otherwise: undecodable,
+  /// nothing written (fail closed).
+  Future<
+    ({
+      bool absent,
+      Map<String, dynamic>? state,
+      int snapshotBytes,
+      int logLength,
+    })
+  >
+  adoptPrevious(
+    ObservedArticlePersistence previous, {
+    required int schema,
+    required int generation,
+  });
+
+  /// Makes completed renames in the archive's directory durable.
+  Future<void> syncDirectory();
+
   /// Appends [frame] durably (flushed before returning).
   Future<void> appendLog(Uint8List frame);
 

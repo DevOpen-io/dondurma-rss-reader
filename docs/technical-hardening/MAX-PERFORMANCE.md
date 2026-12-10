@@ -87,24 +87,23 @@ Kullanıcıya etkisi küçük: sonuç önbellekte tutuluyor ve yalnız filtre gi
 
 ### Depolama ([ADR-002](ADR-002-journaled-archive.md))
 
-Tek dosya yerine snapshot + append log, lock-file yerine kernel kilidi. Bir mutasyon yalnız kendi delta'sını ekleyip `fsync` eder. Ham veri: [benchmarks/journal/](benchmarks/journal/).
+Tek dosya yerine snapshot + append log, lock-file yerine kernel kilidi. Bir mutasyon yalnız değişen alanlarını ekleyip `fsync` eder. Ham veri: [benchmarks/journal/](benchmarks/journal/).
 
 | 1.000 gerçekçi kayıt | Önce | Sonra | Taban | Tabana uzaklık |
 |---|---:|---:|---:|---:|
-| Tek güncelleme, süre | 215,9 ms | **1,75 ms** (123×) | ~1,2 ms (`fsync` + rename) | ~0,5 ms |
-| Tek güncelleme, UI donması | 153 ms | **2,1 ms** | ölçüm alt sınırı ~1–2 ms (1 ms timer) | ölçüm hassasiyetinde |
+| Tek güncelleme, süre | 215,9 ms | **1,27 ms** (170×) | ~1,0–1,2 ms (`fsync`) | 0,26 ms (ölçülen üç küçük okuma) |
+| Tek güncelleme, UI donması | 153 ms | **1,6 ms** | ölçüm alt sınırı ~1–2 ms | ölçüm hassasiyetinde |
 | Sıcak okuma | 74,9 ms | **0,27 ms** (277×) | — | — |
-| 10.000 kayıtta tek güncelleme | 2.369 ms | **2,36 ms** (~1.000×) | ~1,2 ms | ~1 ms |
+| 10.000 kayıtta tek güncelleme | 2.369 ms | **1,34 ms** (~1.770×) | ~1,0–1,2 ms | ~0,3 ms |
+| Android AOT (emülatör), tek güncelleme / UI donması | — | 1,71 ms / 1,5 ms | — | — |
 
-Kalan ~0,5–0,7 ms; başka bir isolate'in yazımını görmek ve generation'ı doğrulamak için zorunlu olan üç dosya açma ve okumadır (kilit, snapshot başı, log kuyruğu). Bunlar kaldırılırsa çapraz isolate tutarlılığı ve çökme güvenliği kaybolur. Dolayısıyla doğruluğu koruyarak ulaşılabilecek en düşük değere ulaşılmıştır.
+Tek güncelleme tabana inmiştir. Sürenin 1,01 ms'si `fsync`'li eklemedir; kalan 0,26 ms adım adım ölçüldü ve çapraz isolate tutarlılığı için gereklidir (ADR-002, döküm).
 
-Bedeli ve sınırları:
+Tabana inmeyenler:
 
-- **Amortize compaction:** Log, snapshot boyutunu geçince yapılır; 1k'da ~21 MB'lık eklemede bir kez, 290 ms, yardımcı isolate'te, UI donması 11 ms.
-- **10k kayıtta kilit:** Compaction kilidi ~3,1 s tutar.
-- **Soğuk okuma süresi değişmedi:** İlk yükleme UI isolate'inden çıkarıldı; 1k'da donma 134 ms'den 6,7 ms'ye indi.
-
-Hepsi ADR-002'de.
+- **Seyrek compaction ve tek seferlik göç:** Host'ta UI donması ~11 ms. Android emülatöründe ise yardımcı isolate'e rağmen **144–181 ms**; muhtemelen paylaşılan heap'te GC, profillenmedi.
+- **Soğuk okuma süresi değişmedi:** İlk yükleme UI'den çıkarıldı; 1k'da donma 134 ms'den 6,5 ms'ye indi.
+- **10k kayıtta kilit:** Compaction kilidi ~3 s tutar.
 
 ### Liste filtresi
 
@@ -115,7 +114,10 @@ Hepsi ADR-002'de.
 
 | 10.000 makale, 2 kural | Önce | Sonra | Taban |
 |---|---:|---:|---:|
-| `applyFeedFilters` | 27,8 ms | **4,26 ms** (6,5×) | 1,55 ms (her karakteri bir kez okumak) + 0,85 ms (anahtar kelimesiz filtre hattı) ≈ 2,4 ms |
+| `applyFeedFilters`, aynı liste tekrar (filtre/arama değişince) | 27,8 ms | **4,2 ms** (6,6×) | 1,55 ms (her karakteri bir kez okumak) + 0,85 ms (anahtar kelimesiz filtre hattı) ≈ 2,4 ms |
+| `applyFeedFilters`, ilk geçiş (yenilemeden sonra yeni `FeedItem`'lar) | 27,8 ms | **15,0 ms** (1,9×) | ölçülmedi: her öğe için tekrar ayıklama anahtarı (URL normalizasyonu) bir kez hesaplanmalı |
+
+İlk geçişte kalan ~10 ms, 10.000 bağlantının URL normalizasyonudur. Bu kod makale kimliğini belirler. Hızlandırmak kimlik değiştirme riski taşıdığından dokunulmadı.
 
 Ham veri: [filter_floor_after_run{1,2,3}.json](benchmarks/max/). Kalan ~1,9 ms, karakter başına "bu harfle başlayan kelime var mı" tablo kontrolüdür; tabanın ölçtüğü salt okuma (XOR) bundan ucuzdur. Bir eşleştiricinin her karakteri en az bir kez sınıflandırması gerekir, bu yüzden kalan fark 2× içindedir.
 
@@ -123,7 +125,7 @@ Ham veri: [filter_floor_after_run{1,2,3}.json](benchmarks/max/). Kalan ~1,9 ms, 
 
 | Alan | Başlangıç | Şimdi | Taban (geçilemez) | Durum |
 |---|---:|---:|---:|---|
-| Kayıt değişikliği (1.000 kayıt) | 248 ms (bu turda 216 ms), UI 153 ms | **1,75 ms**, UI ~2 ms | ~1,2 ms, UI 0 | tabana ~0,5 ms; kalan kısım doğruluk için zorunlu |
+| Kayıt değişikliği (1.000 kayıt) | 248 ms (bu turda 216 ms), UI 153 ms | **1,27 ms**, UI ~1,6 ms | ~1,0–1,2 ms, UI 0 | tabanda; kalan 0,26 ms ölçülmüş tutarlılık okumaları |
 | Soğuk açılış | 864 ms | 864 ms | 300 ms (boş Flutter) | değişmedi; farkın büyük kısmı ilk ekranın rasterize edilmesi, gerçek cihazda ölçülmeli |
-| Filtre (10k) | 28 ms | **4,3 ms** | ~2,4 ms | tabana 2× içinde |
+| Filtre (10k) | 28 ms | **4,2 ms** tekrar, 15 ms ilk geçiş | ~2,4 ms (tekrar) | tekrar: tabana 2× içinde; ilk geçiş: URL normalizasyonu |
 | FPS | ölçülmedi | ölçülmedi | 60 Hz (16,7 ms/kare) | gerçek cihazda profile ölçümü gerekir |

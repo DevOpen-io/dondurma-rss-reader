@@ -25,6 +25,25 @@ mixin DelegatingJournal implements ArchiveJournal {
   ) => _journal.readLogTail(from);
 
   @override
+  Future<
+    ({
+      bool absent,
+      Map<String, dynamic>? state,
+      int snapshotBytes,
+      int logLength,
+    })
+  >
+  adoptPrevious(
+    ObservedArticlePersistence previous, {
+    required int schema,
+    required int generation,
+  }) =>
+      _journal.adoptPrevious(previous, schema: schema, generation: generation);
+
+  @override
+  Future<void> syncDirectory() => _journal.syncDirectory();
+
+  @override
   Future<void> appendLog(Uint8List frame) => _journal.appendLog(frame);
 
   @override
