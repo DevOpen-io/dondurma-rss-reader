@@ -204,7 +204,11 @@ Future<void> runBgFetch() async {
         // A feed inside its cooldown, or whose own refresh interval is not
         // up (#68), keeps its durable articles — the merge only replaces
         // feeds with an authoritative fresh response anyway.
-        if (backoff.isBackedOff(sub.url, DateTime.now()) ||
+        if (backoff.isBackedOff(
+              sub.url,
+              DateTime.now(),
+              fetchUrl: redirects[sub.url],
+            ) ||
             !schedule.isDue(sub, DateTime.now())) {
           return (
             subscription: sub,
@@ -221,7 +225,11 @@ Future<void> runBgFetch() async {
           // Recheck after the queue wait: a same-host sibling may have
           // learned a 429 while this request waited its turn — a spacing
           // gap alone does not mean the previous request finished.
-          if (backoff.isBackedOff(sub.url, DateTime.now())) {
+          if (backoff.isBackedOff(
+            sub.url,
+            DateTime.now(),
+            fetchUrl: fetchUrl,
+          )) {
             return (
               subscription: sub,
               items: <FeedItem>[],
@@ -262,7 +270,7 @@ Future<void> runBgFetch() async {
           );
         } catch (e) {
           debugPrint('[BG] fetch failed for ${sub.url}: $e');
-          backoff.recordFailure(sub.url, e, DateTime.now());
+          backoff.recordFailure(sub.url, e, DateTime.now(), fetchUrl: fetchUrl);
           return (
             subscription: sub,
             items: <FeedItem>[],

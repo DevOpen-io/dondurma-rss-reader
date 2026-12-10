@@ -69,11 +69,19 @@ class FeedBackoff {
   /// Whether [url] is inside a cooldown — its own or its host's. Callers
   /// must skip the fetch and keep the feed's cached items and last
   /// recorded error.
-  bool isBackedOff(String url, DateTime now) {
+  ///
+  /// [fetchUrl] is the URL the request will actually go to (a learned
+  /// redirect target); its host's cooldown blocks the fetch as well.
+  bool isBackedOff(String url, DateTime now, {String? fetchUrl}) {
     final feed = _feeds[url];
     if (feed != null && feed.until.isAfter(now)) return true;
-    final host = _hosts[_authority(url)];
-    return host != null && host.until.isAfter(now);
+    if (_hostCooled(_authority(url), now)) return true;
+    return fetchUrl != null && _hostCooled(_authority(fetchUrl), now);
+  }
+
+  bool _hostCooled(String host, DateTime now) {
+    final cd = _hosts[host];
+    return cd != null && cd.until.isAfter(now);
   }
 
   /// Whether [url] is inside a cooldown that carries a server-issued
@@ -96,8 +104,17 @@ class FeedBackoff {
   /// should recover on the very next sync, not sit out a minute, and it
   /// must not cool the whole host down.
   ///
+  /// [fetchUrl] is the URL the failed request actually went to (a learned
+  /// redirect target): that host answered the rate-limit signal, so it
+  /// earns the same host cooldown. The feed record stays keyed by [url].
+  ///
   /// Returns the deadline when one was set, null otherwise.
-  DateTime? recordFailure(String url, Object error, DateTime now) {
+  DateTime? recordFailure(
+    String url,
+    Object error,
+    DateTime now, {
+    String? fetchUrl,
+  }) {
     final serverWait = error is FeedFetchException ? error.retryAfter : null;
     final status = error is FeedFetchException ? error.statusCode : null;
     final isConnectivity =
@@ -123,6 +140,10 @@ class FeedBackoff {
     _upsert(_feeds, url, now, until, mandated);
     final host = _authority(url);
     if (host.isNotEmpty) _upsert(_hosts, host, now, until, mandated);
+    final target = fetchUrl == null ? '' : _authority(fetchUrl);
+    if (target.isNotEmpty && target != host) {
+      _upsert(_hosts, target, now, until, mandated);
+    }
     return until;
   }
 
