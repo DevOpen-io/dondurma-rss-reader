@@ -17,6 +17,7 @@ import 'package:ice_cream_rss_reader/providers/subscription_provider.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/models/refresh_progress.dart';
+import 'package:ice_cream_rss_reader/screens/desktop/desktop_article_list.dart';
 import 'package:ice_cream_rss_reader/screens/desktop/desktop_home_screen.dart';
 import 'package:ice_cream_rss_reader/screens/desktop/desktop_sidebar.dart';
 import 'package:ice_cream_rss_reader/screens/home_screen.dart';
@@ -95,13 +96,12 @@ void main() {
 
   /// Drops the test's subscriptions and cache so later tests start empty;
   /// runs outside the fake-async zone so the write completes.
-  void clearFeedsOnTearDown(WidgetTester tester) =>
-      addTearDown(
-        () => tester.runAsync(() async {
-          await Hive.box('feeds').clear();
-          await clearListSnapshot(Hive.box('feeds'));
-        }),
-      );
+  void clearFeedsOnTearDown(WidgetTester tester) => addTearDown(
+    () => tester.runAsync(() async {
+      await Hive.box('feeds').clear();
+      await clearListSnapshot(Hive.box('feeds'));
+    }),
+  );
 
   Future<void> seed(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -529,6 +529,130 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Focus Read Mode'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('Tab never focuses the panes Focus Read Mode hides', (
+      tester,
+    ) async {
+      if (!PlatformCaps.isDesktop) return;
+
+      // The refresh on first update keeps cached items of subscribed
+      // feeds only, so the article's feed must be subscribed.
+      // Written outside the fake-async zone: a Hive write started inside it
+      // never completes and holds the box's write lock for every later one.
+      await tester.runAsync(
+        () => Hive.box('feeds').putAll({
+          'subscriptions': jsonEncode([
+            FeedSubscription(
+              url: 'https://x/feed',
+              name: 'Feed',
+              category: 'News',
+            ).toJson(),
+          ]),
+          'cachedItemsJson': jsonEncode([
+            FeedItem(
+              id: 'a1',
+              siteName: 'Feed',
+              title: 'Article One',
+              description: 'body',
+              link: 'https://x/a1',
+              feedUrl: 'https://x/feed',
+              pubDate: DateTime.utc(2026, 10, 17),
+            ).toJson(),
+          ]),
+        }),
+      );
+      clearFeedsOnTearDown(tester);
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // The cache decodes via compute(), which completes only when the
+      // provider is created outside the fake-async zone.
+      await tester.runAsync(() => tester.pumpWidget(homeApp()));
+      for (
+        var i = 0;
+        i < 100 && find.text('Article One').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+
+      await tester.tap(find.text('Article One').first);
+      await tester.pump();
+      // Opening marks the article read; write the batched mark now, out of
+      // the fake-async zone, instead of from a fake timer whose Hive write
+      // would never complete and would block the teardown's clear.
+      await tester.runAsync(
+        () => tester
+            .element(find.byType(DesktopHomeScreen))
+            .read<FeedProvider>()
+            .flushReadStates(),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Focus Read Mode'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
+
+      // Phase 4 D: the hidden panes stay mounted at width 0; keyboard
+      // traversal must not land in them.
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final ctx = FocusManager.instance.primaryFocus?.context;
+        if (ctx == null) continue;
+        expect(
+          ctx.findAncestorWidgetOfExactType<DesktopSidebar>() == null &&
+              ctx.findAncestorWidgetOfExactType<DesktopArticleListPane>() ==
+                  null,
+          isTrue,
+          reason:
+              'Tab $i focused a hidden pane: '
+              '${FocusManager.instance.primaryFocus}',
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    // Phase 4 D: after Ctrl+F then Escape, focus must stay inside the shell
+    // so its shortcuts keep working (REMAINING-RISKS: "focus may leave the
+    // shell").
+    testWidgets('Ctrl+F, Escape, Ctrl+F: the shortcuts keep working', (
+      tester,
+    ) async {
+      if (!PlatformCaps.isDesktop) return;
+      await pumpDesktop(tester);
+      bool searchFocused() => tester
+          .widgetList<EditableText>(find.byType(EditableText))
+          .any((e) => e.focusNode.hasFocus);
+
+      for (var round = 0; round < 2; round++) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(searchFocused(), isTrue, reason: 'Ctrl+F round $round');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(searchFocused(), isFalse, reason: 'Escape round $round');
+        final primary = FocusManager.instance.primaryFocus;
+        final shell = tester.element(find.byType(DesktopHomeScreen));
+        expect(
+          primary?.context != null &&
+              (primary!.context == shell ||
+                  primary.context!
+                          .findAncestorWidgetOfExactType<DesktopHomeScreen>() !=
+                      null),
+          isTrue,
+          reason: 'focus left the shell: $primary',
+        );
+      }
       expect(tester.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
