@@ -1,0 +1,11 @@
+name: drift_bench
+description: Phase 4 candidate D (SQLite with Drift) measured with the same operations as tool/benchmarks/phase4_storage_compare_test.dart.
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  drift: any
+  sqlite3: ^3.9.3
+dev_dependencies:
+  build_runner: any
+  drift_dev: any
