@@ -199,3 +199,15 @@ flutter_native_splash:
     image_dark: assets/splash/android12.png
     icon_background_color: "#490A46"
     icon_background_color_dark: "#490A46"
+
+# Phase 4 L (ADR-003): on Apple platforms the indexed archive uses the
+# operating system's SQLite, so no SQLite binary of our own is bundled
+# there (its required-reason API use would need a privacy manifest in its
+# own bundle). Other platforms keep the package's hash-verified binary.
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        ios: system
+        macos: system
+        default: sqlite3
