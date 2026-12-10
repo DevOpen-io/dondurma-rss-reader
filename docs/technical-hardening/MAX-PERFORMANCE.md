@@ -81,13 +81,49 @@ Kullanıcıya etkisi küçük: sonuç önbellekte tutuluyor ve yalnız filtre gi
 
 **Ölçülmedi:** Kare başına UI ve raster süreleri için cihazda profile modda bir timeline kaydı gerekir. Bu emülatörde GPU yazılımla taklit edildiği için oradaki kare süreleri gerçek bir telefonu temsil etmez. Kaydırma akıcılığı hakkında rakam vermiyorum; gerçek bir Android cihazda profile modda ölçülmeli.
 
+## Uygulanan iyileştirmeler ve tabana uzaklık
+
+Ölçüldükten sonra iki alan tabana indirildi. Sayılar host VM (JIT), 3 koşu; ham veri bağlantılarda.
+
+### Depolama ([ADR-002](ADR-002-journaled-archive.md))
+
+Tek dosya yerine snapshot + append log, lock-file yerine kernel kilidi. Bir mutasyon yalnız kendi delta'sını ekleyip `fsync` eder. Ham veri: [benchmarks/journal/](benchmarks/journal/).
+
+| 1.000 gerçekçi kayıt | Önce | Sonra | Taban | Tabana uzaklık |
+|---|---:|---:|---:|---:|
+| Tek güncelleme, süre | 215,9 ms | **1,75 ms** (123×) | ~1,2 ms (`fsync` + rename) | ~0,5 ms |
+| Tek güncelleme, UI donması | 153 ms | **2,1 ms** | ölçüm alt sınırı ~1–2 ms (1 ms timer) | ölçüm hassasiyetinde |
+| Sıcak okuma | 74,9 ms | **0,27 ms** (277×) | — | — |
+| 10.000 kayıtta tek güncelleme | 2.369 ms | **2,36 ms** (~1.000×) | ~1,2 ms | ~1 ms |
+
+Kalan ~0,5–0,7 ms; başka bir isolate'in yazımını görmek ve generation'ı doğrulamak için zorunlu olan üç dosya açma ve okumadır (kilit, snapshot başı, log kuyruğu). Bunlar kaldırılırsa çapraz isolate tutarlılığı ve çökme güvenliği kaybolur. Dolayısıyla doğruluğu koruyarak ulaşılabilecek en düşük değere ulaşılmıştır.
+
+Bedeli ve sınırları:
+
+- **Amortize compaction:** Log, snapshot boyutunu geçince yapılır; 1k'da ~21 MB'lık eklemede bir kez, 290 ms, yardımcı isolate'te, UI donması 11 ms.
+- **10k kayıtta kilit:** Compaction kilidi ~3,1 s tutar.
+- **Soğuk okuma süresi değişmedi:** İlk yükleme UI isolate'inden çıkarıldı; 1k'da donma 134 ms'den 6,7 ms'ye indi.
+
+Hepsi ADR-002'de.
+
+### Liste filtresi
+
+- **Düz ASCII anahtar kelimeler regex motorundan çıkarıldı.** Tüm kurallar, her karakteri bir kez okuyan tek bir tablo taramasıyla eşleştirilir.
+- **Eşdeğerlik kanıtı:** Büyük/küçük harf katlaması her Unicode kod noktası için Dart'ın kendi RegExp motoruyla karşılaştırıldı. Buna 300.000 + 100.000 rastgele zorlu metin karşılaştırması eklendi: Kelvin `K`, uzun s `ſ`, `İ`, `ı`, surrogate çiftleri, 1000 karakter sınırı. Test: [`test/keyword_scan_equivalence_test.dart`](../../test/keyword_scan_equivalence_test.dart).
+- **Türkçe karakter içeren ve regex kurallar** değişmeden RegExp ile eşleşir.
+- **Tekrar ayıklama anahtarı** (URL ayrıştırma) değişmez `FeedItem` başına bir kez hesaplanır.
+
+| 10.000 makale, 2 kural | Önce | Sonra | Taban |
+|---|---:|---:|---:|
+| `applyFeedFilters` | 27,8 ms | **4,26 ms** (6,5×) | 1,55 ms (her karakteri bir kez okumak) + 0,85 ms (anahtar kelimesiz filtre hattı) ≈ 2,4 ms |
+
+Ham veri: [filter_floor_after_run{1,2,3}.json](benchmarks/max/). Kalan ~1,9 ms, karakter başına "bu harfle başlayan kelime var mı" tablo kontrolüdür; tabanın ölçtüğü salt okuma (XOR) bundan ucuzdur. Bir eşleştiricinin her karakteri en az bir kez sınıflandırması gerekir, bu yüzden kalan fark 2× içindedir.
+
 ## Özet: nerede ne kadar kazanç mümkün
 
-| Alan | Şimdi | Taban (geçilemez) | En fazla kazanç | Bu sprintte | Kalan kazancın şartı |
-|---|---:|---:|---:|---|---|
-| Kayıt değişikliği (1.000 kayıt) | 248 ms (~200 ms UI) | ~1 ms (fsync), UI 0 ms | ~200× | yapılmadı | ADR-001 göçü (19×), sonra kayıt başına yazım |
-| Soğuk açılış | 864 ms | 300 ms (boş Flutter) | 2,9× (teorik) | ölçüldü | büyük kısmı ilk ekranın rasterize edilmesi, gerçek cihazda ölçülmeli |
-| Filtre (10k) | 28 ms | 1,5 ms | ~18× | yapılmadı | çok-desenli eşleştirici |
-| FPS | ölçülmedi | 60 Hz (16,7 ms/kare) | — | — | gerçek cihazda profile ölçümü |
-
-En büyük ve en etkili kazanç **depolama** tarafındadır: hem donma süresi en uzun olan iş o, hem de taban ile arasındaki fark en büyük (~200×).
+| Alan | Başlangıç | Şimdi | Taban (geçilemez) | Durum |
+|---|---:|---:|---:|---|
+| Kayıt değişikliği (1.000 kayıt) | 248 ms (bu turda 216 ms), UI 153 ms | **1,75 ms**, UI ~2 ms | ~1,2 ms, UI 0 | tabana ~0,5 ms; kalan kısım doğruluk için zorunlu |
+| Soğuk açılış | 864 ms | 864 ms | 300 ms (boş Flutter) | değişmedi; farkın büyük kısmı ilk ekranın rasterize edilmesi, gerçek cihazda ölçülmeli |
+| Filtre (10k) | 28 ms | **4,3 ms** | ~2,4 ms | tabana 2× içinde |
+| FPS | ölçülmedi | ölçülmedi | 60 Hz (16,7 ms/kare) | gerçek cihazda profile ölçümü gerekir |
