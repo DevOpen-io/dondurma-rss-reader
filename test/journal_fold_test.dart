@@ -8,7 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ice_cream_rss_reader/services/archive_journal.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
+import 'package:ice_cream_rss_reader/services/observed_article_persistence.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+
+import 'support/delegating_journal.dart';
 
 /// Phase 3 addendum C: a long unseen log suffix is folded into one delta
 /// off the UI isolate. Folding must equal applying the frames in order.
@@ -185,4 +188,67 @@ void main() {
     expect(caughtUp, fresh);
     expect(await reader.allFirstSeen(), await open().allFirstSeen());
   });
+
+  test('concurrent readers of one suffix share one fold', () async {
+    final dir = Directory.systemTemp.createTempSync('journal_fold_shared_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/feeds.hive.article-archive.v3.json');
+    const feed = 'https://example.com/feed.xml';
+    final writer = ArticleRecordStore(
+      KernelLockedArchivePersistence(stateFile: file),
+    );
+    await writer.write(
+      ArticleRecord(id: 'a', feedUrl: feed, owners: const {'bookmark'}),
+    );
+    final counting = _CountingFolds(
+      KernelLockedArchivePersistence(stateFile: file),
+    );
+    final reader = ArticleRecordStore(counting);
+    expect(await reader.listRecords(), hasLength(1));
+    for (var k = 0; k < 400; k++) {
+      await writer.write(
+        ArticleRecord(
+          id: 'id$k',
+          feedUrl: feed,
+          body: 'x' * 200,
+          owners: const {'bookmark'},
+        ),
+      );
+    }
+    final lists = await Future.wait([
+      for (var i = 0; i < 8; i++) reader.listRecords(),
+    ]);
+    expect(counting.folds, 1);
+    for (final list in lists) {
+      expect(list, hasLength(401));
+    }
+  });
+}
+
+class _CountingFolds
+    with DelegatingJournal
+    implements ObservedArticlePersistence {
+  _CountingFolds(this.delegate);
+  final KernelLockedArchivePersistence delegate;
+  int folds = 0;
+
+  @override
+  ObservedArticlePersistence get journalDelegate => delegate;
+
+  @override
+  Future<String?> read() => delegate.read();
+
+  @override
+  Future<void> write(String value) => delegate.write(value);
+
+  @override
+  Future<ExclusiveResult<T>> runExclusive<T>(Future<T> Function() action) =>
+      delegate.runExclusive(action);
+
+  @override
+  Future<({Map<String, Object?>? delta, int end, JournalTail tail, int frames})>
+  foldLogTail(Uint8List bytes) {
+    folds++;
+    return super.foldLogTail(bytes);
+  }
 }

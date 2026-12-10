@@ -73,8 +73,13 @@ jobs:
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get --enforce-lockfile
       # The archive journal (ADR-002) depends on platform file semantics:
-      # the kernel lock and replacing a log another reader has open.
-      - run: flutter test test/article_archive_journal_test.dart
+      # the kernel locks (exclusive, shared reader, writer gate), replacing
+      # a log another reader has open, and the free-space query.
+      - run: >-
+          flutter test test/article_archive_journal_test.dart
+          test/journal_visibility_test.dart test/journal_fold_test.dart
+          test/journal_maintenance_test.dart
+          test/membership_write_failure_test.dart
       - run: flutter build windows --release
       - name: Package portable ZIP
         shell: pwsh
@@ -99,8 +104,13 @@ jobs:
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get --enforce-lockfile
       # The archive journal (ADR-002) depends on platform file semantics:
-      # the kernel lock and replacing a log another reader has open.
-      - run: flutter test test/article_archive_journal_test.dart
+      # the kernel locks (exclusive, shared reader, writer gate), replacing
+      # a log another reader has open, and the free-space query.
+      - run: >-
+          flutter test test/article_archive_journal_test.dart
+          test/journal_visibility_test.dart test/journal_fold_test.dart
+          test/journal_maintenance_test.dart
+          test/membership_write_failure_test.dart
       # Unsigned debug-signed release build — artifact runs locally but is not
       # notarized. Signing/notarization secrets are a follow-up release task.
       - run: flutter build macos --release

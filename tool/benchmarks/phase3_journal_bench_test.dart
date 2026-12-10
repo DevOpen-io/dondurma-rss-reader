@@ -257,6 +257,63 @@ Future<void> benchDisk(Directory root, int n) async {
   });
 }
 
+/// A writer in another isolate while [readers] loops on this isolate read
+/// back to back (each read takes the shared kernel lock): how long the
+/// writer waits, and whether it ever times out.
+Future<void> benchWriterUnderReaders(Directory dir, int n, int readers) async {
+  final file = File('${dir.path}/starve_$readers.v3.json');
+  seedCurrent(file, n, generation: 1);
+  final stores = [
+    for (var i = 0; i < readers; i++)
+      ArticleRecordStore(KernelLockedArchivePersistence(stateFile: file)),
+  ];
+  for (final s in stores) {
+    await s.read(refOf(0));
+  }
+  var stop = false;
+  var reads = 0;
+  final loops = [
+    for (final s in stores)
+      () async {
+        while (!stop) {
+          await s.read(refOf(reads % n));
+          reads++;
+        }
+      }(),
+  ];
+  final path = file.path;
+  final samples = await Isolate.run(() async {
+    final writer = ArticleRecordStore(
+      KernelLockedArchivePersistence(stateFile: File(path)),
+    );
+    await writer.read(refOf(0));
+    final out = <int>[];
+    for (var k = 0; k < 100; k++) {
+      final sw = Stopwatch()..start();
+      final r = await writer.mutate(
+        refOf(k),
+        (c) => c!.copyWith(attempts: (c.attempts + 1) % 5),
+      );
+      out.add(r == StoreWriteResult.applied ? sw.elapsedMicroseconds : -1);
+    }
+    return out;
+  });
+  stop = true;
+  await Future.wait(loops);
+  final ok = samples.where((v) => v >= 0).toList()..sort();
+  _emit({
+    'name': 'writer_under_reader_burst',
+    'records': n,
+    'reader_loops': readers,
+    'reads_during': reads,
+    'writes': samples.length,
+    'write_failures': samples.length - ok.length,
+    'write_median_us': ok[ok.length ~/ 2],
+    'write_p95_us': ok[(ok.length * 0.95).floor().clamp(0, ok.length - 1)],
+    'write_max_us': ok.last,
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final sizes = (_env['BENCH_SIZES'] ?? '1000')
@@ -298,6 +355,17 @@ void main() {
           }
         }, timeout: Timeout.none);
       }
+    }
+    for (final readers in const [1, 4]) {
+      test('writer under $readers reader loops on $n records', () async {
+        final dir = Directory('${root.path}/phase3_starve_$n')
+          ..createSync(recursive: true);
+        try {
+          await benchWriterUnderReaders(dir, n, readers);
+        } finally {
+          dir.deleteSync(recursive: true);
+        }
+      }, timeout: Timeout.none);
     }
     test('disk peaks on $n records', () async {
       final dir = Directory('${root.path}/phase3_disk_$n')

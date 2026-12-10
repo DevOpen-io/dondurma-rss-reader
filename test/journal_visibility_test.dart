@@ -131,6 +131,42 @@ void main() {
     },
   );
 
+  test(
+    'a waiting writer keeps new readers out (no writer starvation)',
+    () async {
+      final persistence = KernelLockedArchivePersistence(stateFile: snapshot);
+      await plain().write(record('a', 'initial'));
+      // A reader inside its shared section.
+      final reading = Completer<void>();
+      final finishRead = Completer<void>();
+      final firstRead = persistence.runShared(() async {
+        reading.complete();
+        await finishRead.future;
+      }, wait: false);
+      await reading.future;
+      // A writer arrives and waits for that reader.
+      var written = false;
+      final writer = KernelLockedArchivePersistence(
+        stateFile: snapshot,
+      ).runExclusive(() async => written = true);
+      await pumpEventQueue();
+      expect(written, isFalse);
+      // A new non-waiting reader is turned away instead of overlapping the
+      // first one and holding the writer off.
+      var entered = false;
+      final second = await persistence.runShared(
+        () async => entered = true,
+        wait: false,
+      );
+      expect(second.acquired, isFalse);
+      expect(entered, isFalse);
+      finishRead.complete();
+      await firstRead;
+      expect((await writer).acquired, isTrue);
+      expect(written, isTrue);
+    },
+  );
+
   test('a frame flushed but never acknowledged survives a restart', () async {
     await plain().write(record('a', 'initial'));
     // The writer died after its flush, before reporting success: the

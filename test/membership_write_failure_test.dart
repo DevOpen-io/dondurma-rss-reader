@@ -112,6 +112,16 @@ void main() {
     expect(await owners('a'), {TempCacheMembership.owner});
   });
 
+  test('retries stop at the first repeat failure', () async {
+    final journal = _Faulty(KernelLockedArchivePersistence(stateFile: snapshot))
+      ..failAppends = 1 << 30;
+    final items = [for (var i = 0; i < 6; i++) item('i$i')];
+    final pass = await reconcile(membership(journal), items);
+    expect(pass.unsettled, hasLength(6));
+    // Six first attempts, then one retry: the other five are not retried.
+    expect(journal.appends, 7);
+  });
+
   test('a transient failure heals within the pass (one retry)', () async {
     final journal = _Faulty(KernelLockedArchivePersistence(stateFile: snapshot))
       ..failAppends = 1;

@@ -539,7 +539,29 @@ class ArticleRecordStore {
               // A long unseen suffix (background work while this isolate
               // was idle): decoded and folded into one delta off this
               // isolate, applied below in one atomic step.
-              final folded = await journal.foldLogTail(tail.bytes);
+              // Concurrent readers of one suffix share one fold.
+              final key = (state, generation, offset, tail.length);
+              final pending = _sharedFold;
+              final Future<
+                ({
+                  Map<String, Object?>? delta,
+                  int end,
+                  JournalTail tail,
+                  int frames,
+                })
+              >
+              fold;
+              if (pending != null && pending.key == key) {
+                fold = pending.fold;
+              } else {
+                fold = journal.foldLogTail(tail.bytes);
+                final shared = (key: key, fold: fold);
+                _sharedFold = shared;
+                fold.whenComplete(() {
+                  if (identical(_sharedFold, shared)) _sharedFold = null;
+                }).ignore();
+              }
+              final folded = await fold;
               if (!identical(state, _state) ||
                   generation != _generation ||
                   offset != _offset) {
@@ -613,6 +635,15 @@ class ArticleRecordStore {
   }
 
   Future<({Map<String, dynamic>? state, bool retry})>? _sharedLoad;
+
+  ({
+    (Map<String, dynamic>, int, int, int) key,
+    Future<
+      ({Map<String, Object?>? delta, int end, JournalTail tail, int frames})
+    >
+    fold,
+  })?
+  _sharedFold;
 
   Future<({Map<String, dynamic>? state, bool retry})> _load(
     ArchiveJournal journal, {

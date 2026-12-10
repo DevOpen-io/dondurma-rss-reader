@@ -223,12 +223,23 @@ class TempCacheMembership {
       );
     }
 
+    // Retries stop at the first one that fails again: storage is still
+    // refusing (a lock timeout costs seconds per write), so the rest are
+    // reported unsettled at once and left to the next pass.
     final unsettled = <ArticleRef>{};
+    var stillFailing = false;
     for (final (ref, write) in retries) {
       if (fenced) break;
+      if (stillFailing) {
+        unsettled.add(ref);
+        continue;
+      }
       final result = await write();
       if (result == StoreWriteResult.rejected) fenced = true;
-      if (result.retryable) unsettled.add(ref);
+      if (result.retryable) {
+        unsettled.add(ref);
+        stillFailing = true;
+      }
     }
     return MembershipPass(
       selected: selected,

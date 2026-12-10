@@ -2,7 +2,7 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [ADR-001](ADR-001-storage-body-separation.md) · [Maksimum performans](MAX-PERFORMANCE.md) · [Çevrimdışı depolama](../development/offline-storage.md) · Ham veri: [benchmarks/journal/](benchmarks/journal/)
 
-- **Durum:** Kabul edildi ve uygulandı. ADR-001'deki B seçeneğinin (body separation) yerine geçer.
+- **Durum:** Kabul edildi ve uygulandı. ADR-001'deki B seçeneğinin (body separation) yerine geçer. **Phase 3 bağımsız incelemesi ciddi bir okuyucu görünürlüğü hatası buldu ve düzeltti; okuma, sonuç ve bakım davranışı değişti:** [PHASE3-REVISED-FINAL-REPORT.md](PHASE3-REVISED-FINAL-REPORT.md). Depolama mimarisi o raporda READY işaretlenmedi.
 - **Tarih:** 2026-12-10
 - **Kapsam:** `ArticleRecordStore` kalıcı formatı ve kilidi. Yeni bağımlılık yok, SQLite yok.
 
@@ -28,8 +28,11 @@ ADR-001'in B seçeneği gövdeleri ayırıp 13 ms'ye iniyordu, ama tabana yakla�
    - Aynı instance'ın çağıranları önce bellekte sıraya girer.
    - Zaman aşımı sözleşmesi (`failed`) aynıdır.
 3. **Artımlı okuma.** Decode edilmiş state bellekte tutulur. Her erişim snapshot'ın ilk baytlarındaki generation'ı ve log'un görülmemiş kuyruğunu okur.
-   - Okuyucular kilitsizdir.
+   - ~~Okuyucular kilitsizdir.~~ **Phase 3'te değişti:** okuyucular dosyaları paylaşımlı (reader) kernel kilidi altında okur. Kilitsiz okuma, flush'ı sonradan başarısız olup geri alınan bir frame'i gösterebiliyor ve onaylanmış yazımların kaybına yol açabiliyordu. Ayrıntı: [PHASE3-REVISED-FINAL-REPORT.md](PHASE3-REVISED-FINAL-REPORT.md) §B.
+   - Önbelleği olan okuyucu beklemez: kilit meşgulse en son yakaladığı commit'li görüntüyü döner. Önbelleği olmayan okuyucu yazarı bekler.
+   - Yazar önceliği: yazar `.flock.gate` kapısını tutarken bekler; yeni okuyucular içeri girmez.
    - Aynı isolate'teki yazarla yarışma, offset ve generation kontrolüyle güvenlidir: okuyucu, beklediği yerden ilerlemediyse uygulamaz ve yeniden dener. Uygulanamayan bir frame (ör. silinmiş bir kaydın yaması) tam yeniden yüklemeye düşer.
+   - 64 KiB'tan uzun görülmemiş kuyruk yardımcı isolate'te tek bir delta'ya katlanır ve tek adımda uygulanır (Phase 3 §C).
 4. **Compaction.** Log, snapshot boyutunu (en az 1 MiB) geçince yeni generation'da önce snapshot, sonra boş log yayımlanır.
    - 256 KiB'tan büyük arşivlerde yükleme ve compaction yardımcı isolate'te yapılır (`Isolate.run`).
 5. **Migration.** v3 yokken kilit altında bir kez yapılır. Önce v2 okunur (aynı biçim), v2 yoksa v1 migration'ı eskisi gibi çalışır. v2 ve v1 dosyalarına dokunulmaz. `wipeAll` v3, v2 ve v1'in hepsini temizler.
@@ -51,7 +54,7 @@ Hepsi [`test/article_archive_journal_test.dart`](../../test/article_archive_jour
 | Yalnız meta değişikliği gövdeyi yazmaz (yama); değişiklik yoksa yazım yok | `a meta-only update writes a patch…` | — |
 | Aynı anda gelen soğuk okumalar tek tam yükleme paylaşır | `concurrent cold reads share one full load` | Evet: paylaşım kaldırılınca kırmızı |
 | `wipeAll` journal'ı ve tüm eski arşivleri boşaltır, epoch çitini korur | `wipeAll empties…` | — |
-| Kernel kilidi tutulurken yazım `failed` olur, okuma bloklanmaz; kilit dosyası silinmez | kernel lock testleri | — |
+| Kernel kilidi tutulurken yazım `failed` olur; önbelleği olan okuma bloklanmaz (Phase 3: önbelleği olmayan okuma bekler); kilit dosyası silinmez | kernel lock testleri, `journal_visibility_test` | — |
 | Başka bir isolate'teki yazarlarla aynı anda 60 yazım kayıpsızdır | `writers in another isolate…` | — |
 
 Test çiftleri (`_BeforeLock`, `_BeforeWrite`, `_FailingWrites`), ortak [`test/support/delegating_journal.dart`](../../test/support/delegating_journal.dart) mixin'iyle journal'ı iletir. Böylece yarış testleri üretimdeki modda koşar. `_BeforeWrite` ve `_FailingWrites` hem `write`'ta hem `appendLog`'da durur ya da hata verir; anlamları değişmedi.

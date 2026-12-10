@@ -21,7 +21,7 @@ Aşağıdaki Phase 1 tablolarındaki durumlar bu tabloyla güncellenmiştir; çe
 | TH-024 | FIXED (kilit düzeyi, Linux gerçek süreçlerle) / PARTIALLY VERIFIED (native devir yalnız CI derlemesi) | `storage_instance_lock_test` (7), Linux headless gerçek uygulama | `d4683c1`, `2c8acb5` |
 | TH-035 | DEFERRED (ürün kararı) — `www.` birleştirmesi korunuyor; öğrenilmiş yönlendirme hedefi artık soğutuluyor | `feed_redirect_backoff_test` | `3a9e83b` |
 | TH-036 (kısayollar) | FIXED (açılış durumu) | "Focus Read Mode…" testi | `183c8f4` |
-| TH-020 | FIXED (ADR-002 journal): 1k kayıtta mutasyon 216 → 1,27 ms, UI donması 153 → 1,6 ms; kalanlar REMAINING-RISKS §3 | `benchmarks/journal/` | `2d14af2`, `09bb897` |
+| TH-020 | REOPENED → Phase 3'te düzeltildi, READY değil. Performans (ADR-002): 1k kayıtta mutasyon 216 → 1,27 ms, UI donması 153 → 1,6 ms. Bağımsız inceleme, kilitsiz okuyucuların geri alınan yazımları gösterebildiğini ve onaylanmış yazımları kaybettirebildiğini buldu: [PHASE3-REVISED-FINAL-REPORT.md](PHASE3-REVISED-FINAL-REPORT.md) | `benchmarks/journal/`, `benchmarks/phase3/` | `2d14af2`, `09bb897`, Phase 3 commit'leri |
 | Yeni | FIXED — redirect hedef host backoff'u; lintDebug NewApi; CI'da yakalanan flaky test; gerçek süreç worker native-asset yarışı | ilgili testler | `3a9e83b`, `01d7b69`, `6451096`, `7a454c7` |
 | İnceleme | FIXED — tek seferlik keyword kararları (cache üyeliği, rozetler); bekleyen reset kurtarılamazsa `pending`; reddedilen refresh hata fırlatmıyor; arka plan restore journal'ını geri almıyor | `s4_temp_cache_selection_test`, `read_rules_test`, `lifecycle_failure_paths_test`, `refresh_reset_pending_test` | `a76e3de`, `9a61ff7`, `230ef7d` |
 

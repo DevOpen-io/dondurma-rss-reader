@@ -590,23 +590,47 @@ Future<JournalLoad> _loadJournalFiles(
 
 const Duration _readerPoll = Duration(milliseconds: 2);
 
-/// Runs [action] holding the shared kernel lock on [lockPath]; polls for
-/// up to [wait] (zero: one attempt).
+/// Writer-preferring reader lock. A writer holds the gate `<lockPath>.gate`
+/// exclusively while it waits for and holds [lockPath]; a reader holds the
+/// gate shared only until it holds [lockPath] shared. So a waiting writer
+/// keeps new readers out, and readers cannot starve it by overlapping.
+String _gatePath(String lockPath) => '$lockPath.gate';
+
+/// Runs [action] holding [lockPath] shared; polls for up to [wait] (zero:
+/// one attempt) while a writer holds or waits for it.
 Future<ExclusiveResult<T>> _underReaderLock<T>(
   String lockPath,
   Future<T> Function() action, {
   required Duration wait,
 }) async {
-  final handle = LifecycleMutexBindings().open(lockPath);
-  try {
-    final stopwatch = Stopwatch()..start();
-    while (!handle.tryAcquireShared()) {
-      if (stopwatch.elapsed >= wait) return ExclusiveResult<T>.timeout();
-      await Future<void>.delayed(_readerPoll);
+  final bindings = LifecycleMutexBindings();
+  final stopwatch = Stopwatch()..start();
+  while (true) {
+    final gate = bindings.open(_gatePath(lockPath));
+    LifecycleMutexHandle? handle;
+    try {
+      if (gate.tryAcquireShared()) {
+        final main = bindings.open(lockPath);
+        // A writer holds the gate while it holds the lock, so with the gate
+        // shared this only fails on an error.
+        if (main.tryAcquireShared()) {
+          handle = main;
+        } else {
+          main.close();
+        }
+      }
+    } finally {
+      gate.close();
     }
-    return ExclusiveResult<T>.acquired(await action());
-  } finally {
-    handle.close();
+    if (handle != null) {
+      try {
+        return ExclusiveResult<T>.acquired(await action());
+      } finally {
+        handle.close();
+      }
+    }
+    if (stopwatch.elapsed >= wait) return ExclusiveResult<T>.timeout();
+    await Future<void>.delayed(_readerPoll);
   }
 }
 
@@ -707,9 +731,19 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
     try {
       await previous;
       await stateFile.parent.create(recursive: true);
-      final handle = LifecycleMutexBindings().open(kernelLockFile.path);
+      final bindings = LifecycleMutexBindings();
+      // Gate first: it stops new readers while this writer waits for the
+      // ones still reading ([_underReaderLock]).
+      final gate = bindings.open(_gatePath(kernelLockFile.path));
+      final handle = bindings.open(kernelLockFile.path);
       try {
         final stopwatch = Stopwatch()..start();
+        while (!gate.tryAcquire()) {
+          if (stopwatch.elapsed >= lockTimeout) {
+            return ExclusiveResult<T>.timeout();
+          }
+          await Future<void>.delayed(pollDelay);
+        }
         while (!handle.tryAcquire()) {
           if (stopwatch.elapsed >= lockTimeout) {
             return ExclusiveResult<T>.timeout();
@@ -723,6 +757,7 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
         return ExclusiveResult<T>.acquired(await action());
       } finally {
         handle.close();
+        gate.close();
       }
     } finally {
       done.complete();

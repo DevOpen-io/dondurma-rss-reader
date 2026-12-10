@@ -6,7 +6,8 @@
 
 | Belge | İçerik |
 |---|---|
-| [MAX-PERFORMANCE.md](MAX-PERFORMANCE.md) | Ulaşılabilir maksimum performans: her metrik için ölçülmüş taban ve neden aşılamayacağı |
+| [PHASE3-REVISED-FINAL-REPORT.md](PHASE3-REVISED-FINAL-REPORT.md) | Phase 3 bağımsız inceleme eki: yazım sonucu, okuyucu görünürlüğü, kuyruk yakalama, disk güvenliği, bellek, gerçek kullanıcı performansı |
+| [MAX-PERFORMANCE.md](MAX-PERFORMANCE.md) | Bu makinede ölçülmüş tabanlar ve Dondurma'nın onlara uzaklığı (tabanlar evrensel değildir) |
 | [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) | **Güncel:** Phase 2 sonuçları, ölçümler, platform matrisi ve karar |
 | [FINAL-REPORT.md](FINAL-REPORT.md) | Phase 1 özeti, sayılar, karar |
 | [BASELINE.md](BASELINE.md) | Başlangıç ortamı ve kalite kapıları |
@@ -23,7 +24,7 @@
 | [PERFORMANCE-REPORT.md](PERFORMANCE-REPORT.md) | Yöntem, gürültü analizi, önce/sonra |
 | [TEST-REPORT.md](TEST-REPORT.md) | Test sayıları, kapsam, flaky kontrolü, atlananlar |
 | [REMAINING-RISKS.md](REMAINING-RISKS.md) | Açık riskler, öncelikli öneriler, ölçülemeyenler |
-| [benchmarks/](benchmarks/) | Ham benchmark JSON/CSV ([storage-scaling/](benchmarks/storage-scaling/): ADR-001 ham verisi, [journal/](benchmarks/journal/): ADR-002 A/B ham verisi) |
+| [benchmarks/](benchmarks/) | Ham benchmark JSON/CSV ([storage-scaling/](benchmarks/storage-scaling/): ADR-001 ham verisi, [journal/](benchmarks/journal/): ADR-002 A/B ham verisi, [phase3/](benchmarks/phase3/): Phase 3 ölçümleri) |
 | [appendix/](appendix/) | Alt denetimlerin ham (İngilizce) notları |
 
 Benchmark'ları yeniden koşmak için: `tool/benchmarks/run.sh <çıktı.json>` (host VM, JIT; cihaz performansı değildir). Storage ölçekleme: `tool/benchmarks/run_storage_scaling.sh <dizin> [boyutlar] [varyantlar]`.

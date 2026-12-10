@@ -2,7 +2,9 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · Ham veri: [benchmarks/max/](benchmarks/max/)
 
-Yöntem: her metrik için aynı donanımda, uygulamanın **hiç iş yapmadığı** durum ölçüldü. Bu "taban" (floor), herhangi bir uygulamanın, ne kadar iyi yazılmış olursa olsun, geçemeyeceği sınırdır. Dondurma ile taban arasındaki fark, **mümkün olan en fazla iyileşmedir**. Daha fazlası, tabanın tanımı gereği imkânsızdır.
+Yöntem: her metrik için aynı donanımda, uygulamanın **hiç iş yapmadığı** durum ölçüldü. Bu "taban" (floor), **bu makinede ve bu ölçüm koşullarında** aynı işi aynı dayanıklılıkla yapan bir uygulamanın geçemeyeceği sınırdır. Dondurma ile taban arasındaki fark, bu koşullarda mümkün olan en fazla iyileşmedir.
+
+> **Phase 3 düzeltmesi:** Tabanlar evrensel değildir. Özellikle `fsync` maliyeti diske, dosya sistemine ve cihaza göre değişir; ~1 ms bu makinenin (NVMe, btrfs) ölçümüdür, telefonlar için bir taban iddia edilmez. Burada ölçülen hızların bir kısmı, kilitsiz okuyucuların onaylanmamış yazımları görebildiği bir tasarımla alınmıştı. Düzeltmeden sonraki sayılar: [PHASE3-REVISED-FINAL-REPORT.md](PHASE3-REVISED-FINAL-REPORT.md).
 
 Ortam:
 
