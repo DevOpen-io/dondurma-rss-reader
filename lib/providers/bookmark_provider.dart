@@ -371,15 +371,22 @@ class BookmarkProvider extends ChangeNotifier {
   /// write. Like bookmarks restored at startup they only get their durable
   /// record here; the unmetered preparation sweep downloads their text and
   /// images later — a restore never spends mobile data on its own.
-  /// Returns how many were added.
-  int restoreBookmarks(Iterable<FeedItem> items) {
-    final added = <FeedItem>[];
+  /// Completes with how many were added once they are written; a failed
+  /// write fails the returned future.
+  Future<int> restoreBookmarks(Iterable<FeedItem> items) async {
     final seen = <(String, String)>{};
-    for (final item in items) {
-      if (isBookmarked(item.id, feedUrl: item.feedUrl) ||
-          !seen.add((item.feedUrl, item.id))) {
-        continue;
-      }
+    // Decide against the bookmarks saved before this restore: adding one
+    // source's copy marks its id bookmarked before the snapshot index
+    // knows the source, which would hide another feed's article with the
+    // same id.
+    final fresh = [
+      for (final item in items)
+        if (!isBookmarked(item.id, feedUrl: item.feedUrl) &&
+            seen.add((item.feedUrl, item.id)))
+          item,
+    ];
+    final added = <FeedItem>[];
+    for (final item in fresh) {
       final saved = item.copyWith(isBookmarked: true);
       _bookmarkedItemIds.add(item.id);
       _savedBookmarks.add(saved);
@@ -388,10 +395,12 @@ class BookmarkProvider extends ChangeNotifier {
     if (added.isEmpty) return 0;
     _indexSnapshots();
     notifyListeners();
-    _saveBookmarkStates();
+    // Captured before the write: a reset landing during it must fence off
+    // the durable records registered below.
+    final generation = _restoreGeneration;
+    await _saveBookmarkStates();
     final prep = _preparation;
     if (prep != null) {
-      final generation = _restoreGeneration;
       unawaited(() async {
         var registered = false;
         for (final item in added) {

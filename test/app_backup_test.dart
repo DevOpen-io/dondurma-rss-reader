@@ -290,6 +290,58 @@ void main() {
     await wipe(app);
   });
 
+  test('one article id in two feeds restores both bookmarks', () async {
+    final app = await start();
+    // Article identity is per source: the same GUID in two feeds is two
+    // bookmarks, and the backup carries both.
+    final json = jsonEncode({
+      'format': AppBackup.format,
+      'version': AppBackup.version,
+      'bookmarks': [
+        _article('g1', 'https://a.test/feed').toJson(),
+        _article('g1', 'https://b.test/feed').toJson(),
+      ],
+    });
+
+    final summary = await restore(app, json);
+
+    expect(summary.bookmarks, 2);
+    expect(app.bookmarks.bookmarkedItems.map((b) => b.feedUrl).toSet(), {
+      'https://a.test/feed',
+      'https://b.test/feed',
+    });
+    expect(
+      app.bookmarks.isBookmarked('g1', feedUrl: 'https://b.test/feed'),
+      isTrue,
+    );
+    await wipe(app);
+  });
+
+  test(
+    'a failed bookmark write fails the restore before settings change',
+    () async {
+      final app = await start();
+      final fontBefore = app.settings.fontSize;
+      final json = jsonEncode({
+        'format': AppBackup.format,
+        'version': AppBackup.version,
+        'settings': {'fontSize': fontBefore == 'xl' ? 'small' : 'xl'},
+        'bookmarks': [_article('saved', 'https://a.test/feed').toJson()],
+      });
+      // The bookmark store is gone mid-restore (disk error, closed box).
+      await Hive.box('bookmarks').close();
+
+      await expectLater(restore(app, json), throwsA(isA<HiveError>()));
+      expect(
+        app.settings.fontSize,
+        fontBefore,
+        reason: 'settings are replaced only after everything else landed',
+      );
+      app.feed.dispose();
+      await app.feed.idle;
+    },
+  );
+
   test('settings with the wrong shape or unknown keys are skipped', () async {
     final app = await start();
     final json = jsonEncode({

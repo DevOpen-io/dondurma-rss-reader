@@ -80,19 +80,21 @@ Future<RestoreSummary> restoreAppBackup(
   required FeedProvider feed,
 }) async {
   final backup = _parse(json);
-  await settings.restoreBackupValues(backup.settings);
   await subscriptions.restoreFolders(
     custom: backup.customCategories,
     icons: backup.categoryIcons,
     order: backup.categoryOrder,
   );
   final feeds = await subscriptions.importFeeds(backup.subscriptions);
-  final added = bookmarks.restoreBookmarks(backup.bookmarks);
+  final added = await bookmarks.restoreBookmarks(backup.bookmarks);
   for (final (item, tags) in backup.bookmarkTags) {
     if (bookmarks.tagsOf(item).isEmpty) await bookmarks.setTags(item, tags);
   }
   feed.restoreReadRefs(backup.readItems);
   await feed.flushReadStates();
+  // Last, as documented: a step that fails above leaves the settings as
+  // they were instead of half a restore under the backup's settings.
+  await settings.restoreBackupValues(backup.settings);
   return (feeds: feeds, bookmarks: added);
 }
 
