@@ -1482,4 +1482,36 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get appIconNoteMacos =>
       'Uygulama açıkken Dock simgesini değiştirir. Finder klasik simgeyi gösterir.';
+
+  @override
+  String get restoreRecoveryTitle => 'Bir yedek geri yükleme yarıda kaldı';
+
+  @override
+  String get restoreRecoveryFailed =>
+      'Uygulama yarıda kalan bir yedek geri yüklemesini geri almayı tamamlayamadı. Verileriniz olduğu gibi duruyor ve bu çözülene kadar hiçbir şey değiştirilmiyor. Cihazda yer azsa biraz yer açıp tekrar deneyin.';
+
+  @override
+  String get restoreRecoveryCorrupted =>
+      'Yarıda kalan geri yüklemeyi geri almak için gereken kayıt bozuk. Verileriniz kısmen geri yüklenmiş olabilir. Verileri şimdiki hâliyle tutabilirsiniz; bozuk kayıt silinmez, bir kenara ayrılır.';
+
+  @override
+  String get restoreRecoveryUnsupported =>
+      'Yarıda kalan geri yükleme uygulamanın başka bir sürümü tarafından kaydedilmiş; bu sürüm onu geri alamıyor. Uygulamayı güncelleyip tekrar deneyin ya da verileri şimdiki hâliyle tutun; kayıt silinmez, bir kenara ayrılır.';
+
+  @override
+  String get restoreRecoveryStorage =>
+      'Uygulamanın depolaması şu anda okunamıyor. Hiçbir şey değiştirilmedi. Tekrar deneyin.';
+
+  @override
+  String get restoreRecoveryRetry => 'Tekrar dene';
+
+  @override
+  String get restoreRecoveryKeep => 'Mevcut verileri koru';
+
+  @override
+  String get restoreRecoveryKeepConfirm =>
+      'Verileriniz şimdiki hâliyle kalsın mı? Yarıda kalan geri yükleme geri alınmayacak.';
+
+  @override
+  String get restoreInProgress => 'Yedek geri yükleniyor…';
 }

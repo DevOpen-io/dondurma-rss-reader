@@ -2778,6 +2778,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Changes the Dock icon while the app is open. Finder keeps the classic icon.'**
   String get appIconNoteMacos;
+
+  /// No description provided for @restoreRecoveryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A backup restore was interrupted'**
+  String get restoreRecoveryTitle;
+
+  /// No description provided for @restoreRecoveryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not finish undoing an interrupted backup restore. Your data stays as it is and nothing is changed until this is resolved. If the device is low on storage, free some space, then try again.'**
+  String get restoreRecoveryFailed;
+
+  /// No description provided for @restoreRecoveryCorrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'The record needed to undo an interrupted backup restore is damaged. Your data may be partly restored. You can keep the data as it is now; the damaged record is set aside, not deleted.'**
+  String get restoreRecoveryCorrupted;
+
+  /// No description provided for @restoreRecoveryUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'An interrupted backup restore was recorded by a different version of the app, so this version cannot undo it. Update the app and try again, or keep the data as it is now; the record is set aside, not deleted.'**
+  String get restoreRecoveryUnsupported;
+
+  /// No description provided for @restoreRecoveryStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'The app\'s storage cannot be read right now. Nothing has been changed. Try again.'**
+  String get restoreRecoveryStorage;
+
+  /// No description provided for @restoreRecoveryRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get restoreRecoveryRetry;
+
+  /// No description provided for @restoreRecoveryKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep current data'**
+  String get restoreRecoveryKeep;
+
+  /// No description provided for @restoreRecoveryKeepConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your data as it is now? The interrupted restore will not be undone.'**
+  String get restoreRecoveryKeepConfirm;
+
+  /// No description provided for @restoreInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring backup…'**
+  String get restoreInProgress;
 }
 
 class _AppLocalizationsDelegate

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import '../models/feed_item.dart';
+import '../services/restore_coordinator.dart';
 import '../services/article_identity.dart';
 import '../services/article_preparation_service.dart';
 import '../services/article_record_store.dart';
@@ -298,6 +299,9 @@ class BookmarkProvider extends ChangeNotifier {
   /// [isBookmarked] set to `true`. Persistence is fire-and-forget
   /// (not awaited) to keep the UI responsive.
   void toggleBookmark(FeedItem originalItem) {
+    // A running restore's rollback would erase the toggle (the UI is
+    // blocked then; this covers any other caller).
+    if (RestoreCoordinator.active) return;
     final String id = originalItem.id;
     final bool isPresent = isBookmarked(id, feedUrl: originalItem.feedUrl);
     bool matches(FeedItem b) => b.id == id && b.feedUrl == originalItem.feedUrl;

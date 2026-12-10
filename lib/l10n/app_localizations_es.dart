@@ -1506,4 +1506,37 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get appIconNoteMacos =>
       'Cambia el icono del Dock mientras la app está abierta. Finder mantiene el icono clásico.';
+
+  @override
+  String get restoreRecoveryTitle =>
+      'Se interrumpió la restauración de una copia';
+
+  @override
+  String get restoreRecoveryFailed =>
+      'La app no pudo terminar de deshacer una restauración interrumpida. Tus datos se mantienen como están y no se cambia nada hasta resolverlo. Si el dispositivo tiene poco espacio, libera algo y vuelve a intentarlo.';
+
+  @override
+  String get restoreRecoveryCorrupted =>
+      'El registro necesario para deshacer la restauración interrumpida está dañado. Puede que tus datos estén restaurados en parte. Puedes conservar los datos como están; el registro dañado se aparta, no se borra.';
+
+  @override
+  String get restoreRecoveryUnsupported =>
+      'La restauración interrumpida la registró otra versión de la app, y esta versión no puede deshacerla. Actualiza la app y vuelve a intentarlo, o conserva los datos como están; el registro se aparta, no se borra.';
+
+  @override
+  String get restoreRecoveryStorage =>
+      'No se puede leer el almacenamiento de la app ahora. No se ha cambiado nada. Vuelve a intentarlo.';
+
+  @override
+  String get restoreRecoveryRetry => 'Reintentar';
+
+  @override
+  String get restoreRecoveryKeep => 'Conservar los datos actuales';
+
+  @override
+  String get restoreRecoveryKeepConfirm =>
+      '¿Conservar tus datos como están ahora? La restauración interrumpida no se deshará.';
+
+  @override
+  String get restoreInProgress => 'Restaurando la copia…';
 }

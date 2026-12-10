@@ -12,6 +12,8 @@ import '../providers/bookmark_provider.dart';
 import '../providers/feed_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
+import '../services/restore_journal.dart';
+import 'restore_recovery_screen.dart';
 import '../services/app_backup.dart';
 import '../services/app_reset_service.dart';
 import '../services/lifecycle_gate.dart';
@@ -1177,6 +1179,28 @@ Future<void> _restoreBackup(BuildContext context) async {
     ),
   );
   if (confirmed != true || !context.mounted) return;
+  // Nothing else may write while the restore runs: its rollback would
+  // erase it (Phase 4 B.3). A modal that cannot be dismissed blocks the UI.
+  final navigator = Navigator.of(context);
+  unawaited(
+    showAdaptiveSheet<void>(
+      context,
+      PopScope(
+        canPop: false,
+        child: ActionSheet(
+          content: Row(
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 20),
+              Expanded(child: Text(l10n.restoreInProgress)),
+            ],
+          ),
+          actions: const [],
+        ),
+      ),
+      dismissible: false,
+    ),
+  );
   final RestoreSummary summary;
   try {
     summary = await restoreAppBackup(
@@ -1186,9 +1210,15 @@ Future<void> _restoreBackup(BuildContext context) async {
       bookmarks: context.read<BookmarkProvider>(),
       feed: context.read<FeedProvider>(),
     );
+  } on RestoreUnresolved {
+    // Half-restored boxes the rollback could not undo: stop writing them.
+    showRestoreRecovery(RestoreRecovery.failed);
+    return;
   } catch (_) {
+    navigator.pop();
     return showAppToast(l10n.restoreFailed, type: AppToastType.error);
   }
+  navigator.pop();
   // The backup may have switched the language.
   final done = context.mounted ? AppLocalizations.of(context) : l10n;
   showAppToast(

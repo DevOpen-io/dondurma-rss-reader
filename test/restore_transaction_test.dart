@@ -18,6 +18,7 @@ import 'package:ice_cream_rss_reader/services/article_preparation_service.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+import 'package:ice_cream_rss_reader/services/restore_coordinator.dart';
 import 'package:ice_cream_rss_reader/services/restore_journal.dart';
 
 FeedItem _article(String id, String feedUrl) => FeedItem(
@@ -248,10 +249,10 @@ void main() {
         await Hive.close();
         await openBoxes();
         expect(RestoreJournal.pending, isTrue);
-        expect(await RestoreJournal.recover(), isTrue);
+        expect(await RestoreJournal.recover(), RestoreRecovery.completed);
         _expectSame(_snapshot(), before);
         // Recovery is idempotent.
-        expect(await RestoreJournal.recover(), isFalse);
+        expect(await RestoreJournal.recover(), RestoreRecovery.none);
         _expectSame(_snapshot(), before);
       },
     );
@@ -374,13 +375,125 @@ void main() {
     await stop(app);
   });
 
-  test('an unreadable journal is dropped without touching data', () async {
+  // Phase 4 B.2: an unreadable record used to be deleted ("dropped") and
+  // the app started normally on possibly half-restored data. It is now kept,
+  // reported, and set aside only by the user's explicit choice.
+  test('an unreadable journal is kept, reported corrupted, never acted on; '
+      'only an explicit choice sets it aside', () async {
     await seedUserData();
     final before = _snapshot();
     await Hive.box('feeds').put(RestoreJournal.key, 'garbage');
-    expect(await RestoreJournal.recover(), isFalse);
-    expect(RestoreJournal.pending, isFalse);
+    final state = await RestoreJournal.recover();
+    expect(state, RestoreRecovery.corrupted);
+    expect(state.blocksStartup, isTrue);
+    expect(RestoreJournal.pending, isTrue);
+    expect(Hive.box('feeds').get(RestoreJournal.key), 'garbage');
     _expectSame(_snapshot(), before);
+    // A rollback refuses it, untouched.
+    await expectLater(
+      RestoreJournal.rollback(),
+      throwsA(isA<RestoreJournalUnreadable>()),
+    );
+    expect(Hive.box('feeds').get(RestoreJournal.key), 'garbage');
+
+    await RestoreJournal.setAsideUnreadable();
+    expect(RestoreJournal.pending, isFalse);
+    final kept = Hive.box('feeds').keys
+        .where((k) => '$k'.startsWith(RestoreJournal.quarantinePrefix))
+        .toList();
+    expect(kept, hasLength(1));
+    expect(Hive.box('feeds').get(kept.single), 'garbage');
+    _expectSame(_snapshot(), before);
+    expect(await RestoreJournal.recover(), RestoreRecovery.none);
+  });
+
+  test(
+    'a journal of another version is kept and reported unsupported',
+    () async {
+      await seedUserData();
+      await Hive.box('feeds').put(RestoreJournal.key, {'v': 99, 'whatever': 1});
+      expect(await RestoreJournal.recover(), RestoreRecovery.unsupported);
+      expect(RestoreJournal.pending, isTrue);
+      expect(RestoreRecovery.unsupported.blocksStartup, isTrue);
+    },
+  );
+
+  test('a rollback that fails is reported failed, keeps the record, and a '
+      'retry completes it', () async {
+    await seedUserData();
+    final before = _snapshot();
+    await RestoreJournal.begin();
+    await Hive.box('settings').put('fontSize', 'half-restored');
+    debugRollbackHook = () async =>
+        throw const FileSystemException('disk full (injected)');
+    addTearDown(() => debugRollbackHook = null);
+    final state = await RestoreJournal.recover();
+    expect(state, RestoreRecovery.failed);
+    expect(state.blocksStartup, isTrue);
+    expect(RestoreJournal.pending, isTrue);
+    debugRollbackHook = null;
+    expect(await RestoreJournal.recover(), RestoreRecovery.completed);
+    _expectSame(_snapshot(), before);
+  });
+
+  test('a restore whose rollback fails too is unresolved, not a plain '
+      'failure', () async {
+    await seedUserData();
+    final app = await start();
+    debugRestoreStepHook = (s) async {
+      if (s == RestoreStep.settings) throw StateError('injected');
+    };
+    debugRollbackHook = () async =>
+        throw const FileSystemException('disk full (injected)');
+    addTearDown(() => debugRollbackHook = null);
+    await expectLater(restore(app), throwsA(isA<RestoreUnresolved>()));
+    expect(RestoreJournal.pending, isTrue);
+    debugRollbackHook = null;
+    expect(await RestoreJournal.recover(), RestoreRecovery.completed);
+    await stop(app);
+  });
+
+  test('nothing incompatible runs during a restore (B.3)', () async {
+    await seedUserData();
+    final app = await start();
+    Object? second;
+    bool? reset;
+    bool? cleared;
+    var bookmarksDuring = 0;
+    debugRestoreStepHook = (s) async {
+      if (s != RestoreStep.bookmarks) return;
+      expect(RestoreCoordinator.active, isTrue);
+      try {
+        await restore(app);
+      } catch (e) {
+        second = e;
+      }
+      reset = await app.feed.factoryReset();
+      cleared = await app.feed.clearCache();
+      app.bookmarks.toggleBookmark(_article('during', 'https://a.test/feed'));
+      bookmarksDuring = app.bookmarks.bookmarkedItems.length;
+      // A refresh request is a no-op, not a pass.
+      await app.feed.refreshAll(userInitiated: true);
+      expect(app.feed.isLoading, isFalse);
+    };
+    await restore(app);
+    expect(second, isA<RestoreBusy>());
+    expect(reset, isFalse);
+    expect(cleared, isFalse);
+    expect(bookmarksDuring, 1, reason: 'the toggle was refused');
+    // The refused reset wiped nothing: the user's own data is all there.
+    expect(
+      app.bookmarks.bookmarkedItems.map((b) => b.id),
+      containsAll(['mine', 'g1']),
+    );
+    expect(Hive.box('bookmarks').get('bookmarkedItemIds'), contains('mine'));
+    expect(
+      app.subs.subscriptions.map((s) => s.url),
+      contains('https://a.test/feed'),
+    );
+    expect(RestoreCoordinator.active, isFalse);
+    expect(RestoreJournal.pending, isFalse);
+    await stop(app);
   });
 
   test('a real process killed mid-restore is rolled back at restart', () async {
@@ -402,7 +515,7 @@ void main() {
       isNot(before.bookmarks['bookmarkedItemIds']),
       reason: 'the kill landed after the bookmark write',
     );
-    expect(await RestoreJournal.recover(), isTrue);
+    expect(await RestoreJournal.recover(), RestoreRecovery.completed);
     _expectSame(_snapshot(), before);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

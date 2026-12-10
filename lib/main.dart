@@ -29,6 +29,7 @@ import 'services/desktop_window_service.dart';
 import 'services/feed_backoff.dart';
 import 'services/notification_service.dart';
 import 'services/restore_journal.dart';
+import 'screens/restore_recovery_screen.dart';
 import 'services/shared_links.dart';
 import 'services/widget_update_service.dart';
 import 'models/feed_item.dart';
@@ -77,7 +78,29 @@ void main() async {
   // Before any box is read: an interrupted factory reset finishes first,
   // and a restore cut short by process death is rolled back.
   await installAppLifecycleGate();
-  await RestoreJournal.recover();
+  // An interrupted restore is rolled back before anything reads or writes
+  // the boxes. When that cannot be done (Phase 4 B.1) the app does not
+  // start writable: a later rollback would erase whatever it wrote. A
+  // minimal recovery screen offers a retry instead.
+  startAppAfterRecovery = _startApp;
+  final recovery = await RestoreJournal.recover();
+  if (recovery.blocksStartup) {
+    showRestoreRecovery(recovery);
+    return;
+  }
+  await _startApp();
+}
+
+var _servicesStarted = false;
+
+/// Everything after a resolved restore record: one-time services, then the
+/// app. Called again (app only) after an in-app recovery.
+Future<void> _startApp() async {
+  if (_servicesStarted) {
+    _runMainApp();
+    return;
+  }
+  _servicesStarted = true;
   await _migrateHiveBoxes();
   await NotificationService.instance.init();
 
@@ -122,6 +145,10 @@ void main() async {
   // Ağır işleri arka plana fırlatıyoruz
   _initHeavyServicesInBackground();
 
+  _runMainApp();
+}
+
+void _runMainApp() {
   runApp(
     MultiProvider(
       providers: [

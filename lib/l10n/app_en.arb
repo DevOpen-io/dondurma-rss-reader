@@ -677,5 +677,14 @@
   "appIconRetro": "Retro 8-bit",
   "appIconChangeFailed": "Couldn't change the app icon",
   "appIconNoteAndroid": "The icon changes after you leave the app; your home screen may take a moment to show it.",
-  "appIconNoteMacos": "Changes the Dock icon while the app is open. Finder keeps the classic icon."
+  "appIconNoteMacos": "Changes the Dock icon while the app is open. Finder keeps the classic icon.",
+  "restoreRecoveryTitle": "A backup restore was interrupted",
+  "restoreRecoveryFailed": "The app could not finish undoing an interrupted backup restore. Your data stays as it is and nothing is changed until this is resolved. If the device is low on storage, free some space, then try again.",
+  "restoreRecoveryCorrupted": "The record needed to undo an interrupted backup restore is damaged. Your data may be partly restored. You can keep the data as it is now; the damaged record is set aside, not deleted.",
+  "restoreRecoveryUnsupported": "An interrupted backup restore was recorded by a different version of the app, so this version cannot undo it. Update the app and try again, or keep the data as it is now; the record is set aside, not deleted.",
+  "restoreRecoveryStorage": "The app's storage cannot be read right now. Nothing has been changed. Try again.",
+  "restoreRecoveryRetry": "Try again",
+  "restoreRecoveryKeep": "Keep current data",
+  "restoreRecoveryKeepConfirm": "Keep your data as it is now? The interrupted restore will not be undone.",
+  "restoreInProgress": "Restoring backup…"
 }

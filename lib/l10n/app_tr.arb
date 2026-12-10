@@ -481,5 +481,14 @@
   "appIconRetro": "Retro 8-bit",
   "appIconChangeFailed": "Uygulama simgesi değiştirilemedi",
   "appIconNoteAndroid": "Simge, uygulamadan çıkınca değişir; ana ekranda görünmesi biraz sürebilir.",
-  "appIconNoteMacos": "Uygulama açıkken Dock simgesini değiştirir. Finder klasik simgeyi gösterir."
+  "appIconNoteMacos": "Uygulama açıkken Dock simgesini değiştirir. Finder klasik simgeyi gösterir.",
+  "restoreRecoveryTitle": "Bir yedek geri yükleme yarıda kaldı",
+  "restoreRecoveryFailed": "Uygulama yarıda kalan bir yedek geri yüklemesini geri almayı tamamlayamadı. Verileriniz olduğu gibi duruyor ve bu çözülene kadar hiçbir şey değiştirilmiyor. Cihazda yer azsa biraz yer açıp tekrar deneyin.",
+  "restoreRecoveryCorrupted": "Yarıda kalan geri yüklemeyi geri almak için gereken kayıt bozuk. Verileriniz kısmen geri yüklenmiş olabilir. Verileri şimdiki hâliyle tutabilirsiniz; bozuk kayıt silinmez, bir kenara ayrılır.",
+  "restoreRecoveryUnsupported": "Yarıda kalan geri yükleme uygulamanın başka bir sürümü tarafından kaydedilmiş; bu sürüm onu geri alamıyor. Uygulamayı güncelleyip tekrar deneyin ya da verileri şimdiki hâliyle tutun; kayıt silinmez, bir kenara ayrılır.",
+  "restoreRecoveryStorage": "Uygulamanın depolaması şu anda okunamıyor. Hiçbir şey değiştirilmedi. Tekrar deneyin.",
+  "restoreRecoveryRetry": "Tekrar dene",
+  "restoreRecoveryKeep": "Mevcut verileri koru",
+  "restoreRecoveryKeepConfirm": "Verileriniz şimdiki hâliyle kalsın mı? Yarıda kalan geri yükleme geri alınmayacak.",
+  "restoreInProgress": "Yedek geri yükleniyor…"
 }

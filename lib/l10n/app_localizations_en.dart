@@ -1486,4 +1486,36 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appIconNoteMacos =>
       'Changes the Dock icon while the app is open. Finder keeps the classic icon.';
+
+  @override
+  String get restoreRecoveryTitle => 'A backup restore was interrupted';
+
+  @override
+  String get restoreRecoveryFailed =>
+      'The app could not finish undoing an interrupted backup restore. Your data stays as it is and nothing is changed until this is resolved. If the device is low on storage, free some space, then try again.';
+
+  @override
+  String get restoreRecoveryCorrupted =>
+      'The record needed to undo an interrupted backup restore is damaged. Your data may be partly restored. You can keep the data as it is now; the damaged record is set aside, not deleted.';
+
+  @override
+  String get restoreRecoveryUnsupported =>
+      'An interrupted backup restore was recorded by a different version of the app, so this version cannot undo it. Update the app and try again, or keep the data as it is now; the record is set aside, not deleted.';
+
+  @override
+  String get restoreRecoveryStorage =>
+      'The app\'s storage cannot be read right now. Nothing has been changed. Try again.';
+
+  @override
+  String get restoreRecoveryRetry => 'Try again';
+
+  @override
+  String get restoreRecoveryKeep => 'Keep current data';
+
+  @override
+  String get restoreRecoveryKeepConfirm =>
+      'Keep your data as it is now? The interrupted restore will not be undone.';
+
+  @override
+  String get restoreInProgress => 'Restoring backup…';
 }

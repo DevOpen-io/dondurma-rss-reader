@@ -11,6 +11,7 @@ import '../models/feed_item.dart';
 import '../models/feed_subscription.dart';
 import '../models/refresh_progress.dart';
 import '../models/saved_search.dart';
+import '../services/restore_coordinator.dart';
 import '../services/article_identity.dart';
 import '../services/feed_backoff.dart';
 import '../services/app_reset_service.dart';
@@ -1504,6 +1505,9 @@ class FeedProvider extends ChangeNotifier {
   }) async {
     await _initialization;
     if (_disposed || subscriptionProvider == null) return;
+    // A restore's rollback would erase what a pass writes meanwhile
+    // (read marks); its timers and connectivity triggers simply skip.
+    if (RestoreCoordinator.active) return;
 
     if (_isSyncing) {
       // An automatic pass may skip feeds whose own interval is not up; a
@@ -2031,12 +2035,29 @@ class FeedProvider extends ChangeNotifier {
     unawaited(_refreshArticleStatuses());
   }
 
+  /// Drains work that writes the keys a restore rolls back: the running
+  /// refresh pass (new ones are refused while [RestoreCoordinator.active])
+  /// and the queued list-snapshot writes. Read marks are flushed so the
+  /// restore journals their current value.
+  Future<void> quiesceForRestore() async {
+    while (_isSyncing) {
+      try {
+        await (_refreshWaiter ??= Completer<void>()).future;
+      } catch (_) {
+        // A failed pass is still over.
+      }
+    }
+    await _saveChain;
+    await flushReadStates();
+  }
+
   /// Clears all cached offline articles — temp membership included (#40):
   /// records keep other owners and contents; the sweep reclaims the bytes
   /// that lose their last owner. Returns false when a temp claim could not
   /// be durably removed (even after the pass's retry): the caller must not
   /// report the cache as cleared.
   Future<bool> clearCache() async {
+    if (RestoreCoordinator.active) return false;
     _cacheGeneration++;
     _refreshPublishTimer?.cancel();
     _refreshPublishTimer = null;
@@ -2102,6 +2123,8 @@ class FeedProvider extends ChangeNotifier {
   /// a lifecycle gate the wipe is a journaled reset: a failure leaves it
   /// pending, so no new work starts until startup recovery finishes it.
   Future<bool> factoryReset() async {
+    // A restore's rollback would put the wiped data back.
+    if (RestoreCoordinator.active) return false;
     final outcome = await AppResetService.start(
       _gate,
       [(AppResetService.feeds, wipeStorageForReset)],

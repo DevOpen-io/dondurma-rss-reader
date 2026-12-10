@@ -10,15 +10,21 @@ import '../utils/platform_caps.dart';
 ///
 /// The sheet draws the platform drag handle itself, so [child] never paints
 /// one — a hand-drawn grabber would also show up inside the desktop dialog.
+///
+/// [dismissible] false: neither a tap outside nor a drag closes it (wrap
+/// [child] in a `PopScope` to also refuse the back gesture); the caller
+/// pops it.
 Future<T?> showAdaptiveSheet<T>(
   BuildContext context,
   Widget child, {
   double maxWidth = 560,
   bool showDragHandle = true,
+  bool dismissible = true,
 }) {
   if (PlatformCaps.isDesktop) {
     return showDialog<T>(
       context: context,
+      barrierDismissible: dismissible,
       builder: (context) {
         final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
         return Dialog(
@@ -41,7 +47,9 @@ Future<T?> showAdaptiveSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: showDragHandle,
+    isDismissible: dismissible,
+    enableDrag: dismissible,
+    showDragHandle: showDragHandle && dismissible,
     builder: (_) => child,
   );
 }

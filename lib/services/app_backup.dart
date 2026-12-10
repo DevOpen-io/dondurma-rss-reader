@@ -16,6 +16,7 @@ import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
 import '../utils/platform_caps.dart';
 import 'device_files.dart';
+import 'restore_coordinator.dart';
 import 'restore_journal.dart';
 
 /// The JSON document of a whole-app backup (#65): subscriptions with their
@@ -89,6 +90,25 @@ Future<RestoreSummary> restoreAppBackup(
   required FeedProvider feed,
 }) async {
   final backup = _parse(json);
+  return RestoreCoordinator.run(
+    quiesce: feed.quiesceForRestore,
+    body: () => _restore(
+      backup,
+      settings: settings,
+      subscriptions: subscriptions,
+      bookmarks: bookmarks,
+      feed: feed,
+    ),
+  );
+}
+
+Future<RestoreSummary> _restore(
+  _Backup backup, {
+  required SettingsProvider settings,
+  required SubscriptionProvider subscriptions,
+  required BookmarkProvider bookmarks,
+  required FeedProvider feed,
+}) async {
   // Durable before the first write; when it cannot be written nothing
   // changed.
   await RestoreJournal.begin();
@@ -125,22 +145,34 @@ Future<RestoreSummary> restoreAppBackup(
   } catch (error) {
     if (!committed.isCompleted) committed.complete(false);
     if (debugSimulateCrashOnRestoreFailure) rethrow;
-    try {
-      await RestoreJournal.rollback();
-    } catch (rollbackError) {
-      // The journal stays; the next start rolls back.
-      debugPrint(
-        'Restore rollback failed, retried at next start: '
-        '$rollbackError',
-      );
+    var rolledBack = false;
+    for (var attempt = 0; attempt < 2 && !rolledBack; attempt++) {
+      try {
+        await RestoreJournal.rollback();
+        rolledBack = true;
+      } catch (_) {
+        debugPrint('Restore rollback failed (attempt ${attempt + 1})');
+      }
     }
     // Memory follows storage: whatever the boxes hold now.
     settings.reloadFromStorage();
     subscriptions.reloadFromStorage();
     bookmarks.reloadFromStorage();
     feed.reloadReadStateFromStorage();
+    // Half-restored boxes with a record still present: the app must not go
+    // on writing them — a later rollback would erase those writes.
+    if (!rolledBack) throw const RestoreUnresolved();
     rethrow;
   }
+}
+
+/// A failed restore whose rollback failed too: the boxes are half restored
+/// and the record stays. The app must stop writing and resolve it
+/// (RestoreJournal.recover) before going on.
+class RestoreUnresolved implements Exception {
+  const RestoreUnresolved();
+  @override
+  String toString() => 'RestoreUnresolved';
 }
 
 /// Persistence boundaries of [restoreAppBackup], for fault injection.

@@ -56,22 +56,16 @@ abstract final class RestoreJournal {
   static Future<void> commit() => _feeds.delete(key);
 
   /// Puts back the recorded state and removes the record. False when there
-  /// is nothing to roll back. A record this version cannot read is logged
-  /// and removed without touching the boxes — it holds nothing usable, and
-  /// the current data stays as it is.
+  /// is nothing to roll back. A record this build cannot read is never
+  /// removed or acted on: it throws [RestoreJournalUnreadable] and stays.
   static Future<bool> rollback() async {
     final feeds = _feeds;
     final raw = feeds.get(key);
     if (raw == null) return false;
-    if (raw is! Map ||
-        raw['v'] != _version ||
-        raw['settings'] is! Map ||
-        raw['bookmarks'] is! Map ||
-        raw['feeds'] is! Map) {
-      debugPrint('RestoreJournal: unreadable record dropped; data unchanged');
-      await feeds.delete(key);
-      return false;
-    }
+    final problem = _problemOf(raw);
+    if (problem != null) throw RestoreJournalUnreadable(problem);
+    raw as Map;
+    await debugRollbackHook?.call();
     for (final name in const ['settings', 'bookmarks']) {
       final box = Hive.box(name);
       await box.clear();
@@ -89,19 +83,126 @@ abstract final class RestoreJournal {
     return true;
   }
 
-  /// Entry-point recovery (UI and background isolates), after the boxes
-  /// open and before anything reads them: rolls back a restore that
-  /// process death cut short. Returns whether it rolled one back.
-  static Future<bool> recover() async {
-    if (!pending) return false;
+  /// Why [raw] cannot be rolled back, or null when it can.
+  static RestoreRecovery? _problemOf(Object? raw) {
+    if (raw is Map && raw['v'] is int && raw['v'] != _version) {
+      return RestoreRecovery.unsupported;
+    }
+    if (raw is! Map ||
+        raw['v'] != _version ||
+        raw['settings'] is! Map ||
+        raw['bookmarks'] is! Map ||
+        raw['feeds'] is! Map) {
+      return RestoreRecovery.corrupted;
+    }
+    return null;
+  }
+
+  /// Entry-point recovery (UI isolate), after the boxes open and before
+  /// anything reads them: rolls back a restore that process death cut
+  /// short. Only [RestoreRecovery.none] and [RestoreRecovery.completed]
+  /// allow normal startup ([RestoreRecovery.blocksStartup]); otherwise the
+  /// record stays and the data must not be written until it is resolved —
+  /// a later rollback would erase whatever was written meanwhile.
+  static Future<RestoreRecovery> recover() async {
+    final Object? raw;
     try {
-      final rolledBack = await rollback();
-      if (rolledBack) debugPrint('RestoreJournal: interrupted restore undone');
-      return rolledBack;
+      if (!pending) return RestoreRecovery.none;
+      raw = _feeds.get(key);
     } catch (error) {
-      // The record stays: the next start tries again.
-      debugPrint('RestoreJournal: recovery failed, will retry: $error');
-      return false;
+      debugPrint('RestoreJournal: storage unavailable');
+      return RestoreRecovery.storageUnavailable;
+    }
+    final problem = _problemOf(raw);
+    if (problem != null) {
+      debugPrint(
+        'RestoreJournal: record kept, cannot be read (${problem.name})',
+      );
+      return problem;
+    }
+    try {
+      await rollback();
+      debugPrint('RestoreJournal: interrupted restore undone');
+      return RestoreRecovery.completed;
+    } catch (error) {
+      // The record stays: a retry, or the next start, tries again.
+      debugPrint('RestoreJournal: recovery failed');
+      return RestoreRecovery.failed;
     }
   }
+
+  /// How a non-UI isolate must treat the boxes: [RestoreRecovery.pending]
+  /// while a record exists (a restore runs in the app, or awaits recovery
+  /// there) — never read or write the restored keys then.
+  static RestoreRecovery get status {
+    try {
+      return pending ? RestoreRecovery.pending : RestoreRecovery.none;
+    } catch (_) {
+      return RestoreRecovery.storageUnavailable;
+    }
+  }
+
+  /// The user's explicit choice to keep the current data when the record
+  /// cannot be read ([RestoreRecovery.corrupted] or
+  /// [RestoreRecovery.unsupported]). The record is not deleted: it moves to
+  /// a quarantine key (evidence for support, never read by the app) and the
+  /// boxes stay exactly as they are. Never called automatically.
+  static Future<void> setAsideUnreadable() async {
+    final feeds = _feeds;
+    final raw = feeds.get(key);
+    if (raw == null) return;
+    if (_problemOf(raw) == null) {
+      throw StateError('A readable record is rolled back, not set aside');
+    }
+    await feeds.put(
+      '$quarantinePrefix${DateTime.now().toUtc().microsecondsSinceEpoch}',
+      raw,
+    );
+    await feeds.delete(key);
+  }
+
+  /// Keys under which set-aside records are kept.
+  static const quarantinePrefix = 'restoreJournalQuarantine.';
 }
+
+/// Outcome of [RestoreJournal.recover] (and [RestoreJournal.status]).
+enum RestoreRecovery {
+  /// No record: nothing was interrupted.
+  none,
+
+  /// An interrupted restore was rolled back; the record is gone.
+  completed,
+
+  /// A record exists and this isolate must not touch the restored keys
+  /// (non-UI isolates; the app resolves it).
+  pending,
+
+  /// The rollback failed (e.g. storage full or unwritable); the record
+  /// stays and a retry may succeed.
+  failed,
+
+  /// The record cannot be read; it stays (never deleted automatically).
+  corrupted,
+
+  /// The record was written by another version of the app; it stays.
+  unsupported,
+
+  /// The boxes could not be read at all.
+  storageUnavailable;
+
+  /// Normal writable startup is unsafe.
+  bool get blocksStartup =>
+      this != none && this != completed && this != pending;
+}
+
+/// A restore record this build cannot roll back.
+class RestoreJournalUnreadable implements Exception {
+  const RestoreJournalUnreadable(this.reason);
+  final RestoreRecovery reason;
+  @override
+  String toString() => 'RestoreJournalUnreadable(${reason.name})';
+}
+
+/// Test seam: runs before a rollback writes; throwing fails it there.
+@visibleForTesting
+Future<void> Function()? debugRollbackHook;
