@@ -20,6 +20,97 @@ final class LifecycleResetPending implements Exception {
   String toString() => 'LifecycleResetPending';
 }
 
+/// The isolate's gate could not be opened (lock timeout, unreadable
+/// journal, storage directory unavailable). Work fails closed exactly as
+/// during a pending reset — every existing [LifecycleResetPending] handler
+/// treats it as "this work is void".
+final class LifecycleUnavailable extends LifecycleResetPending {
+  LifecycleUnavailable(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => 'LifecycleUnavailable: $cause';
+}
+
+/// Installed instead of running ungated when the real gate cannot open:
+/// every operation fails closed with [LifecycleUnavailable] until a later
+/// attempt opens the real gate (at most every [retryAfter]); from then on
+/// it delegates to it. Nothing publishes while protection is missing.
+final class UnavailableLifecycleGate implements LifecycleGate {
+  UnavailableLifecycleGate(
+    this._open,
+    this.lastError, {
+    this.retryAfter = const Duration(seconds: 30),
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now {
+    _nextAttempt = _now().add(retryAfter);
+  }
+
+  final Future<LifecycleGate> Function() _open;
+  final Duration retryAfter;
+  final DateTime Function() _now;
+  late DateTime _nextAttempt;
+  LifecycleGate? _real;
+  Future<LifecycleGate?>? _opening;
+
+  /// Why the gate is (still) unavailable.
+  Object lastError;
+
+  /// Whether the real gate has opened since.
+  bool get recovered => _real != null;
+
+  Future<LifecycleGate> _gate() async {
+    // Concurrent callers share one attempt. The slot is cleared when the
+    // attempt's future completes (a listener, so after it was stored).
+    final real =
+        _real ??
+        await (_opening ??= _attempt().whenComplete(() => _opening = null));
+    if (real == null) throw LifecycleUnavailable(lastError);
+    return real;
+  }
+
+  Future<LifecycleGate?> _attempt() async {
+    if (_now().isBefore(_nextAttempt)) return null;
+    try {
+      return _real = await _open();
+    } catch (error) {
+      lastError = error;
+      _nextAttempt = _now().add(retryAfter);
+      return null;
+    }
+  }
+
+  @override
+  Future<LifecycleTicket> beginWork() async => (await _gate()).beginWork();
+
+  @override
+  Future<T> withPublication<T>(
+    LifecycleTicket ticket,
+    Future<T> Function() action,
+  ) async => (await _gate()).withPublication(ticket, action);
+
+  @override
+  Future<LifecycleReset> beginReset({
+    required List<String> cleanupStages,
+  }) async => (await _gate()).beginReset(cleanupStages: cleanupStages);
+
+  @override
+  Future<void> performCleanupStage(
+    LifecycleReset reset,
+    String stage,
+    Future<void> Function() action,
+  ) async => (await _gate()).performCleanupStage(reset, stage, action);
+
+  @override
+  Future<void> completeReset(LifecycleReset reset) async =>
+      (await _gate()).completeReset(reset);
+
+  @override
+  Future<void> recoverPendingReset({
+    required Map<String, Future<void> Function()> cleanupStages,
+  }) async => (await _gate()).recoverPendingReset(cleanupStages: cleanupStages);
+}
+
 bool isLifecycleNonce(Object? value) =>
     value is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
 

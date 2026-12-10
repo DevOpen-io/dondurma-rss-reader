@@ -861,6 +861,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'El restablecimiento se completó, pero algunos datos sin conexión no se pudieron borrar. Se limpiarán automáticamente más tarde.';
 
   @override
+  String get factoryResetNotStarted =>
+      'No se pudo iniciar el restablecimiento. No se borró nada; inténtalo de nuevo.';
+
+  @override
+  String get lifecycleProtectionUnavailable =>
+      'No se pudo iniciar la protección del almacenamiento. La actualización y el guardado sin conexión están en pausa hasta que se recupere; tus datos no cambiaron.';
+
+  @override
   String get articleStatusReadyInCache => 'Listo en caché';
 
   @override

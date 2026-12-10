@@ -390,9 +390,42 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         // skeletonizer still reads the legacy Material theme.
         // ignore: deprecated_member_use
         child: MaterialUiCompatibilityBridge(
-          child: child ?? const SizedBox.shrink(),
+          child: _LifecycleProtectionNotice(
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Says once per launch, when the lifecycle gate could not open, why
+/// refreshing and offline saving are paused (they fail closed until it
+/// opens).
+class _LifecycleProtectionNotice extends StatefulWidget {
+  const _LifecycleProtectionNotice({required this.child});
+  final Widget child;
+
+  @override
+  State<_LifecycleProtectionNotice> createState() =>
+      _LifecycleProtectionNoticeState();
+}
+
+class _LifecycleProtectionNoticeState
+    extends State<_LifecycleProtectionNotice> {
+  @override
+  void initState() {
+    super.initState();
+    if (!lifecycleProtectionUnavailable) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showAppToast(
+        AppLocalizations.of(context).lifecycleProtectionUnavailable,
+        type: AppToastType.error,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

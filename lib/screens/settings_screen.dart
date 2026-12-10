@@ -1073,19 +1073,28 @@ class SettingsScreen extends StatelessWidget {
 
               // One journaled reset: the intent is durable before anything
               // is deleted, and an interrupted reset finishes at next start.
-              feeds.discardStateForReset();
-              final bool wiped = await AppResetService.run(
+              // In-memory state is dropped only once it is durable.
+              final outcome = await AppResetService.start(
                 LifecycleGate.current,
                 AppResetService.appStages(
                   feedStorage: feeds.wipeStorageForReset,
                 ),
+                onStarted: feeds.discardStateForReset,
               );
+              if (outcome == ResetOutcome.notStarted) {
+                // Nothing was deleted: keep every provider as it is.
+                showAppToast(
+                  l10n.factoryResetNotStarted,
+                  type: AppToastType.error,
+                );
+                return;
+              }
               // Storage is empty now; providers reload their memory state.
               await bookmarks.factoryReset();
               subs.reloadAfterReset();
               feeds.finishReset();
               await settings.factoryReset();
-              if (!wiped) {
+              if (outcome == ResetOutcome.pending) {
                 // The sidecar wipe failed — durable claims may persist
                 // until the next reconcile. Say so instead of claiming a
                 // clean erase (#40).

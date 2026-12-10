@@ -406,6 +406,8 @@
   "factoryResetConfirmDesc": "Permanently erases feeds and folders, bookmarks with their saved text and images, settings, history, pending downloads, widget and notification content, and in-app browser sessions — site logins may be signed out. Operating-system permissions, widget placement, the external browser, and exported files are not affected. This cannot be undone.",
   "factoryResetSuccess": "All data and settings have been erased.",
   "factoryResetPartialError": "Reset completed, but some offline data could not be erased. It will be cleaned up automatically later.",
+  "factoryResetNotStarted": "Couldn't start the reset. Nothing was deleted; try again.",
+  "lifecycleProtectionUnavailable": "Storage protection couldn't start. Refreshing and offline saving are paused until it recovers; your data is unchanged.",
   "articleStatusReadyInCache": "Ready in cache",
   "articleStatusSavedCopyReady": "Saved copy ready",
   "articleStatusTextSaved": "Text saved",

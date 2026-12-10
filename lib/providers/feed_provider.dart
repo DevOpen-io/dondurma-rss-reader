@@ -2063,12 +2063,15 @@ class FeedProvider extends ChangeNotifier {
   /// a lifecycle gate the wipe is a journaled reset: a failure leaves it
   /// pending, so no new work starts until startup recovery finishes it.
   Future<bool> factoryReset() async {
-    discardStateForReset();
-    final wiped = await AppResetService.run(_gate, [
-      (AppResetService.feeds, wipeStorageForReset),
-    ]);
-    finishReset();
-    return wiped;
+    final outcome = await AppResetService.start(
+      _gate,
+      [(AppResetService.feeds, wipeStorageForReset)],
+      // Only once the reset is durable: a reset that cannot begin deletes
+      // nothing, so the loaded state stays as it is.
+      onStarted: discardStateForReset,
+    );
+    if (outcome != ResetOutcome.notStarted) finishReset();
+    return outcome == ResetOutcome.completed;
   }
 
   /// In-memory half of a reset, run BEFORE the storage stages: voids every

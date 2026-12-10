@@ -843,6 +843,14 @@ class AppLocalizationsTr extends AppLocalizations {
       'Sıfırlama tamamlandı ancak bazı çevrimdışı veriler silinemedi. Daha sonra otomatik olarak temizlenecek.';
 
   @override
+  String get factoryResetNotStarted =>
+      'Sıfırlama başlatılamadı. Hiçbir şey silinmedi; yeniden deneyin.';
+
+  @override
+  String get lifecycleProtectionUnavailable =>
+      'Depolama koruması başlatılamadı. Yenileme ve çevrimdışı kaydetme düzelene kadar duraklatıldı; verileriniz değişmedi.';
+
+  @override
   String get articleStatusReadyInCache => 'Önbellekte hazır';
 
   @override

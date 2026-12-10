@@ -850,6 +850,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Reset completed, but some offline data could not be erased. It will be cleaned up automatically later.';
 
   @override
+  String get factoryResetNotStarted =>
+      'Couldn\'t start the reset. Nothing was deleted; try again.';
+
+  @override
+  String get lifecycleProtectionUnavailable =>
+      'Storage protection couldn\'t start. Refreshing and offline saving are paused until it recovers; your data is unchanged.';
+
+  @override
   String get articleStatusReadyInCache => 'Ready in cache';
 
   @override

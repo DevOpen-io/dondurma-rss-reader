@@ -22,42 +22,66 @@ abstract final class AppResetService {
   /// The full app reset, in the settings-screen order.
   static const allStages = [bookmarks, subscriptions, feeds, settings];
 
-  /// Runs [stages] (name → action) under [gate]. Ungated (null) runs them in
-  /// order. Returns false when a stage failed: the reset then stays pending
-  /// and blocks new work until [recover] completes it.
+  /// [start] reporting only whether the reset completed.
   static Future<bool> run(
     LifecycleGate? gate,
     List<(String, Future<void> Function())> stages,
-  ) async {
+  ) async => await start(gate, stages) == ResetOutcome.completed;
+
+  /// Runs [stages] (name → action) under [gate] as one journaled reset.
+  ///
+  /// [onStarted] runs once the reset intent is durable and before the
+  /// first stage deletes anything — callers drop their in-memory state
+  /// there, never earlier: when the reset cannot even begin (the gate is
+  /// unavailable, the journal cannot be written), nothing was deleted and
+  /// [ResetOutcome.notStarted] tells the caller to keep everything as it
+  /// is. A stage that fails after the start leaves the reset
+  /// [ResetOutcome.pending]: new work stays blocked and [recover] finishes
+  /// it at the next start. Ungated (null, unit tests) runs the stages in
+  /// order; a failure there is reported as pending.
+  static Future<ResetOutcome> start(
+    LifecycleGate? gate,
+    List<(String, Future<void> Function())> stages, {
+    void Function()? onStarted,
+  }) async {
     if (gate == null) {
+      onStarted?.call();
       try {
         for (final (_, action) in stages) {
           await action();
         }
-        return true;
+        return ResetOutcome.completed;
       } catch (error) {
         debugPrint('AppResetService: reset stage failed: $error');
-        return false;
+        return ResetOutcome.pending;
       }
     }
+    final names = [for (final (name, _) in stages) name];
+    LifecycleReset reset;
     try {
-      final names = [for (final (name, _) in stages) name];
-      LifecycleReset reset;
       try {
         reset = await gate.beginReset(cleanupStages: names);
+      } on LifecycleUnavailable {
+        rethrow;
       } on LifecycleResetPending {
         // An earlier reset never finished: complete it, then start this one.
         await recover(gate);
         reset = await gate.beginReset(cleanupStages: names);
       }
+    } catch (error) {
+      debugPrint('AppResetService: reset could not start: $error');
+      return ResetOutcome.notStarted;
+    }
+    onStarted?.call();
+    try {
       for (final (name, action) in stages) {
         await gate.performCleanupStage(reset, name, action);
       }
       await gate.completeReset(reset);
-      return true;
+      return ResetOutcome.completed;
     } catch (error) {
       debugPrint('AppResetService: reset left pending: $error');
-      return false;
+      return ResetOutcome.pending;
     }
   }
 
@@ -107,4 +131,17 @@ abstract final class AppResetService {
       throw StateError('Feed sidecar wipe failed');
     }
   }
+}
+
+/// How a factory reset ended; see [AppResetService.start].
+enum ResetOutcome {
+  /// Every stage ran and the reset is acknowledged.
+  completed,
+
+  /// The reset began (its intent is durable) but a stage failed; it stays
+  /// pending, blocks new work and is finished at the next start.
+  pending,
+
+  /// The reset could not begin; nothing was deleted.
+  notStarted,
 }

@@ -1597,6 +1597,18 @@ abstract class AppLocalizations {
   /// **'Reset completed, but some offline data could not be erased. It will be cleaned up automatically later.'**
   String get factoryResetPartialError;
 
+  /// No description provided for @factoryResetNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start the reset. Nothing was deleted; try again.'**
+  String get factoryResetNotStarted;
+
+  /// No description provided for @lifecycleProtectionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage protection couldn\'t start. Refreshing and offline saving are paused until it recovers; your data is unchanged.'**
+  String get lifecycleProtectionUnavailable;
+
   /// No description provided for @articleStatusReadyInCache.
   ///
   /// In en, this message translates to:
