@@ -6,11 +6,11 @@ Bu dosya, Phase 4 görev metnini (kullanıcının verdiği hâliyle, birebir) ve
 
 Durum: `[ ]` yapılmadı · `[~]` sürüyor · `[x]` bitti · `[!]` engellendi / doğrulanamadı (nedeni yanında)
 
-1. [ ] Sekiz commit'i incele ve `feat/technical-hardening`'e push et (`b04b789..9c5b555`)
-2. [ ] Dalın CI'ını tam commit'te doğrula
-3. [ ] Journal kurtarma (A.3), restore (B), regex (C) doğruluk işleri
+1. [x] Sekiz commit'i incele ve `feat/technical-hardening`'e push et (`b04b789..9c5b555`)
+2. [x] Dalın CI'ını tam commit'te doğrula
+3. [x] Journal kurtarma + adillik `f5c81c1`; restore (B) `5f1d5d3`; regex (C) `f92ee6e`
 4. [ ] Kalan kritik yaşam döngüsü düzeltmeleri (D)
-5. [ ] Native kilidi erişilebilir platformlarda doğrula
+5. [~] Native kilidi erişilebilir platformlarda doğrula
 6. [ ] Karşılaştırılabilir depolama benchmark'ları (E.2, J)
 7. [ ] SQLite ve Drift prototipleri (E.3)
 8. [ ] Kanıta dayalı mimari seçimi, ADR-003
@@ -26,7 +26,12 @@ Yetki sınırları (özet; tam metin aşağıda): main'e merge yok, force push y
 
 ## İlerleme notları
 
-(boş)
+- `9c5b555` push edildi. Desktop CI 48649739744: Windows ve macOS journal/native kilit testleri SUCCESS, Linux SUCCESS. Branch verification 48649731208: iOS unsigned SUCCESS; Android ilk denemede Gradle ağ hatası (eklenti deposu), yeniden çalıştırıldı.
+- A.3 + A.1: `f5c81c1`. Gerçek SIGKILL döngüsü 20/20 (`benchmarks/phase4/kill_loop_20_rounds.txt`).
+- `9c5b555` CI tamamen yeşil: Android JDK 17 (yeniden çalıştırmada), iOS unsigned, Desktop Windows/macOS/Linux + analyze-test.
+- B: kurtarma durumları, kurtarma ekranı, `RestoreCoordinator`. `factoryReset` koruması bu test düzeneğinde gözlemlenemiyor (sıfırlama düzenekte veriyi silmeden önce hata veriyor); yalnız kod incelemesiyle doğrulandı.
+- C: regex; C.5 bedeli `benchmarks/phase4/regex_worker_vs_sync.json`.
+- A.1 adillik testi: düzeltilmiş 10/10; bayatlık beklemesi kaldırılınca 2/10 geçiyor (güçlü yakalama); kuyruk devri turu kaldırılınca 8/10 geçiyor (zayıf yakalama).
 
 ## Görev metni (birebir)
 
