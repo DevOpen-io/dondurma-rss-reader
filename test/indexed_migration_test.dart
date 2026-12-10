@@ -1,0 +1,241 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ice_cream_rss_reader/services/archive_journal.dart';
+import 'package:ice_cream_rss_reader/services/article_identity.dart';
+import 'package:ice_cream_rss_reader/services/article_record_store.dart';
+import 'package:ice_cream_rss_reader/services/indexed_archive.dart';
+import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+
+/// Phase 4 G: migration from the journaled archive (and, through it, from
+/// v2/v1) to the indexed archive.
+void main() {
+  late Directory dir;
+  String base() => '${dir.path}/feeds.hive';
+  File v3() => File('${base()}.article-archive.v3.json');
+  File v3log() => File('${v3().path}.log');
+  File v2() => File('${base()}.article-archive.v2.json');
+  File db() => File('${base()}.article-archive.db');
+  const feed = 'https://migrate.test/feed';
+  ArticleRef ref(String id) => ArticleRef(feed, id);
+
+  ArticleRecordStore journal() => ArticleRecordStore(
+    KernelLockedArchivePersistence(stateFile: v3()),
+    previous: FileObservedArticlePersistence(stateFile: v2()),
+    legacy: FileObservedArticlePersistence(
+      stateFile: File('${base()}.article-archive.json'),
+    ),
+  );
+
+  ArticleRecordStore indexed({int? freeBytes}) =>
+      ArticleRecordStore.migratingTo(
+        IndexedArchive(path: db().path, debugFreeBytes: freeBytes),
+        journal: journal(),
+        journalBase: v3().path,
+      );
+
+  ArticleRecord record(int i) => ArticleRecord(
+    id: 'id$i',
+    feedUrl: feed,
+    title: 'Title $i ğüşçö',
+    body: i % 7 == 0 ? null : 'Body $i ${'çevrimdışı ' * (i % 40)}',
+    owners: {i.isEven ? 'bookmark' : 'tempCache'},
+    generation: 1 + i % 3,
+    tombstoned: i % 11 == 0,
+    attempts: i % 4,
+  );
+
+  /// Everything a store holds, comparable across backends.
+  Future<Map<String, Object?>> contents(ArticleRecordStore s) async {
+    final gc = await s.listRecordsForGc();
+    expect(gc.clean, isTrue);
+    final records = <String, Object?>{};
+    for (final r in gc.records) {
+      // Lists may leave bodies out: read each whole.
+      records[ArticleRef(r.feedUrl, r.id).key] = (await s.read(
+        ArticleRef(r.feedUrl, r.id),
+      ))!.toJson();
+    }
+    return {
+      'records': records,
+      'withBody': (gc.withBody.map((r) => r.key).toList()..sort()),
+      'seen': {
+        for (final e in (await s.allFirstSeen()).entries)
+          e.key.key: e.value.toIso8601String(),
+      },
+      'epoch': await s.currentEpoch(),
+    };
+  }
+
+  /// A v3 archive with a snapshot AND log frames on top of it: patches,
+  /// replaces, deletes, stamps.
+  Future<Map<String, Object?>> seedV3(int n) async {
+    final j = ArticleRecordStore(
+      KernelLockedArchivePersistence(stateFile: v3()),
+      compactAfterLogBytes: 1 << 40,
+    );
+    for (var i = 0; i < n; i++) {
+      await j.write(record(i));
+    }
+    // Fold what we have into the snapshot, then keep a log on top.
+    final compacting = ArticleRecordStore(
+      KernelLockedArchivePersistence(stateFile: v3()),
+      compactAfterLogBytes: 0,
+    );
+    await compacting.recordFirstSeen(ref('id0'), DateTime.utc(2026, 1, 2));
+    await j.mutate(ref('id1'), (c) => c!.copyWith(attempts: 9));
+    await j.deleteRecord(ref('id2'));
+    await j.write(record(n + 1));
+    await j.recordFirstSeen(ref('id3'), DateTime.utc(2026, 2, 3));
+    await j.bumpEpoch();
+    expect(v3log().lengthSync(), greaterThan(journalHeader(1).length));
+    return contents(journal());
+  }
+
+  setUp(() => dir = Directory.systemTemp.createTempSync('indexed_migration_'));
+  tearDown(() {
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
+  test('no archive at all: an empty database, nothing else', () async {
+    final s = indexed();
+    expect(await s.listRecords(), isEmpty);
+    expect(await s.write(record(1)), StoreWriteResult.applied);
+    expect(db().existsSync(), isTrue);
+    expect(v3().existsSync(), isFalse);
+  });
+
+  test('a v3 snapshot with a log migrates exactly; the source goes', () async {
+    final before = await seedV3(60);
+    final s = indexed();
+    expect(await contents(s), before);
+    expect(v3().existsSync(), isFalse);
+    expect(v3log().existsSync(), isFalse);
+    // And it is the store from now on: a write lands and a reopen sees it.
+    expect(
+      await s.mutate(ref('id1'), (c) => c!.copyWith(attempts: 2)),
+      StoreWriteResult.applied,
+    );
+    expect((await indexed().read(ref('id1')))!.attempts, 2);
+  });
+
+  test('a larger archive (2,000 records with bodies)', () async {
+    final before = await seedV3(2000);
+    expect(await contents(indexed()), before);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a v2 archive goes through the journal migration first', () async {
+    v2().writeAsStringSync(
+      jsonEncode({
+        'schema': 2,
+        'records': {
+          for (var i = 0; i < 20; i++) ref('id$i').key: record(i).toJson(),
+        },
+        'seen': {ref('id4').key: '2026-03-01T00:00:00.000Z'},
+        'quarantine': <String, dynamic>{},
+        'epoch': 5,
+      }),
+    );
+    final s = indexed();
+    final after = await contents(s);
+    expect((after['records'] as Map), hasLength(20));
+    expect(after['epoch'], 5);
+    expect((after['seen'] as Map), hasLength(1));
+    expect(v3().existsSync(), isFalse);
+    final v2left = jsonDecode(v2().readAsStringSync()) as Map;
+    expect(v2left['records'] as Map, isEmpty);
+  });
+
+  test('a damaged source fails the migration: nothing activates, the '
+      'source is kept, the store fails closed and retries', () async {
+    await seedV3(10);
+    final bytes = v3log().readAsBytesSync();
+    bytes[bytes.length - 3] ^= 0xff; // a complete frame gone bad
+    v3log().writeAsBytesSync(bytes);
+    final s = indexed();
+    expect(await s.read(ref('id1')), isNull);
+    expect(await s.write(record(99)), StoreWriteResult.failed);
+    expect(db().existsSync(), isFalse);
+    expect(v3log().readAsBytesSync(), bytes);
+  });
+
+  test('too little free space refuses before writing anything', () async {
+    await seedV3(10);
+    final s = indexed(freeBytes: 0);
+    expect(await s.read(ref('id1')), isNull);
+    expect(db().existsSync(), isFalse);
+    expect(File('${db().path}.migrating').existsSync(), isFalse);
+    expect(v3().existsSync(), isTrue);
+  });
+
+  test('a migration that died part way starts over from the source', () async {
+    final before = await seedV3(30);
+    // A dead attempt's half-built database.
+    File('${db().path}.migrating').writeAsStringSync('half a database');
+    expect(await contents(indexed()), before);
+    expect(File('${db().path}.migrating').existsSync(), isFalse);
+  });
+
+  test('activated but the source not yet removed: it is removed, and the '
+      'database (not the stale source) is the truth', () async {
+    final before = await seedV3(20);
+    final kept = v3().readAsBytesSync();
+    final keptLog = v3log().readAsBytesSync();
+    final s = indexed();
+    expect(await contents(s), before);
+    await s.mutate(ref('id1'), (c) => c!.copyWith(attempts: 3));
+    // Simulate the death between the rename and the source removal.
+    v3().writeAsBytesSync(kept);
+    v3log().writeAsBytesSync(keptLog);
+    final again = indexed();
+    expect((await again.read(ref('id1')))!.attempts, 3);
+    expect(v3().existsSync(), isFalse);
+  });
+
+  test('migration runs once; a second open is a no-op', () async {
+    final before = await seedV3(15);
+    expect(await contents(indexed()), before);
+    expect(await contents(indexed()), before);
+  });
+
+  test(
+    'two isolates migrating at once end with one verified database',
+    () async {
+      final before = await seedV3(200);
+      final path = dir.path;
+      final other = Isolate.run(() async {
+        final b = '$path/feeds.hive';
+        final s = ArticleRecordStore.migratingTo(
+          IndexedArchive(path: '$b.article-archive.db'),
+          journal: ArticleRecordStore(
+            KernelLockedArchivePersistence(
+              stateFile: File('$b.article-archive.v3.json'),
+            ),
+          ),
+          journalBase: '$b.article-archive.v3.json',
+        );
+        return (await s.listRecords()).length;
+      });
+      final mine = await contents(indexed());
+      expect(await other, (before['records'] as Map).length);
+      expect(mine, before);
+    },
+  );
+
+  test('a reset during the migration leaves everything empty', () async {
+    await seedV3(300);
+    final s = indexed();
+    final reading = s.listRecords();
+    final reset = s.wipeAll();
+    await reading;
+    expect(await reset, isTrue);
+    final fresh = indexed();
+    expect(await fresh.listRecords(), isEmpty);
+    expect(v3().existsSync() && v3().lengthSync() > 200, isFalse);
+    expect(File('${db().path}.migrating').existsSync(), isFalse);
+  });
+}

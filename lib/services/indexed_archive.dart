@@ -4,9 +4,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'archive_journal.dart';
+import 'archive_stream.dart';
 import 'indexed_archive_api.dart';
+import 'lifecycle_mutex.dart';
 
 export 'indexed_archive_api.dart';
 
@@ -35,7 +39,11 @@ class IndexedArchive implements IndexedArchiveApi {
     this.maxQueued = 256,
     this.busyTimeout = const Duration(seconds: 2),
     this.transactionTimeout = const Duration(seconds: 10),
+    @visibleForTesting this.debugFreeBytes,
   });
+
+  /// Test seam: the free space the migration sees.
+  final int? debugFreeBytes;
 
   /// The database file.
   final String path;
@@ -163,6 +171,23 @@ class IndexedArchive implements IndexedArchiveApi {
   Future<void> checkpoint() => _call('checkpoint', const [], maintenance: true);
 
   @override
+  Future<bool> isActive() async =>
+      (await _call('active', const [], maintenance: true)) as bool;
+
+  @override
+  Future<String> migrateFrom({
+    required String snapshotPath,
+    required String logPath,
+    required String lockPath,
+  }) async =>
+      (await _call('migrate', [
+            snapshotPath,
+            logPath,
+            lockPath,
+          ], maintenance: true))
+          as String;
+
+  @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
@@ -227,6 +252,7 @@ class IndexedArchive implements IndexedArchiveApi {
               path: path,
               busyTimeoutMs: busyTimeout.inMilliseconds,
               transactionTimeoutMs: transactionTimeout.inMilliseconds,
+              debugFreeBytes: debugFreeBytes,
             ));
       _worker = worker;
       _starting = null;
@@ -267,6 +293,7 @@ class _Worker {
     required String path,
     required int busyTimeoutMs,
     required int transactionTimeoutMs,
+    int? debugFreeBytes,
   }) async {
     final replies = ReceivePort();
     final exits = ReceivePort();
@@ -303,7 +330,13 @@ class _Worker {
     });
     final isolate = await Isolate.spawn(
       _main,
-      (replies.sendPort, path, busyTimeoutMs, transactionTimeoutMs),
+      (
+        replies.sendPort,
+        path,
+        busyTimeoutMs,
+        transactionTimeoutMs,
+        debugFreeBytes,
+      ),
       debugName: 'indexed-archive',
       onExit: exits.sendPort,
     );
@@ -352,10 +385,11 @@ class _Worker {
 
   // ------------------------------------------------------------- isolate
 
-  static void _main((SendPort, String, int, int) args) {
-    final (replies, path, busyTimeoutMs, transactionTimeoutMs) = args;
+  static void _main((SendPort, String, int, int, int?) args) {
+    final (replies, path, busyTimeoutMs, transactionTimeoutMs, freeBytes) =
+        args;
     final commands = ReceivePort();
-    final engine = _Engine(path, busyTimeoutMs);
+    final engine = _Engine(path, busyTimeoutMs, freeBytes);
     Timer? txnTimer;
     commands.listen((message) {
       final [id as int, op as String, params as List] =
@@ -408,9 +442,12 @@ class _CommitUnknown implements Exception {
 
 /// The database side, on the worker isolate.
 class _Engine {
-  _Engine(this.path, this.busyTimeoutMs);
+  _Engine(this.path, this.busyTimeoutMs, this.debugFreeBytes);
   final String path;
   final int busyTimeoutMs;
+
+  /// Test seam: the free space the migration sees.
+  final int? debugFreeBytes;
   Database? _db;
   int? _txn;
   int _txnCounter = 0;
@@ -533,6 +570,14 @@ class _Engine {
       case 'checkpoint':
         db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
         return null;
+      case 'active':
+        return _db != null || _isActive(path);
+      case 'migrate':
+        return _migrate(
+          params[0] as String,
+          params[1] as String,
+          params[2] as String,
+        );
       case 'close':
         abandon();
         _db?.close();
@@ -711,6 +756,351 @@ class _Engine {
     }
   }
 
+  // ------------------------------------------------------------ migration
+
+  static bool _isActive(String path) {
+    if (!File(path).existsSync()) return false;
+    final d = sqlite3.open(path, mode: OpenMode.readOnly);
+    try {
+      final version = d.select('PRAGMA user_version').first.values.first;
+      if (version != IndexedArchive.schemaVersion) return false;
+      final rows = d.select("SELECT v FROM meta WHERE k = 'activated'");
+      return rows.isNotEmpty && rows.first['v'] == '1';
+    } finally {
+      d.close();
+    }
+  }
+
+  static void _deleteDb(String path) {
+    for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+      final f = File('$path$suffix');
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
+
+  String _migrate(String snapshotPath, String logPath, String lockPath) {
+    final snapshotLeft =
+        File(snapshotPath).existsSync() || File(logPath).existsSync();
+    if ((_db != null || _isActive(path)) && !snapshotLeft) return 'active';
+    final bindings = LifecycleMutexBindings();
+    // The journal writers' gate then lock (their order): no journal write
+    // can run while the source is read, built from and removed.
+    final gate = bindings.open('$lockPath.gate');
+    final lock = bindings.open(lockPath);
+    try {
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      for (final h in [gate, lock]) {
+        while (!h.tryAcquire()) {
+          if (DateTime.now().isAfter(deadline)) {
+            throw StateError('journal lock busy');
+          }
+          sleep(const Duration(milliseconds: 5));
+        }
+      }
+      final directory0 = File(path).parent.path;
+      if (_isActive(path)) {
+        // Activated, but the process died before the source went: it is a
+        // stale copy now (the database may have newer writes).
+        for (final f in [File(snapshotPath), File(logPath)]) {
+          if (f.existsSync()) f.deleteSync();
+        }
+        bindings.syncDirectory(directory0);
+        return 'active';
+      }
+      final temp = '$path.migrating';
+      // An earlier attempt died part way: its database is not trusted.
+      _deleteDb(temp);
+      final snapshot = File(snapshotPath);
+      final log = File(logPath);
+      final directory = File(path).parent.path;
+      if (!snapshot.existsSync()) {
+        if (log.existsSync() && log.lengthSync() > 0) {
+          // Frames without a snapshot: damage, never an empty archive.
+          throw StateError('journal log without a snapshot');
+        }
+        _build(temp, (_) {});
+        _activate(temp, directory);
+        return 'empty';
+      }
+      final needed =
+          snapshot.lengthSync() + (log.existsSync() ? log.lengthSync() : 0);
+      try {
+        final free = debugFreeBytes ?? bindings.freeBytes(directory);
+        if (free < needed + 8 * 1024 * 1024) {
+          throw StateError('not enough space to migrate');
+        }
+      } on FileSystemException {
+        // Free space unknown (Apple): the build fails safely if full.
+      }
+      final expected = _build(temp, (db) => _copy(db, snapshot, log));
+      _verify(temp, snapshot, log, expected);
+      _activate(temp, directory);
+      // The verified database is active: the source goes (no hidden copy
+      // of the user's articles stays behind), the rename made durable first.
+      for (final f in [snapshot, log]) {
+        if (f.existsSync()) f.deleteSync();
+      }
+      bindings.syncDirectory(directory);
+      return 'migrated';
+    } finally {
+      lock.close();
+      gate.close();
+    }
+  }
+
+  /// Creates [temp], runs [fill] on it, returns what fill returned.
+  T _build<T>(String temp, T Function(Database db) fill) {
+    final d = sqlite3.open(temp);
+    try {
+      d.execute('PRAGMA journal_mode=WAL');
+      d.execute('PRAGMA synchronous=FULL');
+      d.execute('PRAGMA foreign_keys=ON');
+      _createSchema(d);
+      final result = fill(d);
+      d.execute("INSERT OR REPLACE INTO meta VALUES('activated', '1')");
+      d.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      return result;
+    } finally {
+      d.close();
+    }
+  }
+
+  void _activate(String temp, String directory) {
+    // The WAL was checkpointed and the connection closed: the database is
+    // one complete file. The rename is the activation point.
+    File(temp).renameSync(path);
+    for (final suffix in const ['-wal', '-shm']) {
+      final f = File('$temp$suffix');
+      if (f.existsSync()) f.deleteSync();
+    }
+    LifecycleMutexBindings().syncDirectory(directory);
+  }
+
+  /// Streams the snapshot and replays the log into [d]; returns the
+  /// expected counts and epoch.
+  ({int records, int seen, int quarantine, int epoch}) _copy(
+    Database d,
+    File snapshot,
+    File log,
+  ) {
+    final previous = _db;
+    _db = d;
+    try {
+      final scanner = ArchiveSnapshotScanner(snapshot);
+      var inBatch = 0;
+      d.execute('BEGIN');
+      scanner.scan((map, key, raw) {
+        final value = jsonDecode(raw);
+        switch (map) {
+          case 'records':
+            _put(key, (value as Map).cast<String, Object?>());
+          case 'seen':
+            d.execute('INSERT OR REPLACE INTO seen VALUES(?, ?)', [key, value]);
+          case 'quarantine':
+            d.execute('INSERT OR REPLACE INTO quarantine VALUES(?, ?)', [
+              key,
+              jsonEncode(value),
+            ]);
+        }
+        if (++inBatch >= 1000) {
+          d.execute('COMMIT');
+          d.execute('BEGIN');
+          inBatch = 0;
+        }
+      });
+      if (scanner.scalars['schema'] != 2) {
+        throw const FormatException('not a schema-2 archive');
+      }
+      d.execute("UPDATE meta SET v = ? WHERE k = 'epoch'", [
+        '${scanner.scalars['epoch'] ?? 0}',
+      ]);
+      final generation = scanner.scalars['gen'];
+      for (final delta in _frames(log, generation is int ? generation : 0)) {
+        _apply(delta.cast<String, Object?>());
+      }
+      d.execute('COMMIT');
+      int count(String table) =>
+          d.select('SELECT count(*) AS n FROM $table').first['n'] as int;
+      return (
+        records: count('records'),
+        seen: count('seen'),
+        quarantine: count('quarantine'),
+        epoch: int.parse(
+          d.select("SELECT v FROM meta WHERE k = 'epoch'").first['v'] as String,
+        ),
+      );
+    } catch (_) {
+      if (!d.autocommit) d.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      _db = previous;
+    }
+  }
+
+  /// The log's committed frames for [generation], one at a time. A stale
+  /// log (one generation behind: its frames are in the snapshot) or none
+  /// gives nothing; a torn tail ends it; anything else that does not verify
+  /// fails the migration (fail closed, source kept).
+  static Iterable<Map> _frames(File log, int generation) sync* {
+    if (!log.existsSync() || log.lengthSync() == 0) return;
+    final bytes = log.readAsBytesSync();
+    final header = readJournalHeader(bytes);
+    if (header == null) throw const FormatException('damaged journal header');
+    if (header.generation == generation - 1) return;
+    if (header.generation != generation) {
+      throw const FormatException('journal of another generation');
+    }
+    final deltas = <Map>[];
+    final read = readJournalFrames(bytes, header.length, (payload) {
+      if (payload is! Map) throw const FormatException('journal delta');
+      deltas.add(payload);
+    });
+    if (read.tail == JournalTail.corrupt) {
+      throw const FormatException('corrupt journal frame');
+    }
+    yield* deltas;
+  }
+
+  /// Every record, stamp and quarantined record of the built database
+  /// against the source: untouched records directly from the snapshot,
+  /// records the log touched by replaying the log over their snapshot
+  /// values (only those are held in memory).
+  void _verify(
+    String temp,
+    File snapshot,
+    File log,
+    ({int records, int seen, int quarantine, int epoch}) built,
+  ) {
+    final d = sqlite3.open(temp, mode: OpenMode.readOnly);
+    final previous = _db;
+    _db = d;
+    try {
+      final check = d.select('PRAGMA integrity_check');
+      if (check.length != 1 || check.first.values.first != 'ok') {
+        throw StateError('integrity check failed');
+      }
+      final scanner = ArchiveSnapshotScanner(snapshot);
+      // Pass 1 over the log: which keys it touches. The snapshot's
+      // generation is its first member.
+      final head = snapshot.openSync();
+      final gen = snapshotGenerationOf(
+        String.fromCharCodes(head.readSync(journalHeadBytes)),
+      );
+      head.closeSync();
+      final touchedRecords = <String>{};
+      final touchedSeen = <String>{};
+      final deltas = _frames(log, gen ?? 0).toList();
+      for (final delta in deltas) {
+        for (final part in const ['r', 'p']) {
+          touchedRecords.addAll(
+            ((delta[part] as Map?) ?? const {}).keys.cast(),
+          );
+        }
+        touchedSeen.addAll(((delta['s'] as Map?) ?? const {}).keys.cast());
+      }
+      // Pass 2 over the snapshot: compare, and keep touched bases.
+      final partial = <String, dynamic>{
+        'schema': 2,
+        'records': <String, dynamic>{},
+        'seen': <String, dynamic>{},
+        'quarantine': <String, dynamic>{},
+        'epoch': 0,
+      };
+      var records = 0, seen = 0, quarantine = 0;
+      scanner.scan((map, key, raw) {
+        final value = jsonDecode(raw);
+        switch (map) {
+          case 'records':
+            if (touchedRecords.contains(key)) {
+              (partial['records'] as Map)[key] = value;
+            } else {
+              records++;
+              if (!_same(_read(key), _record(value))) {
+                throw StateError('record differs after migration');
+              }
+            }
+          case 'seen':
+            if (touchedSeen.contains(key)) {
+              (partial['seen'] as Map)[key] = value;
+            } else {
+              seen++;
+              final rows = d.select('SELECT at FROM seen WHERE key = ?', [key]);
+              if (rows.isEmpty || rows.first['at'] != value) {
+                throw StateError('first-seen stamp differs after migration');
+              }
+            }
+          case 'quarantine':
+            quarantine++;
+            final rows = d.select(
+              'SELECT record FROM quarantine WHERE key = ?',
+              [key],
+            );
+            if (rows.isEmpty ||
+                !_same(jsonDecode(rows.first['record'] as String), value)) {
+              throw StateError('quarantined record differs after migration');
+            }
+        }
+      });
+      partial['epoch'] = scanner.scalars['epoch'] ?? 0;
+      for (final delta in deltas) {
+        applyJournalDelta(partial, delta);
+      }
+      for (final key in touchedRecords) {
+        final want = (partial['records'] as Map)[key];
+        final have = _read(key);
+        if (want == null ? have != null : !_same(have, _record(want))) {
+          throw StateError('replayed record differs after migration');
+        }
+        if (want != null) records++;
+      }
+      for (final key in touchedSeen) {
+        final want = (partial['seen'] as Map)[key];
+        final rows = d.select('SELECT at FROM seen WHERE key = ?', [key]);
+        if (want == null
+            ? rows.isNotEmpty
+            : (rows.isEmpty || rows.first['at'] != want)) {
+          throw StateError('replayed stamp differs after migration');
+        }
+        if (want != null) seen++;
+      }
+      if (records != built.records ||
+          seen != built.seen ||
+          quarantine != built.quarantine ||
+          partial['epoch'] != built.epoch) {
+        throw StateError('migrated counts or epoch differ');
+      }
+    } finally {
+      _db = previous;
+      d.close();
+    }
+  }
+
+  /// A source record as the database gives it back: a null body is stored
+  /// as no body (the same to ArticleRecord.fromJson).
+  static Object? _record(Object? value) => value is Map && value['body'] == null
+      ? ({...value}..remove('body'))
+      : value;
+
+  /// Deep equality of decoded JSON values (maps compared by key, not
+  /// order), without encoding them.
+  static bool _same(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final MapEntry(:key, :value) in a.entries) {
+        if (!b.containsKey(key) || !_same(value, b[key])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_same(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
   Object? _wipe(int epoch) {
     db.execute('BEGIN IMMEDIATE');
     try {
@@ -724,7 +1114,11 @@ class _Engine {
       if (!db.autocommit) db.execute('ROLLBACK');
       rethrow;
     }
+    // Deleted rows stay in free pages until rewritten: a reset rewrites
+    // the file without them, and drops what a dead migration left.
+    db.execute('VACUUM');
     db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    _deleteDb('$path.migrating');
     return null;
   }
 

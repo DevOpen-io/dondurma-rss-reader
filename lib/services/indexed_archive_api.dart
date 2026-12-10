@@ -45,6 +45,24 @@ abstract interface class IndexedArchiveApi {
   Future<void> checkpoint();
 
   Future<void> close();
+
+  /// Whether a verified archive is active (migration done).
+  Future<bool> isActive();
+
+  /// Builds the archive from a journaled (v3) archive — snapshot at
+  /// [snapshotPath], log at [logPath] — unless it is already active
+  /// (Phase 4 G). Holds the journal's writer lock ([lockPath]) throughout,
+  /// so no journal writer runs meanwhile; builds a separate database,
+  /// verifies every record, seen stamp, quarantined record and the epoch
+  /// against the source, activates it by an atomic rename, and only then
+  /// removes the source. Returns how it ended: `active` (already),
+  /// `migrated`, or `empty` (no source). Throws, with the source untouched,
+  /// when it cannot be done.
+  Future<String> migrateFrom({
+    required String snapshotPath,
+    required String logPath,
+    required String lockPath,
+  });
 }
 
 /// The archive cannot serve a request: closed, damaged, busy past its

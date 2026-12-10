@@ -309,22 +309,93 @@ class ArticleRecordStore {
        _legacy = legacy,
        _knownInstances = knownInstances,
        _compactAfterLogBytes = compactAfterLogBytes,
-       _indexed = null;
+       _indexed = null,
+       _migrateIndexed = null,
+       _wipeOlder = null;
 
   /// The indexed (SQLite) archive — Phase 4 candidate (ADR-003). Every
   /// operation goes to [archive]; mutation plans still run here, on the
   /// state of the rows they touch (`IndexedArchiveApi.begin`).
-  ArticleRecordStore.indexed(IndexedArchiveApi archive)
-    : _persistence = const _NoPersistence(),
-      _previous = null,
-      _legacy = null,
-      _knownInstances = null,
-      _compactAfterLogBytes = null,
-      _indexed = archive;
+  ///
+  /// [migrate] runs once before the first operation (again after a
+  /// failure; operations fail closed until it succeeds). [wipeOlder] runs
+  /// with [wipeAll]: the older archives a reset must clear too.
+  ArticleRecordStore.indexed(
+    IndexedArchiveApi archive, {
+    Future<void> Function()? migrate,
+    Future<bool> Function()? wipeOlder,
+  }) : _persistence = const _NoPersistence(),
+       _previous = null,
+       _legacy = null,
+       _knownInstances = null,
+       _compactAfterLogBytes = null,
+       _indexed = archive,
+       _migrateIndexed = migrate,
+       _wipeOlder = wipeOlder;
 
   final IndexedArchiveApi? _indexed;
+  final Future<void> Function()? _migrateIndexed;
+  final Future<bool> Function()? _wipeOlder;
+  Future<void>? _indexedReady;
 
-  ArticleRecordStore.forBox(Box box)
+  /// Completes once the indexed archive is migrated; throws (and is retried
+  /// by the next call) when migration failed.
+  Future<void> _ready() {
+    final migrate = _migrateIndexed;
+    if (migrate == null) return Future.value();
+    return _indexedReady ??= migrate().catchError((Object e) {
+      _indexedReady = null;
+      throw e;
+    });
+  }
+
+  /// The archive of the `feeds` [box]: the journal — or, in a build with
+  /// `--dart-define=DONDURMA_INDEXED_STORAGE=true` (Phase 4 candidate, not a
+  /// production setting), the indexed archive, migrated from the journal on
+  /// first use.
+  factory ArticleRecordStore.forBox(Box box) {
+    if (indexedStorage) {
+      final archive = persistence_factory.createIndexedArchive(box);
+      final base = box.path;
+      if (archive != null && base != null) {
+        return ArticleRecordStore.migratingTo(
+          archive,
+          journal: ArticleRecordStore._journalFor(box),
+          journalBase: '$base.article-archive.v3.json',
+        );
+      }
+    }
+    return ArticleRecordStore._journalFor(box);
+  }
+
+  /// The indexed archive [archive], migrated on first use from [journal]
+  /// (whose snapshot is [journalBase], its log and lock beside it): v1/v2
+  /// become v3 through the journal's own verified migration, then v3
+  /// becomes the database (IndexedArchiveApi.migrateFrom). A reset clears
+  /// the journal's files too.
+  factory ArticleRecordStore.migratingTo(
+    IndexedArchiveApi archive, {
+    required ArticleRecordStore journal,
+    required String journalBase,
+  }) => ArticleRecordStore.indexed(
+    archive,
+    migrate: () async {
+      if (!await archive.isActive()) await journal.currentEpoch();
+      await archive.migrateFrom(
+        snapshotPath: journalBase,
+        logPath: '$journalBase.log',
+        lockPath: '$journalBase.flock',
+      );
+    },
+    wipeOlder: journal.wipeAll,
+  );
+
+  /// Selects the indexed archive (Phase 4 candidate). Off by default.
+  static const indexedStorage = bool.fromEnvironment(
+    'DONDURMA_INDEXED_STORAGE',
+  );
+
+  ArticleRecordStore._journalFor(Box box)
     : this(
         persistence_factory.createArchivePersistence(
           box,
@@ -1042,6 +1113,7 @@ class ArticleRecordStore {
   ) async {
     int? txn;
     try {
+      await _ready();
       final (id, state) = await indexed.begin(keys.toList(), seenKeys.toList());
       txn = id;
       final planned = plan(state);
@@ -1111,7 +1183,10 @@ class ArticleRecordStore {
   Future<ArticleRecord?> read(ArticleRef ref) async {
     try {
       final indexed = _indexed;
-      if (indexed != null) return _decodeRaw(await indexed.readRecord(ref.key));
+      if (indexed != null) {
+        await _ready();
+        return _decodeRaw(await indexed.readRecord(ref.key));
+      }
       final state = await _readState();
       return state == null ? null : _decodeRecord(state, ref);
     } catch (_) {
@@ -1125,7 +1200,10 @@ class ArticleRecordStore {
   Future<int> currentEpoch() async {
     try {
       final indexed = _indexed;
-      if (indexed != null) return await indexed.epoch();
+      if (indexed != null) {
+        await _ready();
+        return await indexed.epoch();
+      }
       final state = await _readState();
       return state == null ? 0 : _epochOf(state);
     } catch (_) {
@@ -1156,6 +1234,7 @@ class ArticleRecordStore {
     final indexed = _indexed;
     if (indexed != null) {
       try {
+        await _ready();
         final live = await indexed.listRecords();
         final held = await indexed.listRecords(quarantine: true);
         var clean = true;
@@ -1226,6 +1305,7 @@ class ArticleRecordStore {
     final indexed = _indexed;
     if (indexed != null) {
       try {
+        await _ready();
         return [
           for (final raw in (await indexed.listRecords()).records)
             ?_decodeRaw(raw),
@@ -1415,6 +1495,7 @@ class ArticleRecordStore {
     try {
       final indexed = _indexed;
       if (indexed != null) {
+        await _ready();
         final raw = (await indexed.allSeen())[ref.key];
         return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
       }
@@ -1432,6 +1513,7 @@ class ArticleRecordStore {
   Future<Map<ArticleRef, DateTime>> allFirstSeen() async {
     try {
       final indexed = _indexed;
+      if (indexed != null) await _ready();
       final state = indexed != null
           ? {'seen': await indexed.allSeen()}
           : await _readState();
@@ -1499,12 +1581,16 @@ class ArticleRecordStore {
   Future<bool> wipeAll() async {
     final indexed = _indexed;
     if (indexed != null) {
+      // Older archives hold personal data too, whether or not the
+      // migration got to them.
+      final older = await _wipeOlder?.call() ?? true;
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
+          await _ready();
           // A timestamp beats any fence captured before, as below.
           final current = await indexed.epoch().catchError((_) => 0);
           await indexed.wipe(_nextEpoch(current));
-          return true;
+          return older;
         } catch (_) {}
       }
       return false;
