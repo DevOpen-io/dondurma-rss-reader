@@ -95,7 +95,6 @@ void main() {
       expect(find.text('Select an article to read'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-    // Skipped (TH-012): never ran before (desktop guard on android); fails on linux (sidebar still present), see docs/technical-hardening/TEST-REPORT.md.
     testWidgets('explorer demotes to a drawer below the pin breakpoint', (
       tester,
     ) async {
@@ -105,19 +104,28 @@ void main() {
       await tester.pumpWidget(wrapApp());
       await tester.pumpAndSettle();
 
-      // Explorer not pinned inline; list + reader remain.
-      expect(find.byType(DesktopSidebar), findsNothing);
+      // Explorer not pinned inline; list + reader remain. Its pane slot
+      // stays mounted at width 0 (keeps tree state across resizes), so
+      // assert it can't be reached rather than that it's absent.
+      expect(find.byType(DesktopSidebar).hitTestable(), findsNothing);
       expect(find.byType(DesktopArticleListPane), findsOneWidget);
       expect(find.byType(DesktopReaderPane), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Rail's Feeds button opens the explorer drawer.
-      await tester.tap(find.byIcon(Icons.view_sidebar_outlined));
+      await tester.tap(find.byIcon(Icons.rss_feed_rounded));
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsOneWidget);
-      expect(find.byType(DesktopSidebar), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(DesktopSidebar),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(DesktopSidebar).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.linux), skip: true);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('falls back to mobile HomeScreen below narrow breakpoint', (
       tester,
