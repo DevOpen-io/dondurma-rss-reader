@@ -1,0 +1,285 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "os": "linux Linux 7.3.7-2-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:41:20 +0000",
+  "cpus": 20,
+  "mode": "flutter test (host VM, JIT)",
+  "bench_root_fs": "btrfs rw,noatime,compress=zstd:1,ssd,discard=async,space_cache=v2,subvolid=257,subvol=/@home",
+  "variants": [
+    "proto"
+  ],
+  "sizes": [
+    50000
+  ],
+  "current_rss_at_start": 138829824,
+  "max_rss_at_end": 1112010752,
+  "datasets": [
+    {
+      "records": 50000,
+      "body_len_unit": "UTF-16 code units",
+      "body_len_min": 4096,
+      "body_len_median": 16461,
+      "body_len_mean": 19509,
+      "body_len_p95": 44158,
+      "body_len_max": 65536,
+      "body_len_total": 975433829
+    }
+  ],
+  "results": [
+    {
+      "name": "proto.layout n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "index_file_bytes": 33038907,
+      "body_files": 50000,
+      "body_files_bytes": 1044819942,
+      "current_rss_after_seed": 200683520
+    },
+    {
+      "name": "proto.cold_read n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 234631,
+      "p95_us": 291406,
+      "q1_us": 234631,
+      "q3_us": 291406,
+      "iqr_us": 56775,
+      "min_us": 234631,
+      "max_us": 291406,
+      "mean_us": 263019,
+      "samples_us": [
+        234631,
+        291406
+      ],
+      "current_rss_before": 437977088,
+      "current_rss_after": 438734848,
+      "current_rss_delta": 757760,
+      "max_rss": 455507968
+    },
+    {
+      "name": "proto.warm_read n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 25936,
+      "p95_us": 50424,
+      "q1_us": 25001,
+      "q3_us": 50424,
+      "iqr_us": 25423,
+      "min_us": 25001,
+      "max_us": 50424,
+      "mean_us": 33787,
+      "samples_us": [
+        25936,
+        50424,
+        25001
+      ],
+      "current_rss_before": 464523264,
+      "current_rss_after": 586227712,
+      "current_rss_delta": 121704448,
+      "max_rss": 584871936
+    },
+    {
+      "name": "proto.update_meta n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 280911,
+      "p95_us": 290447,
+      "q1_us": 275699,
+      "q3_us": 290447,
+      "iqr_us": 14748,
+      "min_us": 275699,
+      "max_us": 290447,
+      "mean_us": 282352,
+      "samples_us": [
+        280911,
+        275699,
+        290447
+      ],
+      "current_rss_before": 509726720,
+      "current_rss_after": 536256512,
+      "current_rss_delta": 26529792,
+      "max_rss": 711151616,
+      "bytes_written_per_op": 33038907,
+      "index_file_bytes": 33038907
+    },
+    {
+      "name": "proto.update_body n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 275336,
+      "p95_us": 275810,
+      "q1_us": 268903,
+      "q3_us": 275810,
+      "iqr_us": 6907,
+      "min_us": 268903,
+      "max_us": 275810,
+      "mean_us": 273350,
+      "samples_us": [
+        275810,
+        268903,
+        275336
+      ],
+      "current_rss_before": 533602304,
+      "current_rss_after": 577212416,
+      "current_rss_delta": 43610112,
+      "max_rss": 711151616,
+      "bytes_written_per_op": 33051484,
+      "index_file_bytes": 33038907,
+      "body_file_bytes": 12577,
+      "note": "old body files stay on disk (no GC in prototype)"
+    },
+    {
+      "name": "proto.batch_meta_x20 n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 279135,
+      "p95_us": 288495,
+      "q1_us": 279135,
+      "q3_us": 288495,
+      "iqr_us": 9360,
+      "min_us": 279135,
+      "max_us": 288495,
+      "mean_us": 283815,
+      "samples_us": [
+        288495,
+        279135
+      ],
+      "current_rss_before": 561631232,
+      "current_rss_after": 561631232,
+      "current_rss_delta": 0,
+      "max_rss": 711151616,
+      "bytes_written_per_op": 33038907
+    },
+    {
+      "name": "proto.list_metadata n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 285507,
+      "p95_us": 286962,
+      "q1_us": 285507,
+      "q3_us": 286962,
+      "iqr_us": 1455,
+      "min_us": 285507,
+      "max_us": 286962,
+      "mean_us": 286235,
+      "samples_us": [
+        286962,
+        285507
+      ],
+      "current_rss_before": 542400512,
+      "current_rss_after": 545357824,
+      "current_rss_delta": 2957312,
+      "max_rss": 711151616
+    },
+    {
+      "name": "proto.list_records_with_bodies n=50000",
+      "variant": "proto",
+      "records": 50000,
+      "skipped": "all bodies resident would exceed ~2 GB RAM"
+    },
+    {
+      "name": "proto n=50000.sync.utf8_decode",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 7680,
+      "p95_us": 8694,
+      "q1_us": 7680,
+      "q3_us": 8694,
+      "iqr_us": 1014,
+      "min_us": 7680,
+      "max_us": 8694,
+      "mean_us": 8187,
+      "samples_us": [
+        7680,
+        8694
+      ],
+      "current_rss_before": 868614144,
+      "current_rss_after": 934699008,
+      "current_rss_delta": 66084864,
+      "max_rss": 932749312
+    },
+    {
+      "name": "proto n=50000.sync.json_decode",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 246669,
+      "p95_us": 255156,
+      "q1_us": 246669,
+      "q3_us": 255156,
+      "iqr_us": 8487,
+      "min_us": 246669,
+      "max_us": 255156,
+      "mean_us": 250913,
+      "samples_us": [
+        246669,
+        255156
+      ],
+      "current_rss_before": 917094400,
+      "current_rss_after": 999665664,
+      "current_rss_delta": 82571264,
+      "max_rss": 1112010752
+    },
+    {
+      "name": "proto n=50000.sync.json_encode",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 150525,
+      "p95_us": 201459,
+      "q1_us": 150525,
+      "q3_us": 201459,
+      "iqr_us": 50934,
+      "min_us": 150525,
+      "max_us": 201459,
+      "mean_us": 175992,
+      "samples_us": [
+        201459,
+        150525
+      ],
+      "current_rss_before": 1072644096,
+      "current_rss_after": 862580736,
+      "current_rss_delta": -210063360,
+      "max_rss": 1112010752
+    },
+    {
+      "name": "proto n=50000.sync.utf8_encode",
+      "variant": "proto",
+      "records": 50000,
+      "warmup": 1,
+      "n": 2,
+      "median_us": 51458,
+      "p95_us": 86580,
+      "q1_us": 51458,
+      "q3_us": 86580,
+      "iqr_us": 35122,
+      "min_us": 51458,
+      "max_us": 86580,
+      "mean_us": 69019,
+      "samples_us": [
+        86580,
+        51458
+      ],
+      "current_rss_before": 930750464,
+      "current_rss_after": 984641536,
+      "current_rss_delta": 53891072,
+      "max_rss": 1112010752,
+      "file_bytes": 33038907
+    }
+  ]
+}

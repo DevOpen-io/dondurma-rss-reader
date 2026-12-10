@@ -39,7 +39,7 @@ Kesin önce/sonra tablosu: [PERFORMANCE-REPORT.md](PERFORMANCE-REPORT.md).
 
 ## Kalan darboğazlar (DEFERRED)
 
-1. **Mutasyon başına tüm dosyanın yeniden yazılması** (TH-020). Kayıt hazırlığında gövde için bir, her görsel için bir yazım daha; reconcile her üye için `registerArticle` (okuma + mutate).
+1. **Mutasyon başına tüm dosyanın yeniden yazılması** (TH-020). Gerçekçi gövdelerle ölçüm ve karar: [ADR-001](ADR-001-storage-body-separation.md). Kayıt hazırlığında gövde için bir, her görsel için bir yazım daha; reconcile her üye için `registerArticle` (okuma + mutate).
 2. `_provenDonor` her yeni kayıtta `listRecords()` çağırıyor: B yer iminin geri yüklenmesi ~O(B·(R+S)).
 3. Tombstone'lar ve tarihsiz makalelerin `seen` damgaları birikiyor.
 

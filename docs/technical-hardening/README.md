@@ -12,6 +12,7 @@
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Commit başına değişiklik, gerekçe, geri alma |
 | [ARCHITECTURE-AUDIT.md](ARCHITECTURE-AUDIT.md) | Harita, doküman/kod çelişkileri, FeedProvider |
 | [STORAGE-ANALYSIS.md](STORAGE-ANALYSIS.md) | Maliyet modeli, ölçümler, alternatifler |
+| [ADR-001-storage-body-separation.md](ADR-001-storage-body-separation.md) | Gerçekçi gövdelerle storage ölçeklemesi, body separation prototipi, karar |
 | [SYNC-READINESS.md](SYNC-READINESS.md) | Yedek güvenilirliği, tam yedek fizibilitesi, sync |
 | [SECURITY-AUDIT.md](SECURITY-AUDIT.md) | Güvenlik bulguları ve güvenli bulunanlar |
 | [PLATFORM-MATRIX.md](PLATFORM-MATRIX.md) | Platform başına doğrulama, eksik özellik fizibilitesi |
@@ -19,7 +20,7 @@
 | [PERFORMANCE-REPORT.md](PERFORMANCE-REPORT.md) | Yöntem, gürültü analizi, önce/sonra |
 | [TEST-REPORT.md](TEST-REPORT.md) | Test sayıları, kapsam, flaky kontrolü, atlananlar |
 | [REMAINING-RISKS.md](REMAINING-RISKS.md) | Açık riskler, öncelikli öneriler, ölçülemeyenler |
-| [benchmarks/](benchmarks/) | Ham benchmark JSON/CSV |
+| [benchmarks/](benchmarks/) | Ham benchmark JSON/CSV ([storage-scaling/](benchmarks/storage-scaling/): ADR-001 ham verisi) |
 | [appendix/](appendix/) | Alt denetimlerin ham (İngilizce) notları |
 
-Benchmark'ları yeniden koşmak için: `tool/benchmarks/run.sh <çıktı.json>` (host VM, JIT; cihaz performansı değildir).
+Benchmark'ları yeniden koşmak için: `tool/benchmarks/run.sh <çıktı.json>` (host VM, JIT; cihaz performansı değildir). Storage ölçekleme: `tool/benchmarks/run_storage_scaling.sh <dizin> [boyutlar] [varyantlar]`.

@@ -1,0 +1,35 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "os": "linux Linux 7.3.7-2-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:41:20 +0000",
+  "cpus": 20,
+  "mode": "flutter test (host VM, JIT)",
+  "bench_root_fs": "btrfs rw,noatime,compress=zstd:1,ssd,discard=async,space_cache=v2,subvolid=257,subvol=/@home",
+  "variants": [
+    "current"
+  ],
+  "sizes": [
+    50000
+  ],
+  "current_rss_at_start": 139010048,
+  "max_rss_at_end": 138989568,
+  "datasets": [
+    {
+      "records": 50000,
+      "body_len_unit": "UTF-16 code units",
+      "body_len_min": 4096,
+      "body_len_median": 16461,
+      "body_len_mean": 19509,
+      "body_len_p95": 44158,
+      "body_len_max": 65536,
+      "body_len_total": 975433829
+    }
+  ],
+  "results": [
+    {
+      "name": "current.skipped n=50000",
+      "variant": "current",
+      "records": 50000,
+      "skipped": "single-file store over ~2 GB RAM (3.7 GB maxRss at 10k, linear); set BENCH_FORCE_CURRENT=1 to run anyway"
+    }
+  ]
+}
