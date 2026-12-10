@@ -341,6 +341,10 @@ class ArticleRecordStore {
   /// The schema-2 archive written before the journal (ADR-002): migration
   /// input only, emptied by [wipeAll].
   final ObservedArticlePersistence? _previous;
+
+  /// Whether this instance already looked for an older archive left behind
+  /// by an interrupted migration.
+  bool _previousChecked = false;
   final ObservedArticlePersistence? _legacy;
   final Iterable<FeedItem> Function()? _knownInstances;
 
@@ -464,6 +468,13 @@ class ArticleRecordStore {
   // identity checks let them catch up concurrently with this isolate's
   // writers (Phase 3, PHASE3-REVISED-FINAL-REPORT.md §B).
 
+  /// Time since this instance last read the files under the reader lock.
+  final Stopwatch _sinceCatchUp = Stopwatch()..start();
+
+  /// A warm reader older than this waits up to [_staleWait] for writers.
+  static const Duration _maxStaleness = Duration(milliseconds: 100);
+  static const Duration _staleWait = Duration(milliseconds: 50);
+
   ArchiveJournal? get _journal =>
       _persistence is ArchiveJournal ? _persistence as ArchiveJournal : null;
 
@@ -515,8 +526,18 @@ class ArticleRecordStore {
         // fail and be rolled back). A cached view does not wait: while a
         // writer holds the lock it is the committed state as of the last
         // catch-up.
-        final read = await journal.runShared(readFiles, wait: state == null);
+        // A cold reader waits for writers. A warm one does not, unless
+        // its view is older than [_maxStaleness]: then it waits briefly (and
+        // escalates past a stream of writers), so continuous writing cannot
+        // keep it on an old view indefinitely.
+        final stale = _sinceCatchUp.elapsed > _maxStaleness;
+        final read = await journal.runShared(
+          readFiles,
+          wait: state == null || stale,
+          budget: state == null ? null : _staleWait,
+        );
         if (!read.acquired) return state;
+        _sinceCatchUp.reset();
         (snapshot, tail) = read.value!;
       }
       if (state != null &&
@@ -527,7 +548,7 @@ class ArticleRecordStore {
             offset != _offset) {
           continue; // Another caller moved the cache meanwhile.
         }
-        if (tail == null) {
+        if (tail == null || tail.length == 0) {
           if (offset == 0) {
             if (locked) await _replaceLog(journal, state, generation);
             return state;
@@ -597,9 +618,11 @@ class ArticleRecordStore {
               return state;
             }
           }
-        } else if (tail.generation == null || tail.generation! < generation) {
+        } else if (tail.generation == generation - 1) {
           // A stale log: compaction published this snapshot and died
           // before the fresh log. The snapshot already holds its frames.
+          // (A damaged header or a wider gap falls through to the full
+          // load, which fails closed.)
           if (offset == 0) {
             if (locked) await _replaceLog(journal, state, generation);
             return state;
@@ -657,6 +680,16 @@ class ArticleRecordStore {
       shared: !locked,
     );
     if (load.snapshotMissing) {
+      // Every publication writes the snapshot before its log, so a log that
+      // holds frames — or cannot be read — without a snapshot is damage, not
+      // a fresh install: migrating over it would destroy those frames.
+      final logGeneration = load.logGeneration;
+      if (load.logLength > 0 &&
+          (logGeneration == null ||
+              load.logLength > journalHeader(logGeneration).length)) {
+        _invalidate();
+        return (state: null, retry: false);
+      }
       if (!locked) {
         // Whether an older archive exists is decided under the lock: reading
         // one here would decode it on the calling isolate.
@@ -721,6 +754,22 @@ class ArticleRecordStore {
     _generation = load.generation;
     _snapshotBytes = load.snapshotBytes;
     _offset = load.logApplies ? load.offset : 0;
+    if (locked && !_previousChecked) {
+      // A migration that died after publishing v3 but before emptying the
+      // older archive left a copy of personal data behind; v3 already holds
+      // it (its snapshot is published whole by rename).
+      _previousChecked = true;
+      final previous = await _previous?.read();
+      if (previous != null && previous != jsonEncode(_empty(_epochOf(state)))) {
+        final decoded = _tryDecode(previous, schema: schemaVersion);
+        if (decoded != null &&
+            ((decoded['records'] as Map).isNotEmpty ||
+                (decoded['seen'] as Map).isNotEmpty ||
+                (decoded['quarantine'] as Map).isNotEmpty)) {
+          await _retirePrevious(journal, _epochOf(state));
+        }
+      }
+    }
     if (locked) {
       if (!load.logApplies) {
         await _replaceLog(journal, state, load.generation);
@@ -1357,6 +1406,11 @@ class ArticleRecordStore {
             ].reduce((a, b) => a > b ? a : b),
           );
           if (journal != null) {
+            // First an empty log of the current generation: a reset cut
+            // between the snapshot and the log below then leaves a log
+            // exactly one generation behind (stale, ignored) — never a
+            // damaged or older one, which would fail the archive closed.
+            await journal.replaceLog(journalHeader(generation));
             await _publish(journal, _empty(epoch), generation + 1);
           } else {
             await _persistence.write(jsonEncode(_empty(epoch)));

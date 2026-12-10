@@ -32,10 +32,13 @@ abstract interface class ArchiveJournal {
   /// is in flight and every complete log frame it reads is committed (its
   /// flush succeeded, or a failed one was rolled back). Never call it inside
   /// [ObservedArticlePersistence.runExclusive]. [wait] false: one attempt —
-  /// a busy lock times out at once.
+  /// a busy lock times out at once. [wait] true: up to [budget], or the
+  /// persistence's read timeout; a reader kept out for long competes for
+  /// the writers' gate itself, so writers cannot starve it either.
   Future<ExclusiveResult<T>> runShared<T>(
     Future<T> Function() action, {
     required bool wait,
+    Duration? budget,
   });
 
   /// Whether the snapshot exists, and the generation its first bytes name

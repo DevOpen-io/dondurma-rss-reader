@@ -176,6 +176,7 @@ class FileObservedArticlePersistence
   Future<ExclusiveResult<T>> runShared<T>(
     Future<T> Function() action, {
     required bool wait,
+    Duration? budget,
   }) => runExclusive(action);
 
   @override
@@ -600,6 +601,12 @@ const Duration _readerPoll = Duration(milliseconds: 2);
 /// keeps new readers out, and readers cannot starve it by overlapping.
 String _gatePath(String lockPath) => '$lockPath.gate';
 
+/// How long a waiting reader yields to writers before it competes for the
+/// gate itself (exclusively, like a writer). Writer priority stops readers
+/// from starving writers; this stops a stream of writers from starving a
+/// reader: once escalated, it wins the gate in turn with the writers.
+const Duration _readerEscalation = Duration(milliseconds: 20);
+
 /// Runs [action] holding [lockPath] shared; polls for up to [wait] (zero:
 /// one attempt) while a writer holds or waits for it.
 Future<ExclusiveResult<T>> _underReaderLock<T>(
@@ -610,13 +617,14 @@ Future<ExclusiveResult<T>> _underReaderLock<T>(
   final bindings = LifecycleMutexBindings();
   final stopwatch = Stopwatch()..start();
   while (true) {
+    final escalate = stopwatch.elapsed >= _readerEscalation;
     final gate = bindings.open(_gatePath(lockPath));
     LifecycleMutexHandle? handle;
     try {
-      if (gate.tryAcquireShared()) {
+      if (escalate ? gate.tryAcquire() : gate.tryAcquireShared()) {
         final main = bindings.open(lockPath);
         // A writer holds the gate while it holds the lock, so with the gate
-        // shared this only fails on an error.
+        // held this only fails on an error.
         if (main.tryAcquireShared()) {
           handle = main;
         } else {
@@ -674,6 +682,9 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
   final Duration pollDelay;
   Future<void> _tail = Future<void>.value();
 
+  /// Writers of this instance queued or running.
+  int _queued = 0;
+
   File get kernelLockFile => File('${stateFile.path}.flock');
 
   @override
@@ -714,6 +725,7 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
   Future<ExclusiveResult<T>> runShared<T>(
     Future<T> Function() action, {
     required bool wait,
+    Duration? budget,
   }) async {
     if (!await stateFile.parent.exists()) {
       await stateFile.parent.create(recursive: true);
@@ -721,7 +733,7 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
     return _underReaderLock(
       kernelLockFile.path,
       action,
-      wait: wait ? readTimeout : Duration.zero,
+      wait: wait ? budget ?? readTimeout : Duration.zero,
     );
   }
 
@@ -732,8 +744,14 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
     final previous = _tail;
     final done = Completer<void>();
     _tail = done.future;
+    final queued = _queued++ > 0;
     try {
       await previous;
+      // Queued behind another writer of this instance: hand the lock over
+      // through an event-loop turn. Resumed as a microtask, the next writer
+      // would retake the lock before any waiting reader's poll could run,
+      // so a burst of writes from one isolate would starve its readers.
+      if (queued) await Future<void>.delayed(Duration.zero);
       await stateFile.parent.create(recursive: true);
       final bindings = LifecycleMutexBindings();
       // Gate first: it stops new readers while this writer waits for the
@@ -764,6 +782,7 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
         gate.close();
       }
     } finally {
+      _queued--;
       done.complete();
     }
   }

@@ -132,6 +132,35 @@ void main() {
     },
   );
 
+  test('a stream of writers does not starve a reader', () async {
+    await plain().write(record('a', 'initial'));
+    final writer = plain();
+    await writer.read(ref('a'));
+    var written = 0;
+    final writes = Future.wait([
+      for (var k = 0; k < 600; k++)
+        writer.write(record('w$k', 'x')).then((r) {
+          if (r == StoreWriteResult.applied) written++;
+        }),
+    ]);
+    // A cold reader, then a warm one whose view goes stale meanwhile.
+    final cold = plain();
+    final title = (await cold.read(ref('a')))?.title;
+    final writtenWhenColdRead = written;
+    // Past the warm reader's staleness bound (100 ms), writes still going.
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final warmSeen = (await cold.listRecords()).length;
+    final writtenAtWarmStart = written;
+    await writes;
+    expect(written, 600);
+    expect(title, 'initial');
+    // Both got in while the writes were still going on.
+    expect(writtenWhenColdRead, lessThan(600));
+    expect(writtenAtWarmStart, lessThan(600));
+    // The stale warm reader caught up to a recent view, not its first one.
+    expect(warmSeen, greaterThan(1 + writtenWhenColdRead));
+  });
+
   test(
     'a waiting writer keeps new readers out (no writer starvation)',
     () async {

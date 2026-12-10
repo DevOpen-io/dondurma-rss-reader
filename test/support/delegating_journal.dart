@@ -19,7 +19,8 @@ mixin DelegatingJournal implements ArchiveJournal {
   Future<ExclusiveResult<T>> runShared<T>(
     Future<T> Function() action, {
     required bool wait,
-  }) => _journal.runShared(action, wait: wait);
+    Duration? budget,
+  }) => _journal.runShared(action, wait: wait, budget: budget);
 
   @override
   Future<({bool exists, int? generation})> readSnapshotGeneration() =>

@@ -40,11 +40,21 @@ Uint8List encodeJournalFrame(Object payload) {
 Uint8List journalHeader(int generation) =>
     encodeJournalFrame({'gen': generation});
 
-/// How a run of frames ended: [clean] at the end of the bytes, [torn] in an
-/// incomplete or unverifiable final frame (an interrupted append — the next
-/// writer cuts it), [corrupt] in a bad frame that more bytes follow (never
-/// an interrupted append: fail closed).
+/// How a run of frames ended: [clean] at the end of the bytes; [torn] in a
+/// final frame that was never completely written — fewer bytes than its
+/// header, or bytes that never reached the disk (all zero) — an interrupted
+/// append the next writer cuts; [corrupt] in anything else that fails to
+/// verify. A complete final frame whose checksum fails is [corrupt], not
+/// torn: a checksum failure is no proof the frame was never committed (an
+/// acknowledged frame can go bad), so it fails closed and is kept.
 enum JournalTail { clean, torn, corrupt }
+
+bool _allZero(Uint8List bytes, int start, int end) {
+  for (var i = start; i < end; i++) {
+    if (bytes[i] != 0) return false;
+  }
+  return true;
+}
 
 /// Decodes the frames of [bytes] from [start]; [onFrame] gets each verified
 /// payload in order. [end] is the offset just after the last good frame.
@@ -56,6 +66,10 @@ enum JournalTail { clean, torn, corrupt }
   final view = ByteData.sublistView(bytes);
   var at = start;
   while (at < bytes.length) {
+    // The file grew but nothing of the append reached the disk.
+    if (_allZero(bytes, at, bytes.length)) {
+      return (end: at, tail: JournalTail.torn);
+    }
     if (bytes.length - at < journalFrameOverhead) {
       return (end: at, tail: JournalTail.torn);
     }
@@ -75,9 +89,13 @@ enum JournalTail { clean, torn, corrupt }
       }
     }
     if (!valid) {
+      // Only a final frame whose payload never reached the disk is torn.
+      final unwritten =
+          next == bytes.length &&
+          _allZero(bytes, at + journalFrameOverhead, next);
       return (
         end: at,
-        tail: next == bytes.length ? JournalTail.torn : JournalTail.corrupt,
+        tail: unwritten ? JournalTail.torn : JournalTail.corrupt,
       );
     }
     onFrame(payload);
@@ -87,7 +105,9 @@ enum JournalTail { clean, torn, corrupt }
 }
 
 /// Generation named by the header frame at the start of [bytes]; null when
-/// the header is missing, incomplete or invalid.
+/// the header is missing, incomplete, invalid or of an unsupported format
+/// (any member besides `gen`). A non-empty log without a header is never
+/// treated as absent: callers fail closed ([loadJournalState]).
 ({int generation, int length})? readJournalHeader(Uint8List bytes) {
   if (bytes.length < journalFrameOverhead) return null;
   final view = ByteData.sublistView(bytes);
@@ -100,7 +120,7 @@ enum JournalTail { clean, torn, corrupt }
     final payload = jsonDecode(
       utf8.decode(Uint8List.sublistView(bytes, journalFrameOverhead, length)),
     );
-    if (payload is Map && payload['gen'] is int) {
+    if (payload is Map && payload.length == 1 && payload['gen'] is int) {
       return (generation: payload['gen'] as int, length: length);
     }
   } catch (_) {}
@@ -349,11 +369,22 @@ JournalLoad loadJournalState(
     logLength: log?.length ?? 0,
     tail: tail,
   );
+  if (log != null && log.isNotEmpty && header == null) {
+    // Damaged or of a format this build cannot read: it may hold
+    // acknowledged frames. Never treated as an absent log.
+    return result(null, tail: JournalTail.corrupt);
+  }
   if (state == null || log == null || header == null) return result(state);
-  // A log of another generation is either stale (compaction published the
-  // snapshot but died before the fresh log) or newer (the caller raced a
-  // compaction); the caller decides by comparing the generations.
-  if (header.generation != generation) return result(state);
+  // A log one generation behind is stale: a compaction (or reset) published
+  // this snapshot, which holds its frames, and died before the fresh log.
+  // A newer log means the caller raced a compaction; the caller decides.
+  // Any other gap was never produced by this protocol: fail closed.
+  if (header.generation == generation - 1 || header.generation > generation) {
+    return result(state);
+  }
+  if (header.generation != generation) {
+    return result(null, tail: JournalTail.corrupt);
+  }
   try {
     final read = readJournalFrames(
       log,

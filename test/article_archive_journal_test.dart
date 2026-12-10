@@ -133,7 +133,10 @@ void main() {
       }();
     });
 
-    test('a final frame failing its checksum counts as torn', () async {
+    // Phase 4 A.3: before, a complete final frame failing its checksum was
+    // taken as a torn append and cut. It may be an acknowledged frame gone
+    // bad, so it now fails closed and is kept (journal_recovery_test).
+    test('a complete final frame failing its checksum fails closed', () async {
       final s = store();
       await s.write(record('a'));
       final frame = encodeJournalFrame({
@@ -141,10 +144,11 @@ void main() {
       });
       frame[frame.length - 1] ^= 0xff;
       log().writeAsBytesSync(frame, mode: FileMode.append);
+      final before = log().readAsBytesSync();
 
-      expect(await ids(store()), ['a']);
-      expect(await store().write(record('b')), StoreWriteResult.applied);
-      expect(await ids(store()), ['a', 'b']);
+      expect(await ids(store()), isEmpty);
+      expect(await store().write(record('b')), StoreWriteResult.failed);
+      expect(log().readAsBytesSync(), before);
     });
 
     test('a corrupt frame with more frames after it fails closed', () async {
