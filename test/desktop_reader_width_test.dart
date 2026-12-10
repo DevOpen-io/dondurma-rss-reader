@@ -110,7 +110,7 @@ void main() {
     // never the ~60px strip the MediaQuery padding bug produced.
     expect(width, greaterThan(500));
     expect(width, lessThanOrEqualTo(980));
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('page notifications do not rebuild the article HTML', (
     tester,
@@ -154,5 +154,5 @@ void main() {
     expect(width, greaterThan(150));
     expect(width, lessThanOrEqualTo(280));
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }
