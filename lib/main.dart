@@ -28,6 +28,7 @@ import 'services/background_fetch_service.dart';
 import 'services/desktop_window_service.dart';
 import 'services/feed_backoff.dart';
 import 'services/notification_service.dart';
+import 'services/restore_journal.dart';
 import 'services/shared_links.dart';
 import 'services/widget_update_service.dart';
 import 'models/feed_item.dart';
@@ -71,8 +72,10 @@ void main() async {
   await Hive.openBox('settings');
   await Hive.openBox('feeds');
   await Hive.openBox('bookmarks');
-  // Before any box is read: an interrupted factory reset finishes first.
+  // Before any box is read: an interrupted factory reset finishes first,
+  // and a restore cut short by process death is rolled back.
   await installAppLifecycleGate();
+  await RestoreJournal.recover();
   await _migrateHiveBoxes();
   await NotificationService.instance.init();
 

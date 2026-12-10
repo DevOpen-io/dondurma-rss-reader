@@ -1265,6 +1265,24 @@ class FeedProvider extends ChangeNotifier {
   /// Adds read marks from a backup; articles need not be loaded. Stops at
   /// the hard cap: above it the next save keeps only marks of loaded
   /// articles, which right after a restore would drop the restored ones.
+  /// Replaces the in-memory read marks with what storage holds now (after a
+  /// rolled-back restore); a pending batched write is dropped, never
+  /// flushed over the rolled-back marks.
+  void reloadReadStateFromStorage() {
+    _readSaveTimer?.cancel();
+    _readSaveTimer = null;
+    final storedReads = _box.get('readItemRefs');
+    _readState = ReadState.migrate(
+      legacyIds:
+          (_box.get('readItemIds') as List<dynamic>?)?.cast<String>() ??
+          const [],
+      stored: storedReads is Map ? storedReads : null,
+    );
+    _bindLegacyReads();
+    _invalidateFilterCache();
+    if (!_disposed) notifyListeners();
+  }
+
   void restoreReadRefs(Iterable<(String, String)> refs) {
     final room = _readIdsHardCap - _readState.refs.length;
     if (room <= 0 || !_readState.markRefs(refs.take(room))) return;

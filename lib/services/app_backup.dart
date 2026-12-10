@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -15,6 +16,7 @@ import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
 import '../utils/platform_caps.dart';
 import 'device_files.dart';
+import 'restore_journal.dart';
 
 /// The JSON document of a whole-app backup (#65): subscriptions with their
 /// folders, settings, bookmarks with the article as saved, and read marks.
@@ -70,9 +72,15 @@ String exportAppBackup({
 }
 
 /// Restores [json] on top of the current data: feeds, folders, bookmarks
-/// and read marks are added where missing, settings are replaced. The whole
-/// document is validated first; a [BackupException] leaves everything as it
-/// was.
+/// and read marks are added where missing, settings are replaced.
+///
+/// All or nothing: the whole document is validated first (a
+/// [BackupException] changes nothing), then the pre-restore state is
+/// journaled ([RestoreJournal]) before the first write. A step that fails
+/// rolls every box back to that state, reloads the providers from it and
+/// rethrows; process death mid-restore is rolled back at the next start.
+/// Side effects that would outlive a rollback — the restored bookmarks'
+/// durable records — start only after the commit.
 Future<RestoreSummary> restoreAppBackup(
   String json, {
   required SettingsProvider settings,
@@ -81,33 +89,83 @@ Future<RestoreSummary> restoreAppBackup(
   required FeedProvider feed,
 }) async {
   final backup = _parse(json);
-  await subscriptions.restoreFolders(
-    custom: backup.customCategories,
-    icons: backup.categoryIcons,
-    order: backup.categoryOrder,
-  );
-  final feeds = await subscriptions.importFeeds(backup.subscriptions);
-  // Restored bookmarks register their durable records under the restored
-  // settings (full text follows `autoFullText`), so not before they land.
-  final settingsApplied = Completer<void>();
+  // Durable before the first write; when it cannot be written nothing
+  // changed.
+  await RestoreJournal.begin();
+  final committed = Completer<bool>();
   try {
+    await _restoreStep(RestoreStep.folders);
+    await subscriptions.restoreFolders(
+      custom: backup.customCategories,
+      icons: backup.categoryIcons,
+      order: backup.categoryOrder,
+    );
+    await _restoreStep(RestoreStep.subscriptions);
+    final feeds = await subscriptions.importFeeds(backup.subscriptions);
+    await _restoreStep(RestoreStep.bookmarks);
     final added = await bookmarks.restoreBookmarks(
       backup.bookmarks,
-      registerAfter: settingsApplied.future,
+      registerAfter: committed.future,
     );
+    await _restoreStep(RestoreStep.tags);
     for (final (item, tags) in backup.bookmarkTags) {
       if (bookmarks.tagsOf(item).isEmpty) await bookmarks.setTags(item, tags);
     }
+    await _restoreStep(RestoreStep.readState);
     feed.restoreReadRefs(backup.readItems);
     await feed.flushReadStates();
-    // Last, as documented: a step that fails above leaves the settings as
-    // they were instead of half a restore under the backup's settings.
+    // Settings last: restored bookmarks register under them (full text
+    // follows `autoFullText`).
+    await _restoreStep(RestoreStep.settings);
     await settings.restoreBackupValues(backup.settings);
+    await _restoreStep(RestoreStep.commit);
+    await RestoreJournal.commit();
+    committed.complete(true);
     return (feeds: feeds, bookmarks: added);
-  } finally {
-    // Bookmarks already written still get their records on failure.
-    settingsApplied.complete();
+  } catch (error) {
+    if (!committed.isCompleted) committed.complete(false);
+    if (debugSimulateCrashOnRestoreFailure) rethrow;
+    try {
+      await RestoreJournal.rollback();
+    } catch (rollbackError) {
+      // The journal stays; the next start rolls back.
+      debugPrint(
+        'Restore rollback failed, retried at next start: '
+        '$rollbackError',
+      );
+    }
+    // Memory follows storage: whatever the boxes hold now.
+    settings.reloadFromStorage();
+    subscriptions.reloadFromStorage();
+    bookmarks.reloadFromStorage();
+    feed.reloadReadStateFromStorage();
+    rethrow;
   }
+}
+
+/// Persistence boundaries of [restoreAppBackup], for fault injection.
+enum RestoreStep {
+  folders,
+  subscriptions,
+  bookmarks,
+  tags,
+  readState,
+  settings,
+  commit,
+}
+
+/// Test seam: runs before each [RestoreStep]; throwing there fails the
+/// restore at that boundary.
+@visibleForTesting
+Future<void> Function(RestoreStep step)? debugRestoreStepHook;
+
+/// Test seam: a failure skips the in-process rollback, leaving the journal
+/// and half-written boxes exactly as process death would.
+@visibleForTesting
+bool debugSimulateCrashOnRestoreFailure = false;
+
+Future<void> _restoreStep(RestoreStep step) async {
+  await debugRestoreStepHook?.call(step);
 }
 
 /// Throws the [BackupException] a restore of [json] would, without

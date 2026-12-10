@@ -373,12 +373,12 @@ class BookmarkProvider extends ChangeNotifier {
   /// images later — a restore never spends mobile data on its own.
   /// Completes with how many were added once they are written; a failed
   /// write fails the returned future. Their durable records register once
-  /// [registerAfter] completes — a whole-app restore passes the point its
-  /// settings are in place, since each record's full-text choice follows
-  /// them.
+  /// [registerAfter] completes with true — a whole-app restore passes its
+  /// commit, after the settings each record's full-text choice follows are
+  /// in place; false (a rolled-back restore) registers nothing.
   Future<int> restoreBookmarks(
     Iterable<FeedItem> items, {
-    Future<void>? registerAfter,
+    Future<bool>? registerAfter,
   }) async {
     final seen = <(String, String)>{};
     // Decide against the bookmarks saved before this restore: adding one
@@ -408,7 +408,7 @@ class BookmarkProvider extends ChangeNotifier {
     final prep = _preparation;
     if (prep != null) {
       unawaited(() async {
-        await registerAfter;
+        if (registerAfter != null && !await registerAfter) return;
         var registered = false;
         for (final item in added) {
           bool claimStillLive() =>
@@ -476,6 +476,17 @@ class BookmarkProvider extends ChangeNotifier {
     // global membership until an actual article snapshot becomes available.
     final feeds = _snapshotFeedsById[id];
     return feeds == null || feeds.contains(feedUrl);
+  }
+
+  /// Replaces the in-memory bookmarks and tags with what storage holds now
+  /// (after a rolled-back restore). Pending restore registrations are
+  /// fenced off.
+  void reloadFromStorage() {
+    _restoreGeneration++;
+    _savedBookmarks = [];
+    _bookmarkedItemIds = {};
+    _tags.clear();
+    _loadBookmarks();
   }
 
   /// Clears all bookmarks and resets to default state.

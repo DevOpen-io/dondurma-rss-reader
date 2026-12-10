@@ -22,6 +22,7 @@ import '../utils/host_pacer.dart';
 import 'full_text_extraction_service.dart';
 import 'app_lifecycle_gate.dart';
 import 'storage_owner.dart';
+import 'restore_journal.dart';
 import 'notification_delivery_policy.dart';
 import 'notification_service.dart';
 import 'observed_article_store.dart';
@@ -46,8 +47,10 @@ void callbackDispatcher() {
         Hive.openBox('feeds'),
         Hive.openBox('bookmarks'),
       ]);
-      // This isolate's gate; an interrupted reset finishes before any read.
+      // This isolate's gate; an interrupted reset finishes before any read,
+      // and a restore the app did not finish is rolled back.
       await installAppLifecycleGate();
+      await RestoreJournal.recover();
       await runBgFetch();
     } catch (e) {
       debugPrint('[WM] task error: $e');

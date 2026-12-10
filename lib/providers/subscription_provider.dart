@@ -616,6 +616,10 @@ class SubscriptionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces the in-memory subscriptions and folders with what storage
+  /// holds now (after a rolled-back restore).
+  void reloadFromStorage() => reloadAfterReset();
+
   /// Memory half of a reset whose storage stages already ran.
   void reloadAfterReset() {
     _subscriptions.clear();

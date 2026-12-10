@@ -466,6 +466,12 @@ class SettingsProvider extends ChangeNotifier {
     return _store('lineSpacing', spacing);
   }
 
+  /// Re-reads every setting from storage (after a rolled-back restore).
+  void reloadFromStorage() {
+    _loadSettings();
+    notifyListeners();
+  }
+
   /// Replaces the global excluded keywords list.
   Future<void> setGlobalExcludedKeywords(List<String> keywords) {
     _globalExcludedKeywords = keywords;
