@@ -96,4 +96,15 @@ void main() {
     // And a later write of the same list is a write, not a skip.
     expect(await putListSnapshot(box, '[1]'), isTrue);
   });
+
+  test('a clear during an in-flight write waits for it and wins', () async {
+    for (var i = 0; i < 20; i++) {
+      final writing = putListSnapshot(box, '$i${'z' * 300000}');
+      final clearing = clearListSnapshot(box);
+      await Future.wait([writing, clearing]);
+      expect(readListSnapshot(box), isNull, reason: 'round $i');
+      expect(snapshotFile().existsSync(), isFalse);
+      expect(File('${snapshotFile().path}.tmp').existsSync(), isFalse);
+    }
+  });
 }

@@ -24,6 +24,19 @@ String? readListSnapshot(Box box) =>
 
 final _lastWritten = Expando<String>();
 
+/// Snapshot file writes and clears of one box run one after another: a
+/// write is several steps (temp, flush, rename), and a clear landing
+/// between them could fail the write or — clearing before the temp is
+/// written — let the write bring the cleared snapshot back.
+final _fileOps = Expando<Future<void>>();
+
+Future<T> _serially<T>(Box box, Future<T> Function() op) {
+  final previous = _fileOps[box] ?? Future<void>.value();
+  final run = previous.then((_) => op());
+  _fileOps[box] = run.then<void>((_) {}, onError: (_) {});
+  return run;
+}
+
 /// Test seam: list snapshot writes so far.
 @visibleForTesting
 int debugListSnapshotWrites = 0;
@@ -51,6 +64,10 @@ Future<bool> putListSnapshot(Box box, String encoded) async {
     debugListSnapshotWrites++;
     return true;
   }
+  return _serially(box, () => _putFile(box, encoded));
+}
+
+Future<bool> _putFile(Box box, String encoded) async {
   final current = _lastWritten[box] ?? snapshot_file.readListSnapshotFile(box);
   final moved = !box.containsKey(legacyListSnapshotKey);
   if (moved && box.get(wholeFeedSnapshotKey) == true && current == encoded) {
@@ -69,8 +86,12 @@ Future<bool> putListSnapshot(Box box, String encoded) async {
 
 /// Removes the list snapshot, wherever it is (cache clear, reset).
 Future<void> clearListSnapshot(Box box) async {
-  _lastWritten[box] = null;
-  await snapshot_file.deleteListSnapshotFile(box);
+  if (snapshot_file.listSnapshotFileSupported(box)) {
+    await _serially(box, () async {
+      _lastWritten[box] = null;
+      await snapshot_file.deleteListSnapshotFile(box);
+    });
+  }
   await box.delete(legacyListSnapshotKey);
 }
 

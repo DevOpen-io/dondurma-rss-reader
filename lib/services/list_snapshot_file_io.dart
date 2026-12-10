@@ -34,6 +34,10 @@ Future<void> writeListSnapshotFile(Box box, String encoded) async {
 Future<void> deleteListSnapshotFile(Box box) async {
   final file = _file(box);
   for (final f in [?file, if (file != null) File('${file.path}.tmp')]) {
-    if (await f.exists()) await f.delete();
+    try {
+      await f.delete();
+    } on PathNotFoundException {
+      // Already gone — e.g. a concurrent write renamed its temp away.
+    }
   }
 }
