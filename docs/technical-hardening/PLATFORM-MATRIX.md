@@ -15,9 +15,12 @@ Ortam: Linux x86_64 geliştirici makinesi. Kullanıcı aynı makinede çalışt�
 
 Bu branch'teki native-etkili değişiklik yalnız Android build aracı (AGP 9.3.2). Dart değişiklikleri platformdan bağımsız; Apple tarafında Swift Package Manager yapılandırmasına dokunulmadı.
 
+## Masaüstü: düzeltilen
+
+- İkinci örnek (TH-024) düzeltildi: Dart depolama kilidi tüm masaüstlerinde Hive'dan önce; native devir Linux (tekil `GApplication`), Windows (named mutex), macOS (`NSRunningApplication`). Kilit Linux'ta süreç testli; devirler cihazda denenmedi, Windows/macOS yalnız CI derlemesi. Ayrıntı: [desktop-compatibility.md](../development/desktop-compatibility.md#single-instance).
+
 ## Masaüstü bulguları (DEFERRED)
 
-- İkinci örnek (TH-024) düzeltildi: Dart depolama kilidi tüm masaüstlerinde Hive'dan önce; native devir Linux (tekil `GApplication`), Windows (named mutex), macOS (`NSRunningApplication`). Kilit Linux'ta süreç testli; devirler cihazda denenmedi, Windows/macOS yalnız CI derlemesi.
 - Kısayollar açılışta odak olmadan çalışmayabilir; pencere kaydı çıkışta flush edilmiyor (TH-036, PLAUSIBLE).
 - "Explorer demotes to a drawer below the pin breakpoint" ve "Focus Read Mode toggles and Escape exits it" testleri linux'ta başarısız: gerçek hata mı test mi, masaüstünde çalıştırılarak belirlenmeli.
 

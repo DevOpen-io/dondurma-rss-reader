@@ -116,8 +116,10 @@ One desktop process owns the user's storage (TH-024). Two layers:
 Verification: `test/storage_instance_lock_test.dart` runs real `dart run`
 processes on Linux (owner/second, repeated launches, SIGKILL then relaunch,
 six-process race with exactly one owner, unwritable directory, separate
-roots). The Linux runner change is build-verified only (not launched);
-Windows and macOS runner changes are CI-compile-only. Hot restart
+roots). `exit()` inside a running Flutter engine was not executed: "no
+lingering process" in the real app is reasoned, not observed. The Linux
+runner change is build-verified only (not launched); the Windows and macOS
+runner changes have not been compiled yet (CI after push). Hot restart
 re-acquiring the lock (the old isolate group's finalizer must release it
 first) and window raising under Wayland focus rules are untested.
 
@@ -168,3 +170,10 @@ first) and window raising under Wayland focus rules are untested.
 10. Toggle dark/light/system theme; check contrast and focus indicators.
 11. With network off, cached/bookmarked articles still open.
 12. "Open in browser" on Windows/Linux launches the OS default browser.
+13. First launch on each OS starts normally (the storage lock is a hard
+    startup dependency; a failure exits 1 with only a log line). Never run
+    on Windows/macOS yet.
+14. With the app open, launch it again (Linux launcher, Windows shortcut,
+    macOS `open -n`): the existing window comes forward, no second process
+    remains. On Windows also check a TR/ES locale: the handoff assumes the
+    native window title stays `Dondurma RSS Reader`.
