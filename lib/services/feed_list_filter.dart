@@ -144,7 +144,7 @@ class KeywordRule {
   // Rules are compiled once per text, not on every filter pass.
   static final _compiled = <String, KeywordRule?>{};
 
-  /// Whether [source] repeats a group (`+`, `*` or `{n,}`) that holds a
+  /// Whether [source] repeats a group (`+`, `*` or `{n}`/`{n,m}`) that holds a
   /// quantifier or an alternation at any depth, like `(\w+\s?)+`,
   /// `((a+))+` or `(a|aa)+` — the shapes that backtrack exponentially and
   /// would freeze the list on an unlucky title. Escapes and character
@@ -157,9 +157,9 @@ class KeywordRule {
       if (at >= source.length) return false;
       final c = source[at];
       if (c == '+' || c == '*') return true;
-      if (c != '{') return false;
-      final close = source.indexOf('}', at);
-      return close > at && source.substring(at, close).contains(',');
+      // `{n}`, `{n,}` and `{n,m}`: a fixed count of a variable group also
+      // multiplies its backtracking.
+      return c == '{' && RegExp(r'^\{\d').hasMatch(source.substring(at));
     }
 
     void markVariable() {

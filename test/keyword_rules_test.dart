@@ -135,6 +135,8 @@ void main() {
       r'/(\w|\d)+$/',
       r'/(?:x|y)*z/',
       r'/(a+){2,}b/',
+      r'/(a+){12}$/',
+      r'/(a|aa){20}$/',
       r'title: /((a+)b?)+$/',
     ]) {
       expect(KeywordRule.tryParse(rule), isNull, reason: rule);
