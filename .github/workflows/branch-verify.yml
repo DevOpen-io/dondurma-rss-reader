@@ -5,8 +5,12 @@
 # artifacts.
 name: Branch verification
 
+# workflow_dispatch only works once this file is on the default branch;
+# until then a push to the hardening branch runs it.
 on:
   workflow_dispatch:
+  push:
+    branches: ['feat/technical-hardening']
 
 permissions:
   contents: read
