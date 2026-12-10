@@ -470,7 +470,11 @@ class ArticlePreparationService {
           ArticleRef(record.feedUrl, record.id) == self) {
         continue;
       }
-      return record;
+      // A listed record may come without its body (indexed archive):
+      // the donation reads it whole.
+      if (record.body != null) return record;
+      final whole = await _records.read(ArticleRef(record.feedUrl, record.id));
+      if (whole != null && whole.bodyState == MediaState.ready) return whole;
     }
     return null;
   }
@@ -589,11 +593,16 @@ class ArticlePreparationService {
         } catch (_) {}
         // A page that yields no more than the RSS body is a failed
         // extraction — never an offline "full text" equal to the excerpt.
+        // The stored body comes from a fresh read: a listed record may not
+        // carry it (the indexed archive lists metadata only).
+        final storedBody = html == null || html.isEmpty
+            ? null
+            : (record.body ?? (await _records.read(id))?.body);
         if (html != null &&
             html.isNotEmpty &&
             !FullTextExtractionService.isMoreThanExcerpt(
               FullTextExtractionService.plainText(html),
-              FullTextExtractionService.plainText(record.body ?? ''),
+              FullTextExtractionService.plainText(storedBody ?? ''),
             )) {
           FullTextExtractionService.instance.discard(record.link);
           html = null;

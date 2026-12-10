@@ -5,6 +5,7 @@ import 'package:hive_ce/hive.dart';
 
 import '../models/feed_item.dart';
 import 'archive_journal.dart';
+import 'indexed_archive_api.dart';
 import 'article_identity.dart';
 import 'observed_article_persistence.dart';
 import 'observed_article_persistence_stub.dart'
@@ -307,7 +308,21 @@ class ArticleRecordStore {
   }) : _previous = previous,
        _legacy = legacy,
        _knownInstances = knownInstances,
-       _compactAfterLogBytes = compactAfterLogBytes;
+       _compactAfterLogBytes = compactAfterLogBytes,
+       _indexed = null;
+
+  /// The indexed (SQLite) archive — Phase 4 candidate (ADR-003). Every
+  /// operation goes to [archive]; mutation plans still run here, on the
+  /// state of the rows they touch (`IndexedArchiveApi.begin`).
+  ArticleRecordStore.indexed(IndexedArchiveApi archive)
+    : _persistence = const _NoPersistence(),
+      _previous = null,
+      _legacy = null,
+      _knownInstances = null,
+      _compactAfterLogBytes = null,
+      _indexed = archive;
+
+  final IndexedArchiveApi? _indexed;
 
   ArticleRecordStore.forBox(Box box)
     : this(
@@ -957,8 +972,14 @@ class ArticleRecordStore {
     ({StoreWriteResult result, Map<String, Object?>? delta}) Function(
       Map<String, dynamic> state,
     )
-    plan,
-  ) async {
+    plan, {
+    Iterable<String> keys = const [],
+    Iterable<String> seenKeys = const [],
+  }) async {
+    final indexed = _indexed;
+    if (indexed != null) {
+      return _commitIndexed(indexed, plan, keys, seenKeys);
+    }
     try {
       final result = await _persistence.runExclusive(() async {
         var state = await _stateForMutation();
@@ -1006,6 +1027,46 @@ class ArticleRecordStore {
     }
   }
 
+  /// [_commit] on the indexed archive: the write transaction opens there
+  /// and returns the rows [plan] reads; [plan] runs here, on that state
+  /// (it may consult live caller state); its delta commits there (fsync on
+  /// the archive's worker, never on this isolate).
+  Future<StoreWriteResult> _commitIndexed(
+    IndexedArchiveApi indexed,
+    ({StoreWriteResult result, Map<String, Object?>? delta}) Function(
+      Map<String, dynamic> state,
+    )
+    plan,
+    Iterable<String> keys,
+    Iterable<String> seenKeys,
+  ) async {
+    int? txn;
+    try {
+      final (id, state) = await indexed.begin(keys.toList(), seenKeys.toList());
+      txn = id;
+      final planned = plan(state);
+      final delta = planned.delta;
+      if (delta == null) {
+        txn = null;
+        await indexed.rollback(id);
+        return planned.result;
+      }
+      txn = null;
+      await indexed.commit(id, delta);
+      return planned.result;
+    } on IndexedCommitUnknown {
+      return StoreWriteResult.unknown;
+    } catch (_) {
+      final open = txn;
+      if (open != null) {
+        try {
+          await indexed.rollback(open);
+        } catch (_) {}
+      }
+      return StoreWriteResult.failed;
+    }
+  }
+
   static const _noChange = (result: StoreWriteResult.applied, delta: null);
 
   /// The delta for [changes] (key → new record json, or null: delete):
@@ -1049,6 +1110,8 @@ class ArticleRecordStore {
   /// never surface an async exception.
   Future<ArticleRecord?> read(ArticleRef ref) async {
     try {
+      final indexed = _indexed;
+      if (indexed != null) return _decodeRaw(await indexed.readRecord(ref.key));
       final state = await _readState();
       return state == null ? null : _decodeRecord(state, ref);
     } catch (_) {
@@ -1061,6 +1124,8 @@ class ArticleRecordStore {
   /// started before a reset can write after it.
   Future<int> currentEpoch() async {
     try {
+      final indexed = _indexed;
+      if (indexed != null) return await indexed.epoch();
       final state = await _readState();
       return state == null ? 0 : _epochOf(state);
     } catch (_) {
@@ -1074,14 +1139,47 @@ class ArticleRecordStore {
   /// skipped — a cleanup pass must then treat "unreferenced" as "unknown"
   /// and delete nothing (#40).
   Future<
-    ({List<ArticleRecord> records, List<ArticleRecord> quarantine, bool clean})
+    ({
+      List<ArticleRecord> records,
+      List<ArticleRecord> quarantine,
+      bool clean,
+      Set<ArticleRef> withBody,
+    })
   >
   listRecordsForGc() async {
     const unclean = (
       records: <ArticleRecord>[],
       quarantine: <ArticleRecord>[],
       clean: false,
+      withBody: <ArticleRef>{},
     );
+    final indexed = _indexed;
+    if (indexed != null) {
+      try {
+        final live = await indexed.listRecords();
+        final held = await indexed.listRecords(quarantine: true);
+        var clean = true;
+        List<ArticleRecord> decodeAll(List<Map<String, Object?>> raws) {
+          final result = <ArticleRecord>[];
+          for (final raw in raws) {
+            final record = _decodeRaw(raw);
+            record == null ? clean = false : result.add(record);
+          }
+          return result;
+        }
+
+        return (
+          records: decodeAll(live.records),
+          quarantine: decodeAll(held.records),
+          clean: clean,
+          withBody: {
+            for (final key in live.withBody) ?ArticleRef.tryParse(key),
+          },
+        );
+      } catch (_) {
+        return unclean;
+      }
+    }
     final Map<String, dynamic>? state;
     try {
       state = await _readState();
@@ -1108,13 +1206,34 @@ class ArticleRecordStore {
 
     final records = decodeAll('records');
     final quarantine = decodeAll('quarantine');
-    return (records: records, quarantine: quarantine, clean: clean);
+    return (
+      records: records,
+      quarantine: quarantine,
+      clean: clean,
+      withBody: {
+        for (final r in records)
+          if (r.body?.isNotEmpty ?? false) ArticleRef(r.feedUrl, r.id),
+      },
+    );
   }
 
   /// Every decodable live record. Corrupt entries are skipped — callers
   /// doing media GC must treat "absent here" as "unknown", not "safe to
-  /// delete". Fails closed (returns empty) on storage errors.
+  /// delete". Fails closed (returns empty) on storage errors. The indexed
+  /// archive leaves bodies out (a list never loads every body): read a
+  /// record for its body.
   Future<List<ArticleRecord>> listRecords() async {
+    final indexed = _indexed;
+    if (indexed != null) {
+      try {
+        return [
+          for (final raw in (await indexed.listRecords()).records)
+            ?_decodeRaw(raw),
+        ];
+      } catch (_) {
+        return const [];
+      }
+    }
     final Map<String, dynamic>? state;
     try {
       state = await _readState();
@@ -1148,7 +1267,7 @@ class ArticleRecordStore {
     int? expectedEpoch,
   }) async {
     if (ref.id.isEmpty) return StoreWriteResult.rejected;
-    return _commit((state) {
+    return _commit(keys: [ref.key], (state) {
       if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
         return (result: StoreWriteResult.rejected, delta: null);
       }
@@ -1172,7 +1291,7 @@ class ArticleRecordStore {
     Iterable<ArticleRef> refs,
     ArticleRecord? Function(ArticleRef ref, ArticleRecord? current) update, {
     int? expectedEpoch,
-  }) => _commit((state) {
+  }) => _commit(keys: {for (final ref in refs) ref.key}, (state) {
     if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
       return (result: StoreWriteResult.rejected, delta: null);
     }
@@ -1232,7 +1351,7 @@ class ArticleRecordStore {
     if (ref.id.isEmpty || record.generation != expectedGeneration) {
       return StoreWriteResult.rejected;
     }
-    return _commit((state) {
+    return _commit(keys: [ref.key], (state) {
       final current = _decodeRecord(state, ref);
       if (current == null ||
           current.tombstoned ||
@@ -1279,7 +1398,7 @@ class ArticleRecordStore {
   }) async {
     if (ref.id.isEmpty) return StoreWriteResult.rejected;
     final at = observedAt.toUtc();
-    return _commit((state) {
+    return _commit(seenKeys: [ref.key], (state) {
       if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
         return (result: StoreWriteResult.rejected, delta: null);
       }
@@ -1294,6 +1413,11 @@ class ArticleRecordStore {
 
   Future<DateTime?> firstSeen(ArticleRef ref) async {
     try {
+      final indexed = _indexed;
+      if (indexed != null) {
+        final raw = (await indexed.allSeen())[ref.key];
+        return raw == null ? null : DateTime.tryParse(raw)?.toUtc();
+      }
       final state = await _readState();
       final raw = (state?['seen'] as Map?)?[ref.key];
       return raw is String ? DateTime.tryParse(raw)?.toUtc() : null;
@@ -1307,7 +1431,10 @@ class ArticleRecordStore {
   /// at once (temp-cache selection).
   Future<Map<ArticleRef, DateTime>> allFirstSeen() async {
     try {
-      final state = await _readState();
+      final indexed = _indexed;
+      final state = indexed != null
+          ? {'seen': await indexed.allSeen()}
+          : await _readState();
       if (state == null) return const {};
       final result = <ArticleRef, DateTime>{};
       for (final entry in (state['seen'] as Map).entries) {
@@ -1331,7 +1458,7 @@ class ArticleRecordStore {
     int? expectedEpoch,
   }) async {
     if (ref.id.isEmpty) return StoreWriteResult.rejected;
-    return _commit((state) {
+    return _commit(seenKeys: [ref.key], (state) {
       if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
         return (result: StoreWriteResult.rejected, delta: null);
       }
@@ -1370,6 +1497,18 @@ class ArticleRecordStore {
   /// Returns `false` when the lock/write could not be completed even after
   /// one retry — the caller must not report a reset it couldn't enforce.
   Future<bool> wipeAll() async {
+    final indexed = _indexed;
+    if (indexed != null) {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          // A timestamp beats any fence captured before, as below.
+          final current = await indexed.epoch().catchError((_) => 0);
+          await indexed.wipe(_nextEpoch(current));
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final result = await _persistence.runExclusive(() async {
@@ -1440,4 +1579,19 @@ class ArticleRecordStore {
     }
     return false;
   }
+}
+
+/// The persistence slot of an indexed store: never used.
+class _NoPersistence implements ObservedArticlePersistence {
+  const _NoPersistence();
+
+  @override
+  Future<String?> read() => throw StateError('indexed archive');
+
+  @override
+  Future<void> write(String value) => throw StateError('indexed archive');
+
+  @override
+  Future<ExclusiveResult<T>> runExclusive<T>(Future<T> Function() action) =>
+      throw StateError('indexed archive');
 }

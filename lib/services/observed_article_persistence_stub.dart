@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:hive_ce/hive.dart';
 
+import 'indexed_archive_api.dart';
 import 'observed_article_persistence.dart';
 
 ObservedArticlePersistence createObservedArticlePersistence(
@@ -15,6 +16,9 @@ ObservedArticlePersistence createObservedArticlePersistence(
       ? 'observedArticlesV1'
       : 'observedArticlesV1:$fileSuffix',
 );
+
+/// No SQLite on the web: the indexed archive is never selected there.
+IndexedArchiveApi? createIndexedArchive(Box box) => null;
 
 /// No file system on the web: the archive stays a whole-state Hive value.
 ObservedArticlePersistence createArchivePersistence(

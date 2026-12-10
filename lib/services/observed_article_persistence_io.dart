@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:hive_ce/hive.dart';
 
 import 'archive_journal.dart';
+import 'indexed_archive.dart';
 import 'lifecycle_mutex.dart';
 import 'observed_article_persistence.dart';
 
@@ -23,6 +24,19 @@ ObservedArticlePersistence createObservedArticlePersistence(
   }
   return FileObservedArticlePersistence(stateFile: File('$boxPath$fileSuffix'));
 }
+
+/// The indexed (SQLite) article archive beside [box] — Phase 4 candidate
+/// (ADR-003), not selected in production builds.
+IndexedArchiveApi? createIndexedArchive(Box box) {
+  final boxPath = box.path;
+  if (boxPath == null || boxPath.isEmpty) {
+    throw StateError('Article archive requires a file-backed Hive box.');
+  }
+  return IndexedArchive(path: '$boxPath$indexedArchiveSuffix');
+}
+
+/// File name suffix of the indexed archive beside the `feeds` box.
+const indexedArchiveSuffix = '.article-archive.db';
 
 /// The journaled article archive's persistence: a kernel-locked file with
 /// an append-only log beside it (ADR-002).
