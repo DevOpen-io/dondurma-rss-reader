@@ -67,6 +67,11 @@ abstract interface class ArchiveJournal {
     required int generation,
   });
 
+  /// [foldJournalFrames] of [bytes], off the calling isolate where the
+  /// platform has isolates.
+  Future<({Map<String, Object?>? delta, int end, JournalTail tail, int frames})>
+  foldLogTail(Uint8List bytes);
+
   /// Makes completed renames in the archive's directory durable.
   Future<void> syncDirectory();
 

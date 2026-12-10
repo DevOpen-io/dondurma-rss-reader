@@ -535,14 +535,35 @@ class ArticleRecordStore {
             // The log appeared after a snapshot-only load: replay it whole.
           } else {
             var read = (end: 0, tail: JournalTail.corrupt);
-            try {
-              read = readJournalFrames(
-                tail.bytes,
-                0,
-                (payload) => applyJournalDelta(state, payload),
-              );
-            } on FormatException {
-              read = (end: 0, tail: JournalTail.corrupt);
+            if (tail.bytes.length >= foldTailBytes) {
+              // A long unseen suffix (background work while this isolate
+              // was idle): decoded and folded into one delta off this
+              // isolate, applied below in one atomic step.
+              final folded = await journal.foldLogTail(tail.bytes);
+              if (!identical(state, _state) ||
+                  generation != _generation ||
+                  offset != _offset) {
+                continue;
+              }
+              try {
+                if (folded.tail != JournalTail.corrupt &&
+                    folded.delta != null) {
+                  applyJournalDelta(state, folded.delta);
+                }
+                read = (end: folded.end, tail: folded.tail);
+              } on FormatException {
+                read = (end: 0, tail: JournalTail.corrupt);
+              }
+            } else {
+              try {
+                read = readJournalFrames(
+                  tail.bytes,
+                  0,
+                  (payload) => applyJournalDelta(state, payload),
+                );
+              } on FormatException {
+                read = (end: 0, tail: JournalTail.corrupt);
+              }
             }
             if (read.tail != JournalTail.corrupt) {
               _offset = offset + read.end;
@@ -693,6 +714,10 @@ class ArticleRecordStore {
     return state;
   }
 
+  /// Unseen log bytes from which catch-up folds the suffix off the calling
+  /// isolate ([ArchiveJournal.foldLogTail]) instead of replaying it here.
+  static const int foldTailBytes = 64 * 1024;
+
   /// Log bytes after which a mutation compacts the journal into a fresh
   /// snapshot. Default: the snapshot's own size, at least 1 MiB — every
   /// byte appended is rewritten at most once more.
@@ -743,7 +768,16 @@ class ArticleRecordStore {
             ? _snapshotBytes
             : _defaultCompactBytes);
     if (end - journalHeader(generation).length <= threshold) return;
-    // The delta is durable; a failed compaction only costs the cache.
+    // After a failed compaction (no disk space, an I/O error) the next try
+    // waits until the log has grown by another [_defaultCompactBytes]:
+    // retrying on every append would rewrite the archive under the lock
+    // each time.
+    if (generation == _compactRetryGeneration && end < _compactRetryAt) {
+      return;
+    }
+    // The delta is durable; a failed compaction changes no file a load
+    // trusts (a published snapshot carries the next generation, which the
+    // next refresh detects), so the cache stays valid.
     try {
       final compacted = await journal.compactJournal(
         schema: schemaVersion,
@@ -757,9 +791,13 @@ class ArticleRecordStore {
         _invalidate();
       }
     } catch (_) {
-      _invalidate();
+      _compactRetryGeneration = generation;
+      _compactRetryAt = end + _defaultCompactBytes;
     }
   }
+
+  int _compactRetryGeneration = -1;
+  int _compactRetryAt = 0;
 
   static const int _defaultCompactBytes = 1024 * 1024;
 

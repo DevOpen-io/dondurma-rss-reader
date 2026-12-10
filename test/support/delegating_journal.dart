@@ -47,6 +47,10 @@ mixin DelegatingJournal implements ArchiveJournal {
       _journal.adoptPrevious(previous, schema: schema, generation: generation);
 
   @override
+  Future<({Map<String, Object?>? delta, int end, JournalTail tail, int frames})>
+  foldLogTail(Uint8List bytes) => _journal.foldLogTail(bytes);
+
+  @override
   Future<void> syncDirectory() => _journal.syncDirectory();
 
   @override

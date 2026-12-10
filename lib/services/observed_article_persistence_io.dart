@@ -46,13 +46,42 @@ class FileObservedArticlePersistence
     this.staleLockAge = const Duration(minutes: 2),
     this.afterLockAcquired,
     this.readTimeout = const Duration(seconds: 10),
-  });
+    int Function(String directory)? freeSpace,
+  }) : _freeSpace = freeSpace;
 
   final File stateFile;
   final Duration lockTimeout;
 
   /// How long a reader that has no cached view waits for writers.
   final Duration readTimeout;
+
+  final int Function(String directory)? _freeSpace;
+
+  /// Maintenance that writes a new copy of the archive (migration,
+  /// compaction) first checks that the copy fits beside the old files,
+  /// with this much to spare; otherwise it refuses before writing.
+  static const int spareBytes = 8 * 1024 * 1024;
+
+  /// Throws when fewer than [needed] + [spareBytes] bytes are free on the
+  /// archive's volume. A volume that cannot report its free space is not
+  /// refused (the write itself still fails safely on a full disk).
+  void _ensureSpace(int needed) {
+    final directory = stateFile.parent.path;
+    int free;
+    try {
+      free = (_freeSpace ?? LifecycleMutexBindings().freeBytes)(directory);
+    } on FileSystemException {
+      return;
+    }
+    if (free < needed + spareBytes) {
+      throw FileSystemException(
+        'Not enough space for archive maintenance '
+        '(free $free, needed ${needed + spareBytes})',
+        directory,
+      );
+    }
+  }
+
   final Duration retryDelay;
 
   /// A lock file older than this is presumed orphaned (its owner was killed)
@@ -230,8 +259,10 @@ class FileObservedArticlePersistence
       }
 
       final file = previous.stateFile;
-      final large = await file.exists() && await file.length() >= offloadBytes;
-      return large ? Isolate.run(job) : job();
+      final size = await file.exists() ? await file.length() : 0;
+      // The new snapshot is about the old archive's size, written beside it.
+      if (size > 0) _ensureSpace(size);
+      return size >= offloadBytes ? Isolate.run(job) : job();
     }
     return _adopt(
       await previous.read(),
@@ -241,6 +272,10 @@ class FileObservedArticlePersistence
       generation,
     );
   }
+
+  @override
+  Future<({Map<String, Object?>? delta, int end, JournalTail tail, int frames})>
+  foldLogTail(Uint8List bytes) => Isolate.run(_foldJob(bytes));
 
   @override
   Future<void> syncDirectory() async =>
@@ -285,6 +320,9 @@ class FileObservedArticlePersistence
   }) async {
     final snapshotPath = stateFile.path;
     final logPath = logFile.path;
+    // The new snapshot holds at most the old one plus every logged byte,
+    // and is written while both still exist.
+    _ensureSpace(await _fileLength(stateFile) + await _fileLength(logFile));
     Future<({int snapshotBytes, int logLength})> job() =>
         _compactJournalFiles(snapshotPath, logPath, schema, generation);
     return await _large() ? Isolate.run(job) : job();
@@ -439,6 +477,14 @@ class FileObservedArticlePersistence
   }
 }
 
+Future<int> _fileLength(File file) async {
+  try {
+    return await file.length();
+  } on FileSystemException {
+    return 0;
+  }
+}
+
 String _tempToken() =>
     '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
 
@@ -488,6 +534,12 @@ _adopt(
     logLength: header.length,
   );
 }
+
+/// A fold job holding only [bytes], so it can be sent to a helper isolate.
+({Map<String, Object?>? delta, int end, JournalTail tail, int frames})
+Function()
+_foldJob(Uint8List bytes) =>
+    () => foldJournalFrames(bytes);
 
 /// A load job whose closure holds nothing but its arguments, so it can be
 /// sent to a helper isolate.
@@ -587,6 +639,7 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
     required super.stateFile,
     super.lockTimeout,
     super.readTimeout,
+    super.freeSpace,
     this.pollDelay = const Duration(milliseconds: 2),
   });
 
@@ -597,6 +650,34 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
 
   @override
   String get _readerLockPath => kernelLockFile.path;
+
+  bool _swept = false;
+
+  /// Deletes temporary copies of the snapshot or log left by a holder that
+  /// died between writing and renaming them. Safe under the kernel lock:
+  /// every such file is created and then renamed or deleted inside one
+  /// exclusive section, so while this instance holds the lock none is in
+  /// use, and no load or recovery ever reads one (only the snapshot and
+  /// the log are trusted). Runs once per instance.
+  Future<void> _removeAbandonedTemporaries() async {
+    final name = stateFile.uri.pathSegments.last;
+    final abandoned = RegExp(
+      '^${RegExp.escape(name)}(\\.log)?\\.tmp\\.[0-9]+-[0-9]+(-[0-9]+)?\$',
+    );
+    try {
+      await for (final entry in stateFile.parent.list(followLinks: false)) {
+        if (entry is! File) continue;
+        if (!abandoned.hasMatch(entry.uri.pathSegments.last)) continue;
+        try {
+          await entry.delete();
+        } on FileSystemException {
+          // Retried by the next instance.
+        }
+      }
+    } on FileSystemException {
+      // The directory is unreadable; nothing is lost by skipping.
+    }
+  }
 
   /// Readers do not queue behind this instance's writers: they take the
   /// shared kernel lock directly, so a busy writer (of any isolate) makes a
@@ -634,6 +715,10 @@ class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
             return ExclusiveResult<T>.timeout();
           }
           await Future<void>.delayed(pollDelay);
+        }
+        if (!_swept) {
+          _swept = true;
+          await _removeAbandonedTemporaries();
         }
         return ExclusiveResult<T>.acquired(await action());
       } finally {

@@ -146,6 +146,16 @@ int archiveGeneration(Object? decoded) =>
 /// for a payload that is not a delta.
 void applyJournalDelta(Map<String, dynamic> state, Object? delta) {
   if (delta is! Map) throw const FormatException('journal delta');
+  // 'q' (folded deltas only, never on disk): records a patch in the folded
+  // run needed — checked before anything changes, so a fold that must
+  // fail changes nothing.
+  final required = delta['q'];
+  if (required != null) {
+    final records = state['records'] as Map<String, dynamic>;
+    if (required is! List || required.any((key) => records[key] is! Map)) {
+      throw const FormatException('journal patch');
+    }
+  }
   void merge(String part, String key) {
     final changes = delta[part];
     if (changes == null) return;
@@ -182,6 +192,91 @@ void applyJournalDelta(Map<String, dynamic> state, Object? delta) {
     if (epoch is! int) throw const FormatException('journal epoch');
     state['epoch'] = epoch;
   }
+}
+
+/// The frames of [bytes] folded into ONE delta with the same effect as
+/// applying them in order ([applyJournalDelta]): per key the last replace
+/// or delete wins and later patches merge into it, patches on a key with
+/// no replace in the run merge with each other, the last stamp and epoch
+/// win. Its size is bounded by the keys touched, not by the frame count —
+/// so a long unseen suffix is decoded and folded off the UI isolate and
+/// applied there in one bounded, atomic step. Patches that precede every
+/// replace of their key in the run name it in `q`: the record must exist
+/// where the fold is applied, as in-order replay requires. Pure: callable
+/// in any isolate. [tail] is [JournalTail.corrupt] for a frame that is not a
+/// delta, or a patch on a key this run deleted.
+({Map<String, Object?>? delta, int end, JournalTail tail, int frames})
+foldJournalFrames(Uint8List bytes) {
+  final records = <String, Object?>{};
+  final patches = <String, Map<String, dynamic>>{};
+  // Keys patched before any replace in the run: their record must exist
+  // in the state the fold is applied to, as in-order replay requires.
+  final required = <String>{};
+  final seen = <String, Object?>{};
+  Object? epoch;
+  var frames = 0;
+  void fold(Object? delta) {
+    if (delta is! Map) throw const FormatException('journal delta');
+    Map<dynamic, dynamic>? part(String name) {
+      final value = delta[name];
+      if (value == null) return null;
+      if (value is! Map) throw const FormatException('journal delta part');
+      return value;
+    }
+
+    for (final MapEntry(:key, :value) in (part('r') ?? const {}).entries) {
+      records[key as String] = value;
+      patches.remove(key);
+    }
+    for (final MapEntry(:key, :value) in (part('s') ?? const {}).entries) {
+      seen[key as String] = value;
+    }
+    for (final MapEntry(:key, :value) in (part('p') ?? const {}).entries) {
+      if (value is! Map) throw const FormatException('journal patch');
+      final name = key as String;
+      if (records.containsKey(name)) {
+        final base = records[name];
+        if (base is! Map) throw const FormatException('journal patch');
+        records[name] = <String, dynamic>{
+          ...Map<String, dynamic>.from(base),
+          ...Map<String, dynamic>.from(value),
+        };
+      } else {
+        required.add(name);
+        patches[name] = <String, dynamic>{
+          ...?patches[name],
+          ...Map<String, dynamic>.from(value),
+        };
+      }
+    }
+    final e = delta['e'];
+    if (e != null) {
+      if (e is! int) throw const FormatException('journal epoch');
+      epoch = e;
+    }
+    frames++;
+  }
+
+  final ({int end, JournalTail tail}) read;
+  try {
+    read = readJournalFrames(bytes, 0, fold);
+  } on FormatException {
+    return (delta: null, end: 0, tail: JournalTail.corrupt, frames: 0);
+  }
+  return (
+    delta: frames == 0
+        ? null
+        : {
+            if (required.isNotEmpty) 'q': required.toList(),
+            if (records.isNotEmpty) 'r': records,
+            if (seen.isNotEmpty) 's': seen,
+            if (patches.isNotEmpty) 'p': patches,
+            'e': ?epoch,
+          },
+    end: read.end,
+    tail: read.tail,
+    frames: frames,
+  );
 }
 
 /// A full load of snapshot + log. [state] is null when the snapshot or a
