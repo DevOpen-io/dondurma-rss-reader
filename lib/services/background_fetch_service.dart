@@ -526,10 +526,7 @@ Future<List<FeedItem>?> _persistBgCache(
       return;
     }
     final maps = snapshot.map((e) => e.toJson()).toList();
-    await feedsBox.putAll({
-      'cachedItemsJson': jsonEncode(maps),
-      wholeFeedSnapshotKey: true,
-    });
+    await putListSnapshot(feedsBox, jsonEncode(maps));
     published = snapshot;
   });
   return published;

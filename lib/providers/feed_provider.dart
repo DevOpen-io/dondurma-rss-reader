@@ -2026,10 +2026,7 @@ class FeedProvider extends ChangeNotifier {
     final String encodedData = await compute(_encodeCachedItems, maps);
     // A reset landed while encoding — dropping the write preserves the wipe.
     if (generation != _cacheGeneration) return;
-    await _box.putAll({
-      'cachedItemsJson': encodedData,
-      wholeFeedSnapshotKey: true,
-    });
+    await putListSnapshot(_box, encodedData);
     // Membership/ownership settled for this pass — refresh row labels.
     unawaited(_refreshArticleStatuses());
   }

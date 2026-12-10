@@ -1,3 +1,5 @@
+import 'package:hive_ce/hive.dart';
+
 import '../models/feed_item.dart';
 import 'feed_date_groups.dart';
 
@@ -5,6 +7,21 @@ import 'feed_date_groups.dart';
 /// feeds. Before it, the snapshot held only the offline cache members, so a
 /// low-frequency feed came back trimmed and an HTTP 304 kept it that way.
 const String wholeFeedSnapshotKey = 'cachedItemsWholeFeeds';
+
+/// Persists the whole-feed list snapshot unless the box already holds
+/// exactly this one. Hive appends every put to the box file and compacts
+/// only after 60 overwritten values, while a cold start reads the whole
+/// file: rewriting an unchanged multi-megabyte list on every refresh made
+/// the file, and with it the cold start, grow by the list's size per pass.
+/// Returns whether it wrote.
+Future<bool> putListSnapshot(Box box, String encoded) async {
+  if (box.get(wholeFeedSnapshotKey) == true &&
+      box.get('cachedItemsJson') == encoded) {
+    return false;
+  }
+  await box.putAll({'cachedItemsJson': encoded, wholeFeedSnapshotKey: true});
+  return true;
+}
 
 /// Pure helpers for merging and bounding the durable article cache.
 class FeedCachePolicy {
