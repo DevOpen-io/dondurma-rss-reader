@@ -105,6 +105,25 @@ void main() {
           feedKeywordsMap: const {},
         ).length,
       ),
+      // Rules with non-ASCII letters (Turkish) keep the RegExp path.
+      for (final (name, set) in const [
+        ('actual_turkish_rule_regex_path', ['çekiliş']),
+        ('actual_mixed_ascii_and_turkish', ['sponsored', 'çekiliş']),
+      ])
+        _bench(
+          name,
+          () => applyFeedFilters(
+            items: items,
+            isRead: (_) => false,
+            selectedCategory: null,
+            selectedFeedUrl: null,
+            searchQuery: '',
+            readFilter: 'all',
+            filterCategories: const {},
+            globalKeywords: set,
+            feedKeywordsMap: const {},
+          ).length,
+        ),
       _bench('work_floor_regex_each_text_once', () {
         var hits = 0;
         for (final item in items) {

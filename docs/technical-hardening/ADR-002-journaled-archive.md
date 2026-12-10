@@ -29,7 +29,7 @@ ADR-001'in B seçeneği gövdeleri ayırıp 13 ms'ye iniyordu, ama tabana yakla�
    - Zaman aşımı sözleşmesi (`failed`) aynıdır.
 3. **Artımlı okuma.** Decode edilmiş state bellekte tutulur. Her erişim snapshot'ın ilk baytlarındaki generation'ı ve log'un görülmemiş kuyruğunu okur.
    - Okuyucular kilitsizdir.
-   - Bir log son ekini sırayla yeniden oynatmak idempotent olduğundan, aynı isolate'teki yazarla yarışmaları güvenlidir.
+   - Aynı isolate'teki yazarla yarışma, offset ve generation kontrolüyle güvenlidir: okuyucu, beklediği yerden ilerlemediyse uygulamaz ve yeniden dener. Uygulanamayan bir frame (ör. silinmiş bir kaydın yaması) tam yeniden yüklemeye düşer.
 4. **Compaction.** Log, snapshot boyutunu (en az 1 MiB) geçince yeni generation'da önce snapshot, sonra boş log yayımlanır.
    - 256 KiB'tan büyük arşivlerde yükleme ve compaction yardımcı isolate'te yapılır (`Isolate.run`).
 5. **Migration.** v3 yokken kilit altında bir kez yapılır. Önce v2 okunur (aynı biçim), v2 yoksa v1 migration'ı eskisi gibi çalışır. v2 ve v1 dosyalarına dokunulmaz. `wipeAll` v3, v2 ve v1'in hepsini temizler.
@@ -100,6 +100,8 @@ Hücreler: 3 turun medyanlarının ortancası. Eski tasarımın JSON'ları `run{
 
 Kalan ~0,06 ms, delta'nın kurulması ve kodlanmasıdır.
 
+Snapshot ve log her değiştirildiğinde (yayımlama, compaction, log yenileme) dizin `fsync`'lenir. Böylece dosya adları bir güç kesintisinden sonra da kalıcıdır. Bu, tek güncellemenin yolunda yoktur.
+
 ### Tek seferlik ve seyrek maliyetler
 
 | İşlem | Kayıt | Süre | UI donması |
@@ -109,7 +111,7 @@ Kalan ~0,06 ms, delta'nın kurulması ve kodlanmasıdır.
 | Compaction'lı mutasyon (log snapshot boyutunu geçince; 1k'da ~21 MB eklemede bir kez) | 1.000 | 292,5 ms | 10,9 ms |
 | Compaction'lı mutasyon | 10.000 | 3.045 ms | 82,7 ms |
 
-Compaction ve göç yardımcı isolate'te çalışır. UI isolate'ine düşen pay, büyük olasılıkla aynı isolate grubunda paylaşılan heap'in GC duraklamalarıdır; bu profillenmedi.
+Compaction ve göç yardımcı isolate'te çalışır. UI isolate'ine düşen payın sebebi bilinmiyor; profillenmedi.
 
 ### Android (AOT, emülatör)
 
@@ -125,7 +127,7 @@ Yalıtılmış AVD `dondurma-hardening`: Android 17, x86_64, profile build. Giri
 | Göç (tek sefer), süre / UI donması | 343 / **181 ms** |
 | Compaction, süre / UI donması | 321 / **144 ms** |
 
-Android'de göç ve compaction, yardımcı isolate'e rağmen UI'yi ~150–180 ms donduruyor; host'ta bu 10 ms'dir. Muhtemel sebep yine paylaşılan heap'teki GC'dir ve doğrulanmadı.
+Android'de göç ve compaction, yardımcı isolate'e rağmen UI'yi ~150–180 ms donduruyor; host'ta bu 10 ms'dir. Yalnız çözen soğuk okuma 6 ms donduruyor, yani sebep basitçe çözme işi değil. Sebep bilinmiyor; gerçek cihazda profil çıkarılmalı.
 
 Compaction 1k kayıtta ~1.300 güncellemede bir olur, göç ise yalnız bir kez. Workmanager isolate'i bu duman testinde koşmadı. O isolate aynı native kilit bağlamasını lifecycle gate için zaten kullanıyor.
 
@@ -133,7 +135,7 @@ Compaction 1k kayıtta ~1.300 güncellemede bir olur, göç ise yalnız bir kez.
 
 - **10k kayıtta kilit:** Compaction kilidi ~3 s tutar. Bu, 2 s'lik zaman aşımını geçer. O pencerede diğer isolate'in (Workmanager) bir yazımı `failed` döner ve sözleşmeye göre sonra yeniden dener; veri kaybı yoktur. Ürünün beklenen ölçeği (≤300 geçici + yer imleri) bunun çok altındadır. Ölçek büyürse ADR-001'in body separation'ı compaction'ı küçültür.
 - **Soğuk okuma süresi düşmedi:** İlk yükleme yine tüm snapshot'ı okur ve çözer; yalnız UI isolate'inden çıkarıldı.
-- **Platform kapsamı:** Journal testleri Linux host'ta ve Android emülatöründe koştu. Windows/macOS CI'da koşacak (dosya kilidi ve açık log üzerine rename).
+- **Platform kapsamı:** Journal testleri Linux host'ta ve Android emülatöründe koştu. Windows ve macOS için `desktop-build.yml`'a bir test adımı eklendi.
 
 ## Tabana göre
 
@@ -144,7 +146,7 @@ Journal'ın tek güncellemesi 1,27 ms'dir ve bunun 1,01 ms'si append + `fsync`'t
 ## Sonuçlar
 
 - Dosya biçimi değişti: v3 snapshot + log + `.flock`. Eski bir sürüme geri dönülürse eski sürüm boşaltılmış v2'yi okur ve çevrimdışı arşivi boş görür. Play/App Store sürüm düşürmeye izin vermediği için pratikte kaldırıp yeniden kurma gerekir.
-- Arşiv ~1× veri boyutundadır, artı en fazla snapshot boyutu kadar log. Disk kullanımı en kötü 2×'tir.
+- Arşiv ~1× veri boyutundadır, artı en fazla snapshot boyutu kadar log. Disk kullanımı en kötü 2×'tir (native). Web'de (Hive) v2 anahtarı göçten sonra boşaltılmaz; orada eski kopya reset'e kadar kalır.
 - Göç tamamlanıp dizin `fsync`'lendikten sonra v2 boş bir state'e yazılır. Böylece sonradan silinen makalelerin gövdeleri eski dosyada kalmaz.
 - v1 (schema 1) dosyası, eski davranış gereği göçten sonra değişmeden kalır ve reset'te temizlenir.
 - Web değişmedi.

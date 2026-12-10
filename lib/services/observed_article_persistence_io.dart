@@ -242,11 +242,11 @@ class FileObservedArticlePersistence
 
   @override
   Future<void> replaceLog(Uint8List header) =>
-      _replaceBytes(logFile.path, header);
+      _replaceDurably(logFile.path, header);
 
   @override
   Future<void> publishJournal(String snapshot, Uint8List header) async {
-    await write(snapshot);
+    await _replaceDurably(stateFile.path, utf8.encode(snapshot));
     await replaceLog(header);
   }
 
@@ -424,6 +424,14 @@ Future<void> _replaceBytes(String path, List<int> bytes) async {
   }
 }
 
+/// [_replaceBytes], then the directory entry made durable: a journal file's
+/// name must survive a power loss before anything is appended to it or
+/// before the next file of the publication is replaced.
+Future<void> _replaceDurably(String path, List<int> bytes) async {
+  await _replaceBytes(path, bytes);
+  LifecycleMutexBindings().syncDirectory(File(path).parent.path);
+}
+
 Future<
   ({bool absent, Map<String, dynamic>? state, int snapshotBytes, int logLength})
 >
@@ -443,8 +451,8 @@ _adopt(
   }
   final snapshot = encodeArchiveSnapshot(state, generation);
   final header = journalHeader(generation);
-  await _replaceBytes(snapshotPath, utf8.encode(snapshot));
-  await _replaceBytes(logPath, header);
+  await _replaceDurably(snapshotPath, utf8.encode(snapshot));
+  await _replaceDurably(logPath, header);
   return (
     absent: false,
     state: state,
@@ -478,8 +486,8 @@ Future<({int snapshotBytes, int logLength})> _compactJournalFiles(
   }
   final snapshot = encodeArchiveSnapshot(state, generation);
   final header = journalHeader(generation);
-  await _replaceBytes(snapshotPath, utf8.encode(snapshot));
-  await _replaceBytes(logPath, header);
+  await _replaceDurably(snapshotPath, utf8.encode(snapshot));
+  await _replaceDurably(logPath, header);
   return (snapshotBytes: snapshot.length, logLength: header.length);
 }
 

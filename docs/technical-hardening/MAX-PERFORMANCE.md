@@ -101,7 +101,7 @@ Tek güncelleme tabana inmiştir. Sürenin 1,01 ms'si `fsync`'li eklemedir; kala
 
 Tabana inmeyenler:
 
-- **Seyrek compaction ve tek seferlik göç:** Host'ta UI donması ~11 ms. Android emülatöründe ise yardımcı isolate'e rağmen **144–181 ms**; muhtemelen paylaşılan heap'te GC, profillenmedi.
+- **Seyrek compaction ve tek seferlik göç:** Host'ta UI donması ~11 ms. Android emülatöründe ise yardımcı isolate'e rağmen **144–181 ms**; sebep bilinmiyor, gerçek cihazda profil gerekir.
 - **Soğuk okuma süresi değişmedi:** İlk yükleme UI'den çıkarıldı; 1k'da donma 134 ms'den 6,5 ms'ye indi.
 - **10k kayıtta kilit:** Compaction kilidi ~3 s tutar.
 
@@ -117,6 +117,13 @@ Tabana inmeyenler:
 | `applyFeedFilters`, aynı liste tekrar (filtre/arama değişince) | 27,8 ms | **4,2 ms** (6,6×) | 1,55 ms (her karakteri bir kez okumak) + 0,85 ms (anahtar kelimesiz filtre hattı) ≈ 2,4 ms |
 | `applyFeedFilters`, ilk geçiş (yenilemeden sonra yeni `FeedItem`'lar) | 27,8 ms | **15,0 ms** (1,9×) | ölçülmedi: her öğe için tekrar ayıklama anahtarı (URL normalizasyonu) bir kez hesaplanmalı |
 
+Türkçe harf içeren kurallar RegExp ile eşleşmeye devam eder. Aynı 10.000 İngilizce metinde ölçüldü (3 koşu):
+
+- Tek Türkçe kural (`çekiliş`): 2,0–2,3 ms.
+- Karışık küme (`sponsored`, `çekiliş`): 5,1–5,7 ms.
+
+Metinlerde `ç` hiç geçmediği için regex motoru hızlı atlayabiliyor. Türkçe metinlerde bu sayılar farklı olabilir; ölçülmedi.
+
 İlk geçişte kalan ~10 ms, 10.000 bağlantının URL normalizasyonudur. Bu kod makale kimliğini belirler. Hızlandırmak kimlik değiştirme riski taşıdığından dokunulmadı.
 
 Ham veri: [filter_floor_after_run{1,2,3}.json](benchmarks/max/). Kalan ~1,9 ms, karakter başına "bu harfle başlayan kelime var mı" tablo kontrolüdür; tabanın ölçtüğü salt okuma (XOR) bundan ucuzdur. Bir eşleştiricinin her karakteri en az bir kez sınıflandırması gerekir, bu yüzden kalan fark 2× içindedir.
@@ -126,6 +133,6 @@ Ham veri: [filter_floor_after_run{1,2,3}.json](benchmarks/max/). Kalan ~1,9 ms, 
 | Alan | Başlangıç | Şimdi | Taban (geçilemez) | Durum |
 |---|---:|---:|---:|---|
 | Kayıt değişikliği (1.000 kayıt) | 248 ms (bu turda 216 ms), UI 153 ms | **1,27 ms**, UI ~1,6 ms | ~1,0–1,2 ms, UI 0 | tabanda; kalan 0,26 ms ölçülmüş tutarlılık okumaları |
-| Soğuk açılış | 864 ms | 864 ms | 300 ms (boş Flutter) | değişmedi; farkın büyük kısmı ilk ekranın rasterize edilmesi, gerçek cihazda ölçülmeli |
+| Soğuk açılış | 864 ms | yeniden ölçülmedi | 300 ms (boş Flutter) | açılış koduna dokunulmadı; farkın büyük kısmı ilk ekranın rasterize edilmesi, gerçek cihazda ölçülmeli |
 | Filtre (10k) | 28 ms | **4,2 ms** tekrar, 15 ms ilk geçiş | ~2,4 ms (tekrar) | tekrar: tabana 2× içinde; ilk geçiş: URL normalizasyonu |
 | FPS | ölçülmedi | ölçülmedi | 60 Hz (16,7 ms/kare) | gerçek cihazda profile ölçümü gerekir |
