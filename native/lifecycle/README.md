@@ -6,6 +6,11 @@ Linux, Android, macOS and iOS; `LockFileEx` on Windows. `hook/build.dart`
 so `flutter build`, `flutter test` and `dart run` bundle it automatically.
 Web has no native code and uses the single-isolate gate instead.
 
+The same backend also provides the desktop storage instance lock
+(`lib/services/storage_instance_lock.dart`, `<application support>/instance.lock`):
+one handle acquired once and held until process exit. It is a separate
+file because separate opens conflict even inside one process.
+
 ## Verification scope
 
 `flutter test test/lifecycle_coordinator_test.dart` launches real Dart

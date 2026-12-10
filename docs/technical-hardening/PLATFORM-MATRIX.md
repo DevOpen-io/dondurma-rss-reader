@@ -17,7 +17,7 @@ Bu branch'teki native-etkili değişiklik yalnız Android build aracı (AGP 9.3.
 
 ## Masaüstü bulguları (DEFERRED)
 
-- İkinci örnek koruması yok (TH-024): Linux `G_APPLICATION_NON_UNIQUE`, Windows'ta mutex yok; ikinci örnek hive_ce kilidinde `runApp` öncesi düşer.
+- İkinci örnek (TH-024) düzeltildi: Dart depolama kilidi tüm masaüstlerinde Hive'dan önce; native devir Linux (tekil `GApplication`), Windows (named mutex), macOS (`NSRunningApplication`). Kilit Linux'ta süreç testli; devirler cihazda denenmedi, Windows/macOS yalnız CI derlemesi.
 - Kısayollar açılışta odak olmadan çalışmayabilir; pencere kaydı çıkışta flush edilmiyor (TH-036, PLAUSIBLE).
 - "Explorer demotes to a drawer below the pin breakpoint" ve "Focus Read Mode toggles and Escape exits it" testleri linux'ta başarısız: gerçek hata mı test mi, masaüstünde çalıştırılarak belirlenmeli.
 

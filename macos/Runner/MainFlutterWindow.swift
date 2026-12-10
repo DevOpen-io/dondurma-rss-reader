@@ -3,6 +3,7 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
+    handOffToRunningInstance()
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
@@ -12,6 +13,22 @@ class MainFlutterWindow: NSWindow {
     registerAppIconChannel(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
+  }
+
+  /// Single instance (TH-024): LaunchServices normally reuses the running
+  /// app, but `open -n` or starting the binary directly does not. Such a
+  /// launch activates the earlier instance and exits before the engine
+  /// starts; the lower pid wins a simultaneous start. The Dart storage lock
+  /// stays the correctness guarantee if this handoff is bypassed.
+  private func handOffToRunningInstance() {
+    guard let bundleID = Bundle.main.bundleIdentifier else { return }
+    let me = ProcessInfo.processInfo.processIdentifier
+    let primary = NSRunningApplication.runningApplications(
+      withBundleIdentifier: bundleID
+    ).first { $0.processIdentifier < me && !$0.isTerminated }
+    guard let primary else { return }
+    primary.activate(options: [.activateAllWindows])
+    exit(0)
   }
 
   /// Settings > App icon: macOS only swaps the Dock icon of the running app

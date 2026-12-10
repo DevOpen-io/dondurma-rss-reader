@@ -7,7 +7,7 @@
 1. **Android release CI doğrulanmadı (TH-002).** AGP 9.3.2 düzeltmesi yalnız yerelde JDK 25 ile derlendi. Branch push edilince `Publish GitHub release` → `apk` işinin JDK 17'de lint'ten geçtiği görülmeli. Geçmezse ikinci adım CI'da JDK 21.
 2. **Store yayını BLOCKED (TH-041).** 7 secret eksik; giderme [CI-RELEASE-ANALYSIS.md](CI-RELEASE-ANALYSIS.md).
 3. **Lifecycle gate açılış hatası sessiz (TH-022) ve factory reset kısmi silme (TH-023).** Gate açılamazsa uygulama journal'sız ve gözlem çitsiz çalışır; reset başlatılamazsa ayarlar ekranı yine de yer imlerini/ayarları siler. Öneri: gate durumu UI'de görünür olsun, reset başlatılamazsa hiçbir şey silinmesin; önce bu yolları gerçek mutex/journal hatasıyla sınayan testler.
-4. **İkinci masaüstü örneği (TH-024).** Tek-örnek kilidi + mevcut örneğe devretme (Linux `G_APPLICATION_FLAGS_NONE`/D-Bus, Windows named mutex). Tray ve "kapatınca arka planda yenile" için de ön koşul.
+4. **İkinci masaüstü örneği (TH-024) — düzeltildi, cihazda doğrulanmadı.** Depolama kilidi Linux'ta gerçek süreçlerle sınandı; pencere devri (Linux D-Bus, Windows mutex, macOS) hiç başlatılarak denenmedi, Windows/macOS yalnız CI'da derlenir. Masaüstünde ikinci açılışın mevcut pencereyi öne getirdiği elle doğrulanmalı.
 5. **Regex polinom maliyeti (TH-021).** Kural eşleştirmesini zaman bütçeli bir isolate'e taşımak ya da art arda sınırsız niceleyicileri sınırlamak.
 6. **Storage mutasyon maliyeti (TH-020).** Gövdeleri ana JSON'dan içerik adresli dosyalara taşıma; reconcile için `mutateMany`; tombstone budama ([STORAGE-ANALYSIS.md](STORAGE-ANALYSIS.md)).
 7. **Restore tek transaction değil (TH-005 kalanı).** Abonelik/klasör/yer imi adımlarını önce bellekte doğrulayıp tek seferde yazmak; boyut sınırı (TH-031).

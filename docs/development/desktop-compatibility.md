@@ -72,6 +72,55 @@ and macOS (Intel + Apple Silicon) on the `feature/multiplatform-desktop` branch.
 - Discover and Settings open as pushed routes (they own Scaffold/AppBar) rather
   than being embedded.
 
+## Single instance
+
+One desktop process owns the user's storage (TH-024). Two layers:
+
+1. **Storage lock — the correctness guarantee, every desktop.** First in
+   `main()`, before the window, `StorageOwner` or Hive,
+   `claimAppStorageOrExit()` takes an exclusive nonblocking OS lock on
+   `<application support>/instance.lock`
+   (`lib/services/storage_instance_lock.dart`). It reuses the lifecycle
+   mutex backend (`flock` / `LockFileEx`, `native/lifecycle`) on its own
+   file, never `lifecycle/publication.lock`. The owner keeps the handle for
+   the life of the process, so exit or a crash releases it in the kernel:
+   no stale lock, no PID file. The application support directory is per
+   user and app ID; it keys the Hive boxes (documents directory) and the
+   lifecycle journal of the same user. hive_ce's own box lock stays as a
+   backstop. Mobile never takes this lock; other isolates of the owning
+   process (and Workmanager) are unaffected.
+   - Busy (another process owns it): log line, exit code 0, Hive never
+     opened. The runner window only appears on the first frame, so nothing
+     lingers. No error window: this path is only reached when the native
+     handoff below was bypassed (no D-Bus session, `open -n` race, a
+     launch outside the runner), the primary window is already on screen,
+     and a second window would need storage-free locale/settings handling
+     that cannot be verified here.
+   - Lock cannot be taken (e.g. unwritable directory): log line, exit code
+     1, Hive never opened — no unlocked fallback.
+2. **Native handoff — UX, raises the running window before Dart starts.**
+   - Linux: `GApplication` is unique (no `G_APPLICATION_NON_UNIQUE`); a
+     second launch forwards `activate` over the session bus and exits;
+     the primary presents its existing window instead of creating a second
+     view. Without a session bus GLib runs non-unique and layer 1 applies.
+     Arguments of a forwarded launch are dropped (`main()` reads none).
+     Debug and release builds share the application ID and storage, so
+     `flutter run` hands off to an open release build.
+   - Windows: named mutex `Local\io.devopen.dondurma.instance`; a second
+     launch restores and foregrounds the window found by runner class +
+     title `Dondurma RSS Reader`, then exits 0.
+   - macOS: LaunchServices already reuses the app; for `open -n` or a direct
+     binary start, `MainFlutterWindow` activates the running instance with a
+     lower pid and exits 0 before the engine starts.
+
+Verification: `test/storage_instance_lock_test.dart` runs real `dart run`
+processes on Linux (owner/second, repeated launches, SIGKILL then relaunch,
+six-process race with exactly one owner, unwritable directory, separate
+roots). The Linux runner change is build-verified only (not launched);
+Windows and macOS runner changes are CI-compile-only. Hot restart
+re-acquiring the lock (the old isolate group's finalizer must release it
+first) and window raising under Wayland focus rules are untested.
+
 ## Known limitations (honest)
 
 - **No background fetch after process exit on desktop.** Workmanager is
