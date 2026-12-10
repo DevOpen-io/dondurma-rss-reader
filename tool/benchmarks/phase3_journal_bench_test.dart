@@ -314,6 +314,58 @@ Future<void> benchWriterUnderReaders(Directory dir, int n, int readers) async {
   });
 }
 
+/// The converse: a writer isolate writing back to back while this isolate
+/// reads in a loop. How far behind the last acknowledged write does the
+/// warm reader's view fall, and does it catch up once writes stop?
+Future<void> benchReaderUnderWriter(Directory dir, int n) async {
+  final file = File('${dir.path}/lag.v3.json');
+  seedCurrent(file, n, generation: 1);
+  final reader = ArticleRecordStore(
+    KernelLockedArchivePersistence(stateFile: file),
+  );
+  await reader.read(refOf(0));
+  final path = file.path;
+  const writes = 300;
+  final progress = ReceivePort();
+  var acknowledged = 0;
+  progress.listen((v) => acknowledged = v as int);
+  final send = progress.sendPort;
+  final done = Isolate.run(() async {
+    final w = ArticleRecordStore(
+      KernelLockedArchivePersistence(stateFile: File(path)),
+    );
+    for (var k = 1; k <= writes; k++) {
+      await w.mutate(refOf(0), (c) => c!.copyWith(attempts: k));
+      send.send(k);
+    }
+  });
+  var finished = false;
+  unawaited(done.then((_) => finished = true));
+  final lags = <int>[];
+  var reads = 0;
+  while (!finished) {
+    final seen = (await reader.read(refOf(0)))!.attempts;
+    lags.add(max(0, acknowledged - seen));
+    reads++;
+    await Future<void>.delayed(Duration.zero);
+  }
+  await done;
+  final after = (await reader.read(refOf(0)))!.attempts;
+  progress.close();
+  lags.sort();
+  _emit({
+    'name': 'reader_under_writer_burst',
+    'records': n,
+    'writes': writes,
+    'reads': reads,
+    'lag_writes_median': lags[lags.length ~/ 2],
+    'lag_writes_p95': lags[(lags.length * .95).floor()],
+    'lag_writes_max': lags.last,
+    'reads_behind': lags.where((v) => v > 0).length,
+    'first_read_after_burst_sees_last': after == writes,
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final sizes = (_env['BENCH_SIZES'] ?? '1000')
@@ -367,6 +419,15 @@ void main() {
         }
       }, timeout: Timeout.none);
     }
+    test('reader under a writer burst on $n records', () async {
+      final dir = Directory('${root.path}/phase3_lag_$n')
+        ..createSync(recursive: true);
+      try {
+        await benchReaderUnderWriter(dir, n);
+      } finally {
+        dir.deleteSync(recursive: true);
+      }
+    }, timeout: Timeout.none);
     test('disk peaks on $n records', () async {
       final dir = Directory('${root.path}/phase3_disk_$n')
         ..createSync(recursive: true);

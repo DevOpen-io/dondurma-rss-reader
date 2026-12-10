@@ -160,9 +160,14 @@ LIFECYCLE_EXPORT int lifecycle_sync_directory(const char *path) {
 }
 
 // Bytes available to this process on the volume holding [path]; negative
-// error code on failure.
+// error code on failure. Apple platforms: not queried (-ENOSYS) — statvfs
+// is a required-reason API there and the app ships no privacy manifest
+// declaring it; callers treat an unknown free space as "do not refuse".
 LIFECYCLE_EXPORT long long lifecycle_free_bytes(const char *path) {
-#ifdef _WIN32
+#if defined(__APPLE__)
+  (void)path;
+  return -(long long)ENOSYS;
+#elif defined(_WIN32)
   wchar_t *wide = lifecycle_wide(path);
   if (wide == NULL) return -1;
   ULARGE_INTEGER available;

@@ -458,9 +458,11 @@ class ArticleRecordStore {
   // Journal mode (ADR-002): the persistence keeps a snapshot plus an
   // append-only log of deltas. The decoded state lives here and is brought
   // up to date by replaying only the log bytes it has not seen; a mutation
-  // appends one frame. Replaying a log suffix in order onto a state that
-  // already holds it yields the same state, so lock-free readers may catch
-  // up concurrently with this isolate's writers.
+  // appends one frame. Readers take no writer lock: they read the files
+  // under the shared reader lock (no append in flight, so every frame they
+  // see is committed) and decode without any lock; offset, generation and
+  // identity checks let them catch up concurrently with this isolate's
+  // writers (Phase 3, PHASE3-REVISED-FINAL-REPORT.md §B).
 
   ArchiveJournal? get _journal =>
       _persistence is ArchiveJournal ? _persistence as ArchiveJournal : null;
@@ -879,7 +881,8 @@ class ArticleRecordStore {
     return _decode(raw);
   }
 
-  /// Lock-free read view. When the archive is absent but an older one
+  /// Read view without the writer lock (journal mode: files read under the
+  /// shared reader lock). When the archive is absent but an older one
   /// exists, the migration is persisted under the lock first, so every
   /// reader and writer agrees on one mapping. Null when undecodable.
   Future<Map<String, dynamic>?> _readState() async {

@@ -35,11 +35,12 @@ Bu garantiler diskin `fsync`'e uyduğu varsayımına dayanır. Bu varsayım dona
    - `rejected`: hiçbir şey yazılmadı (yaşam döngüsü çiti ya da sözleşme reddetti).
    - `failed`: commit edilmedi. Kilit alınamadı, ya da yazım başarısız oldu ve geri alma (`truncate` + `flush`) başarılı oldu. Arşiv okunamıyorsa da bu sonuç döner.
    - `unknown` (yeni): flush başarısız oldu **ve** geri alma da başarısız oldu. Yazım kalıcı olabilir ve daha sonra görünür hâle gelebilir. Çağıranlar bunu `failed` gibi tekrar denenebilir sayar, asla başarı saymaz.
-   - Süreç, flush'tan sonra ama sonuç dönmeden ölürse yazım commit'lidir ve sonraki yüklemede görünür. Testi: *a frame flushed but never acknowledged survives a restart*.
+   - Süreç, frame log'a ulaştıktan sonra ama sonuç dönmeden ölürse sonuç onaylanmamıştır ("belki uygulandı"). Flush tamamlandıysa frame commit'lidir. Flush'tan önce öldüyse baytlar çökmeden sonra kalabilir ya da kalmayabilir; kalırsa tam frame olarak yeniden oynatılır. İki durum da test edildi: *a whole frame left by a writer that died before acknowledging (after/before its flush) replays on restart*. Yarım kalan frame ise yok sayılır ve kesilir.
 3. **Atomiklik.** Bir mutasyon (`mutateMany` dahil) tek frame'dir: ya tamamı uygulanır ya hiçbiri. Katlanmış kuyruk tek senkron adımda uygulanır.
 4. **Görünürlük.** Okuyucu yalnız commit'lenmiş frame'leri görür. Dosyaları paylaşımlı kernel kilidi altında okur; yazar ekleme, flush ve olası geri alma boyunca özel kilidi tutar.
-5. **Bayatlık sınırı.**
-   - Önbelleği olan okuyucu kilit meşgulken beklemez. Son yakaladığı commit'li görüntüyü döner: o an süren ve henüz bitmemiş yazımı görmez. Diğer isolate'lerin bitmiş ama okuyucunun henüz yakalamadığı yazımlarını da görmeyebilir; bunları bir sonraki okumada görür.
+5. **Bayatlık.**
+   - Önbelleği olan okuyucu kilit meşgulken beklemez. Son yakaladığı commit'li görüntüyü döner: o an süren yazımı görmez, diğer isolate'lerin bitmiş ama henüz yakalanmamış yazımlarını da görmeyebilir.
+   - **Yazım patlaması sırasında bayatlığın bir üst sınırı garanti edilmez.** Ölçüm (başka isolate'te art arda 300 yazım, okuyucu döngüsü, 2 koşu): okuyucunun gerisinde kaldığı yazım sayısı medyan 0, p95 1–2, en fazla 4–8. Patlama bitince ilk okuma son yazımı gördü.
    - Okuyucunun gördüğü durum geriye gitmez: her yakalama bir öncekinin üstüne kurulur.
    - Önbelleği olmayan okuyucu yazarı en çok 10 sn bekler, sonra fail closed olur (boş/null).
 6. **Aynı isolate.** Bir isolate kendi onaylanmış yazımını hemen okur.
@@ -60,7 +61,7 @@ Checksum'ı tutan frame, commit'lenmiş frame demek değildir. Commit'in ölçü
 - `reconcile` artık `MembershipPass` döner. İçinde `selected` (mantıksal üyelik), `unsettled` (kalıcı durumu farklı olabilecek kayıtlar) ve `fenced` (bir reset geçişi kesti) var.
 - `failed` ve `unknown` yazımlar geçişin sonunda aynı epoch ile bir kez yeniden denenir. Mutasyonlar mevcut kayıt üzerinde yeniden planlandığı için idempotenttir; silinmiş veri geri gelmez, çünkü epoch çiti korunur.
 - Yeniden deneme ilk tekrar hatada durur; kalanlar doğrudan `unsettled` raporlanır. Kilit 2 sn zaman aşımına düşüyorsa, öğe başına iki kez 2 sn beklenmez.
-- `clearCache` artık `bool` döner. Çit yükseltilemediyse veya bir geçici sahiplik kalıcı olarak kaldırılamadıysa `false` döner. Ayarlar ekranı o zaman başarı yerine hata gösterir (`cacheClearFailed`, en/tr/es).
+- `clearCache` artık `bool` döner. Çit yükseltilemediyse veya bir geçici sahiplik kalıcı olarak kaldırılamadıysa `false` döner. Ayarlar ekranı o zaman başarı yerine hata gösterir (`cacheClearFailed`, en/tr/es). **`false` → hata mesajı yolunun kendi testi yok;** `MembershipPass.settled` mantığı testli, ekrandaki dal değil.
 
 **Çağıran tablosu:**
 
@@ -216,7 +217,11 @@ Bulunanlar:
 
 **Çözüm:**
 
-- **Boş alan kontrolü:** Migration ve sıkıştırma, yazmaya başlamadan önce boş alanı sorar (yeni native `lifecycle_free_bytes`: POSIX `statvfs`, Windows `GetDiskFreeSpaceExW`). Gereken = yeni kopyanın üst sınırı + 8 MiB pay; yer yoksa hiç yazmadan reddeder. Migration reddedilirse v2'ye dokunulmaz ve sonraki açılış yeniden dener.
+- **Boş alan kontrolü:** Migration ve sıkıştırma, yazmaya başlamadan önce boş alanı sorar (yeni native `lifecycle_free_bytes`: Linux/Android `statvfs`, Windows `GetDiskFreeSpaceExW`). Gereken = yeni kopyanın tahmini + 8 MiB pay. Tahmin migration'da v2 boyutu, sıkıştırmada mevcut snapshot boyutu; yer yoksa hiç yazmadan reddeder.
+  - `snapshot + log` istemek, alan açacak sıkıştırmayı sonsuza dek reddedebilirdi; bu yüzden kullanılmadı.
+  - Tahmin az çıkarsa yazım ENOSPC ile güvenle başarısız olur: geçici dosya silinir, commit'li hiçbir şeye dokunulmaz.
+  - Migration reddedilirse v2'ye dokunulmaz ve sonraki açılış yeniden dener.
+  - **Apple'da (iOS/macOS) sorgu yapılmaz.** `statvfs` Apple'ın gerekçe isteyen API listesinde ("disk space"), uygulamada ise hiç `PrivacyInfo.xcprivacy` yok. Bildirim eklemek Xcode projesini değiştirmek demek; bu bir sürüm işi olduğu için yapılmadı. Apple'da kontrol devre dışı; dolu diskte yazım yine güvenle başarısız olur. **Sürüm riski:** uygulama gizlilik bildirimi olmadan gönderilirse, eklentilerin ve bu kodun kullandığı gerekçeli API'ler için App Store uyarısı alabilir; bu ayrıca denetlenmedi.
 - **Bekleme süresi:** Başarısız sıkıştırma, log 1 MiB daha büyüyene kadar yeniden denenmez. Önbellek geçerli kalır: yayımlanmış bir snapshot sonraki generation'ı taşır ve bir sonraki okumada fark edilir.
 - **Geçici dosya temizliği:** Örnek başına ilk özel kilitte, yalnız bu arşivin snapshot ve log adına uyan `*.tmp.<sayı>-<sayı>[-<sayı>]` dosyaları silinir.
   - Neden güvenli: bu tür her dosya tek bir özel kilit bölümü içinde oluşturulup ya yeniden adlandırılır ya silinir. Kilidi tutan örnek varken hiçbiri kullanımda değildir. Hiçbir yükleme veya kurtarma geçici dosya okumaz; yalnız snapshot ve log'a güvenilir.
@@ -274,6 +279,7 @@ Bulunanlar:
 - **Bakım:** Journal'ın sıkıştırması tüm arşivi yeniden yazar (50k'da 16 sn, kilit altında). SQLite'ın WAL checkpoint'i 2–6 ms.
 - **Tek yazım:** Kalıcı tek yazımda fark küçük; iki taraf da fsync maliyetine bağlı.
 - **Ham fsync:** Aynı makinede bir saat içinde 0,88 ile 5,9 ms arasında değişti (p95 75 ms'ye kadar). **Evrensel bir fsync tabanı yoktur.**
+- **UI etkisi:** `sqlite3` çağrıları çağıran isolate'te senkron çalışır. SQLite için UI donması ölçülmedi. Tablodaki SQLite süreleri, UI isolate'inde koşsalar o kadar bloklayacakları anlamına gelir. Liste (50k'da 147 ms) bir yardımcı isolate'e taşınmazsa UI'yi o kadar dondurur. Bu tablo bir hüküm değildir.
 
 **Seçenekler ve kanıt durumu:**
 
@@ -331,12 +337,17 @@ Bulunanlar:
 - Hive her `put`'u dosyanın sonuna ekler. Kutuyu ancak 60'tan fazla değer üzerine yazıldığında sıkıştırır. Soğuk açılış dosyanın tamamını okur.
 - Ölçülen: açılış başına +5,5 MB; Hive sıkıştırmadan önce 61 MB. 61 MB'ta liste 1.111 ms'de, 5,5 MB'ta 522 ms'de kullanılabilir oldu.
 
-**Çözüm:** `putListSnapshot` aynı anlık görüntüyü yeniden yazmaz. Hem ön plan hem arka plan yazıcısı bunu kullanır. Test: [`test/feed_snapshot_write_test.dart`](../../test/feed_snapshot_write_test.dart); denetim kaldırılınca kırmızıya dönüyor.
+**Çözüm:** `putListSnapshot` aynı anlık görüntüyü yeniden yazmaz. Hem ön plan hem arka plan yazıcısı bunu kullanır. Karşılaştırma isolate'in bellekteki Hive görüntüsüyle yapılır. `StorageOwner` bir süreçte aynı anda tek Hive yazarı olmasını sağladığı ve arka plan görevi kutuları her geçişte taze açtığı için bu görüntü diskle aynıdır. İstisna, sahiplik devrindeki bilinen yarış penceresidir (TH-026). Test: [`test/feed_snapshot_write_test.dart`](../../test/feed_snapshot_write_test.dart); denetim kaldırılınca kırmızıya dönüyor.
 
 | | 6 açılışta `feeds.hive` | `TotalTime` | Liste kullanılabilir |
 |---|---|---:|---:|
-| Önce | +5,5 MB / açılış | 1.206 → 1.530 ms (sürekli artış) | 694 → 1.019 ms |
-| Sonra | 11,08 MB'ta sabit (+158 B / açılış) | 1.116–1.161 ms | 576–920 ms |
+| Önce | +5,5 MB / açılış | 1.206 → 1.530 ms (sürekli artış) | 694 → 1.019 ms (sürekli artış) |
+| Sonra | 11,08 MB'ta sabit (+158 B / açılış) | 1.116–1.161 ms | 576–920 ms (artış yok, ama geniş dağılım) |
+
+Kök neden iddiasının kapsamı:
+- Düzeltmeden sonra `TotalTime`'ın sabitlenmesi ve dosyanın büyümemesi ölçüldü.
+- 61 MB ile 5,5 MB arasındaki liste süresi farkı (1.111 / 522 ms) **tek bir çift**.
+- Düzeltmeden sonra liste süresi 576–920 ms arasında dağılıyor; bu dağılımın sebebi incelenmedi. Liste süresinin tamamı dosya boyutuna bağlanamaz.
 
 Commit: `84c0b91`.
 
@@ -347,13 +358,14 @@ Commit: `84c0b91`.
 | Senaryo | Kare | Build p50 / p99 / max | Bütçeyi (16,7 ms) aşan build | Raster p50 | Bütçeyi aşan raster |
 |---|---:|---|---:|---:|---:|
 | Açılış (ilk 2 sn) | 99–105 | 0,51–0,58 / 1,7–42,9 / 7,4–42,9 ms | 0–1 | 16,6 ms | 45–53 |
-| Kaydırma (6 sn aşağı, 3 sn yukarı) | 540–546 | 0,31–0,32 / 1,32–1,40 / 2,2–6,1 ms | **0** | 16,6 ms | 244–256 |
+| Kaydırma (6 sn aşağı, 3 sn yukarı; liste 6.086 px — ekran 1.000 makalenin tamamını değil, sayfalanmış ilk kısmını gösteriyor) | 540–546 | 0,31–0,32 / 1,32–1,40 / 2,2–6,1 ms | **0** | 16,6 ms | 244–256 |
 | Makale açma (2 sn) | 22–23 | 0,52–0,58 / 3,7–4,3 / 3,7–4,3 ms | 0 | 16,5 ms | 9–10 |
 
 - **UI iş parçacığı:** Kaydırma ve makale açmada bütçeyi aşan tek build karesi yok. Açılışta en kötü tek kare 42,9 ms.
 - **Raster:** Emülatörde yazılımsal çizici yüzünden medyan bütçe sınırında. Bu, cihazda kare düşürme olup olmadığı hakkında bilgi vermez. **"Sıfır kare düşmesi" iddia edilmez.**
 - **Makale açma:** Push'tan sonraki ilk kare 18 ms.
-- **İlk kullanılabilir liste:** Dart `main`'den sonra 650–828 ms (ilk açılış, tohumlama dahil); soğuk açılışlarda yukarıdaki tablo.
+- **İlk kullanılabilir liste:** Dart `main`'den sonra 650–828 ms. Koşu 2 tohumlama dahil; 3–4'te veri zaten vardı. Soğuk açılışlar F.2 tablosunda.
+- **Kapsam:** "Bütçeyi aşan build yok" yalnız bu 6.086 px'lik kaydırma, bu sentetik veri ve emülatör içindir.
 
 ### F.4 Öncelik sırasına göre durum
 
@@ -390,12 +402,17 @@ Kalan Android bulgusu: okuma yükü altındaki yazım testinde her koşuda bir y
 | `993961d` | B': yazar öncelikli kapı; paylaşılan katlama; sınırlı yeniden deneme; CI; doküman düzeltmeleri |
 | `4057596` | Rapor taslağı |
 | `84c0b91` | F: `feeds.hive` büyümesi; cihaz düzenekleri |
-| (bu commit) | E ölçümleri, rapor tamamlandı |
+| `1719eac` | E ölçümleri, rapor tamamlandı |
+| (son commit) | Danışman incelemesi: onaylanmamış frame testi, okuyucu gecikmesi ölçümü, sıkıştırma alan tahmini, Apple'da boş alan sorgusu yok, ifade düzeltmeleri |
 
 Hiçbiri push edilmedi.
 
 ## Doğrulama
 
+Bu sürümde test bütçesi/eşiği değiştirilen iki yer var (doğrulamalar gevşetilmedi):
+- `settings_factory_reset_test`: bekleme döngüsünün üst sınırı 100 → 300 yineleme. HEAD'de 100'ün 98'i kullanılıyordu; okuyucu kilidi birkaç gerçek I/O turu ekledi. Döngü sonuç gelince erken çıkar, beklenen sonuç aynıdır.
+- `journal_fold_test`: kapsam koruma eşikleri ölçülen dağılıma göre ayarlandı (geçerli > 2.000, bozuk > 2.000 dizi). Eşitlik doğrulaması değişmedi.
+
 - `flutter analyze`: sorun yok.
 - `flutter test`: 1235/1235 geçti (son tam koşu, `84c0b91` üzerinde).
-- Yeni testler: `journal_visibility_test` (10), `journal_fold_test` (4), `journal_maintenance_test` (4), `membership_write_failure_test` (7), `feed_snapshot_write_test` (2).
+- Yeni testler: `journal_visibility_test` (11), `journal_fold_test` (4), `journal_maintenance_test` (4), `membership_write_failure_test` (7), `feed_snapshot_write_test` (2).

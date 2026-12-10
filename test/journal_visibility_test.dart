@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:ice_cream_rss_reader/services/archive_journal.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence.dart';
@@ -167,25 +168,35 @@ void main() {
     },
   );
 
-  test('a frame flushed but never acknowledged survives a restart', () async {
-    await plain().write(record('a', 'initial'));
-    // The writer died after its flush, before reporting success: the
-    // complete frame is committed and every later load replays it.
-    final journal = _FlushFails(
-      KernelLockedArchivePersistence(stateFile: snapshot),
-      whileWritten: () async {},
-      truncateFails: false,
+  // A writer killed after its frame reached the log but before it returned
+  // a result: with the flush done the frame is committed; without it the
+  // bytes may or may not survive the crash, and if they do they replay.
+  // Either way the outcome was never acknowledged: "maybe applied".
+  for (final flushed in [true, false]) {
+    test(
+      'a whole frame left by a writer that died before acknowledging '
+      '(${flushed ? 'after' : 'before'} its flush) replays on restart',
+      () async {
+        await plain().write(record('a', 'initial'));
+        final log = File('${snapshot.path}.log');
+        final file = log.openSync(mode: FileMode.append);
+        file.writeFromSync(
+          encodeJournalFrame({
+            'r': {ref('a').key: record('a', 'unacknowledged').toJson()},
+          }),
+        );
+        if (flushed) file.flushSync();
+        file.closeSync();
+        // No store call returned for that frame; a fresh process loads it.
+        expect((await plain().read(ref('a')))!.title, 'unacknowledged');
+        expect(
+          await plain().write(record('b', 'next')),
+          StoreWriteResult.applied,
+        );
+        expect((await plain().read(ref('a')))!.title, 'unacknowledged');
+      },
     );
-    final log = File('${snapshot.path}.log');
-    final before = log.lengthSync();
-    await plain().write(record('a', 'flushed'));
-    expect(log.lengthSync(), greaterThan(before));
-    expect(
-      (await ArticleRecordStore(journal).read(ref('a')))!.title,
-      'flushed',
-    );
-    expect((await plain().read(ref('a')))!.title, 'flushed');
-  });
+  }
 
   test('a rollback that fails reports an unknown outcome', () async {
     await plain().write(record('a', 'initial'));

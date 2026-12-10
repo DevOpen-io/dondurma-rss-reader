@@ -320,9 +320,13 @@ class FileObservedArticlePersistence
   }) async {
     final snapshotPath = stateFile.path;
     final logPath = logFile.path;
-    // The new snapshot holds at most the old one plus every logged byte,
-    // and is written while both still exist.
-    _ensureSpace(await _fileLength(stateFile) + await _fileLength(logFile));
+    // The new snapshot is written while the old one and the log still
+    // exist. Its size is unknown before encoding; the current snapshot is
+    // the estimate (logs mostly rewrite records, they rarely add size).
+    // Demanding snapshot + log would refuse forever the very compaction
+    // that frees the log's space. An underestimate fails safely (ENOSPC:
+    // the temp is removed, nothing committed is touched).
+    _ensureSpace(await _fileLength(stateFile));
     Future<({int snapshotBytes, int logLength})> job() =>
         _compactJournalFiles(snapshotPath, logPath, schema, generation);
     return await _large() ? Isolate.run(job) : job();

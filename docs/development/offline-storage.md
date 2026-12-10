@@ -52,13 +52,15 @@ Dosyalar ([ADR-002](../technical-hardening/ADR-002-journaled-archive.md)):
 
 - `.article-archive.v3.json`: snapshot. İlk üyesi `gen` (generation), gövdesi schema 2 ile aynı.
 - `.article-archive.v3.json.log`: append log. İlk kaydı `{"gen": G}` başlığı; yalnız aynı generation'daki snapshot'a uygulanır. Her kayıt (frame) uzunluk + FNV-1a-32 checksum + bir mutasyonun delta'sıdır; `mutateMany` tek frame'dir, hepsi ya da hiçbiri.
-- `.article-archive.v3.json.flock`: kernel kilidi. Silinmez, yeniden adlandırılmaz.
+- `.article-archive.v3.json.flock`: kernel kilidi (yazarlar özel, okuyucular paylaşımlı alır). Silinmez, yeniden adlandırılmaz.
+- `.article-archive.v3.json.flock.gate`: yazar önceliği kapısı. Bekleyen yazar bunu tutarken yeni okuyucu girmez. Silinmez.
 
 Kurallar:
 
-- Bir mutasyon yalnız kendi frame'ini ekler ve `flush` eder; snapshot'a dokunmaz. Var olan bir kayıtta frame yalnız değişen alanları taşır (`p` yaması), değişmeyen gövde yeniden yazılmaz. Okuyucular kilitsiz çalışır ve yalnız görmedikleri log baytlarını işler.
+- Bir mutasyon yalnız kendi frame'ini ekler ve `flush` eder; snapshot'a dokunmaz. Var olan bir kayıtta frame yalnız değişen alanları taşır (`p` yaması), değişmeyen gövde yeniden yazılmaz. Okuyucular dosyaları paylaşımlı kilit altında okur, böylece yalnız commit'lenmiş (flush'ı başarılı) frame görürler; önbelleği olan okuyucu kilit meşgulse beklemez, son commit'li görüntüsünü döner. Görmedikleri log baytlarını işlerler; 64 KiB'tan uzun kuyruk yardımcı isolate'te tek delta'ya katlanır.
+- Yazım sonucu: `applied` (flush'lı), `rejected`, `failed` (commit yok), `unknown` (flush ve geri alma başarısız; olası commit). Çağıranlar `unknown`'ı başarı saymaz. `TempCacheMembership.reconcile` `MembershipPass` döner; `FeedProvider.clearCache` kalıcı olarak temizleyemezse `false` döner.
 - Son frame yarım ya da checksum'ı tutmuyorsa yarıda kalmış bir eklemedir: okuyucular yok sayar, sonraki yazar keser. Arkasından bayt gelen bozuk bir frame fail closed'dur (okuma `null`, yazım `failed`).
-- Log snapshot boyutunu (en az 1 MiB) geçince compaction yeni generation'da önce snapshot'ı, sonra boş log'u yayımlar. Aradaki çökme eski generation'da bir log bırakır; snapshot onu zaten içerdiğinden yok sayılır. Yazar eklemeden önce snapshot'ın generation'ını kontrol eder.
+- Log snapshot boyutunu (en az 1 MiB) geçince compaction yeni generation'da önce snapshot'ı, sonra boş log'u yayımlar. Compaction ve migration önce boş alanı kontrol eder; başarısız compaction log 1 MiB büyüyene kadar yeniden denenmez. Ölü bir bakımın `*.tmp.*` dosyaları ilk kilitte silinir. Aradaki çökme eski generation'da bir log bırakır; snapshot onu zaten içerdiğinden yok sayılır. Yazar eklemeden önce snapshot'ın generation'ını kontrol eder.
 - 256 KiB'tan büyük arşivlerin yüklenmesi ve compaction'ı yardımcı isolate'te yapılır.
 - Web'de (Hive) log yoktur: her mutasyon tüm state'i yazar.
 

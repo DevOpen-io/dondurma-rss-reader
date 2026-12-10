@@ -37,8 +37,18 @@ void main() {
     } catch (_) {}
   });
 
-  test('the free-space query reports this volume', () {
-    expect(LifecycleMutexBindings().freeBytes(dir.path), greaterThan(0));
+  test('the free-space query reports this volume (not queried on Apple)', () {
+    final bindings = LifecycleMutexBindings();
+    if (Platform.isMacOS || Platform.isIOS) {
+      // statvfs is a required-reason API there; no privacy manifest
+      // declares it, so the native side does not call it.
+      expect(
+        () => bindings.freeBytes(dir.path),
+        throwsA(isA<FileSystemException>()),
+      );
+    } else {
+      expect(bindings.freeBytes(dir.path), greaterThan(0));
+    }
   });
 
   test('compaction without room is refused, retried only after more log, '
