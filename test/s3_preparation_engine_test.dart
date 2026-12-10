@@ -32,8 +32,8 @@ void main() {
     stateFile = File('${tempDir.path}/prep_$stamp.json');
     mediaDir = Directory('${tempDir.path}/media_$stamp')
       ..createSync(recursive: true);
-    // Session-scoped extraction state (deferred markers, failure
-    // cooldowns) is process-wide — isolate each test.
+    // Session-scoped extraction state (failure cooldowns) is
+    // process-wide — isolate each test.
     FullTextExtractionService.debugClearSession();
   });
 
@@ -67,6 +67,7 @@ void main() {
   ArticlePreparationService service({
     http_testing.MockClient? client,
     Future<String?> Function(String url)? extract,
+    Future<FullTextResult> Function(String url)? extractResult,
     Duration? minHostGap,
     FeedBackoff? backoff,
     DateTime Function()? now,
@@ -75,7 +76,14 @@ void main() {
     mediaStore: ArticleMediaStore(root: mediaDir),
     client:
         client ?? http_testing.MockClient((_) async => http.Response('', 404)),
-    extractFullText: extract,
+    extractFullText:
+        extractResult ??
+        (extract == null
+            ? null
+            : (url) async => switch (await extract(url)) {
+                final String html => FullTextResult.extracted(html),
+                null => const FullTextResult.failed(),
+              }),
     minHostGap: minHostGap ?? Duration.zero,
     backoff: backoff,
     now: now,
@@ -511,11 +519,11 @@ void main() {
       final backoff = FeedBackoff();
       var extractCalls = 0;
       final svc = service(
-        extract: (_) async {
+        extractResult: (_) async {
           extractCalls++;
           // The extraction's own pace wait spanned a sibling request's
-          // 429 — it saw the shared cooldown and returned null without
-          // fetching, marking the URL deferred the way the real service
+          // 429 — it saw the shared cooldown and returned without
+          // fetching, reporting the call deferred the way the real service
           // does. By the time prep inspects the result the host is
           // already cooled, so the attempt must be deferred, not failed.
           backoff.recordFailure(
@@ -527,10 +535,7 @@ void main() {
             ),
             DateTime.now(),
           );
-          FullTextExtractionService.debugMarkDeferred(
-            'https://example.com/article/1',
-          );
-          return null;
+          return const FullTextResult.deferred();
         },
         backoff: backoff,
       );
@@ -990,7 +995,7 @@ void main() {
         recordStore: newStore(),
         mediaStore: ArticleMediaStore(root: mediaDir),
         client: client,
-        extractFullText: (_) async => 'ok',
+        extractFullText: (_) async => const FullTextResult.extracted('ok'),
         now: () => now,
       );
       await svc.registerArticle(item(imageUrl: 'https://e.com/r.png'), const {
@@ -1013,7 +1018,7 @@ void main() {
         recordStore: newStore(),
         mediaStore: ArticleMediaStore(root: mediaDir),
         client: client,
-        extractFullText: (_) async => 'ok',
+        extractFullText: (_) async => const FullTextResult.extracted('ok'),
         now: () => now,
       );
       await svc.registerArticle(item(imageUrl: 'https://e.com/r.png'), const {

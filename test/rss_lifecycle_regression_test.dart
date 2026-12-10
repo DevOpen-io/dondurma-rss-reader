@@ -27,6 +27,7 @@ import 'package:ice_cream_rss_reader/services/observed_article_store.dart';
 import 'package:ice_cream_rss_reader/services/read_state.dart';
 import 'package:ice_cream_rss_reader/utils/host_pacer.dart';
 import 'package:ice_cream_rss_reader/services/storage_owner.dart';
+import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
 typedef RequestHandler = FutureOr<void> Function(HttpRequest request);
 
@@ -2198,7 +2199,7 @@ void main() {
       recordStore: ArticleRecordStore.forBox(Hive.box('feeds')),
       mediaStore: ArticleMediaStore(),
       // Deterministic: no real network for extraction or media.
-      extractFullText: (_) async => null,
+      extractFullText: (_) async => const FullTextResult.failed(),
     );
 
     test('status map reports loaded only after the first read', () async {

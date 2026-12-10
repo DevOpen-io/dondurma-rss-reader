@@ -39,7 +39,7 @@ class ArticlePreparationService {
     ArticleRecordStore? recordStore,
     ArticleMediaStore? mediaStore,
     http.Client? client,
-    Future<String?> Function(String url)? extractFullText,
+    Future<FullTextResult> Function(String url)? extractFullText,
     this.maxParallelTransfers = 3,
     this.minHostGap = const Duration(milliseconds: 1500),
     HostPacer? hostPacer,
@@ -64,8 +64,8 @@ class ArticlePreparationService {
     if (_ownsClient) _client.close();
   }
 
-  static Future<String?> _defaultExtract(String url) =>
-      FullTextExtractionService.instance.extractFullText(url);
+  static Future<FullTextResult> _defaultExtract(String url) =>
+      FullTextExtractionService.instance.extract(url);
 
   static const int maxImagesPerArticle = 32;
   static const int maxMediaBytes = 15 * 1024 * 1024;
@@ -76,7 +76,7 @@ class ArticlePreparationService {
   final LifecycleGate? _gate;
   final http.Client _client;
   final bool _ownsClient;
-  final Future<String?> Function(String url) _extract;
+  final Future<FullTextResult> Function(String url) _extract;
   final int maxParallelTransfers;
 
   /// Minimum spacing between requests to the same host — see [HostPacer].
@@ -579,10 +579,13 @@ class ArticlePreparationService {
           !_hostCooled(record.link, now, manual: manual);
       if (retryDue) {
         String? html;
+        var deferred = false;
         try {
           // The extraction service paces its own request against the
           // shared HostPacer — pacing here too would double the gap.
-          html = await _extract(record.link);
+          final outcome = await _extract(record.link);
+          html = outcome.html;
+          deferred = outcome.isDeferred;
         } catch (_) {}
         // A page that yields no more than the RSS body is a failed
         // extraction — never an offline "full text" equal to the excerpt.
@@ -627,13 +630,12 @@ class ArticlePreparationService {
               media: mergedMedia,
             );
           }
-          // Deferred only when the extraction was skipped WITHOUT a
+          // Deferred only when THIS extraction call was skipped WITHOUT a
           // request (a cooldown gate saw it first). A page that actually
           // answered 429 is a real failed attempt — the cooldown it just
-          // recorded covers this same check, so the marker is what
-          // separates "skipped" from "fetched and failed".
-          if (_hostCooled(record.link, _now(), manual: manual) &&
-              FullTextExtractionService.instance.wasDeferred(record.link)) {
+          // recorded covers this same check, so the call's own outcome is
+          // what separates "skipped" from "fetched and failed".
+          if (deferred && _hostCooled(record.link, _now(), manual: manual)) {
             return current;
           }
           final attempts = current.attempts + 1;

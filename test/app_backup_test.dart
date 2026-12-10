@@ -18,6 +18,7 @@ import 'package:ice_cream_rss_reader/services/article_media_store.dart';
 import 'package:ice_cream_rss_reader/services/article_preparation_service.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
 FeedItem _article(String id, String feedUrl) => FeedItem(
   id: id,
@@ -233,7 +234,7 @@ void main() {
       }),
       extractFullText: (_) async {
         extractions++;
-        return null;
+        return const FullTextResult.failed();
       },
       minHostGap: Duration.zero,
     );

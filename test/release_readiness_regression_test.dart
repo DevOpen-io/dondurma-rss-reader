@@ -119,7 +119,8 @@ void main() {
       hostPacer: pacer,
       backoff: backoff,
       minHostGap: const Duration(milliseconds: 1),
-      extractFullText: (_) async => '<p>Extracted body</p>',
+      extractFullText: (_) async =>
+          const FullTextResult.extracted('<p>Extracted body</p>'),
     );
   });
 

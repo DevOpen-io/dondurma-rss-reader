@@ -14,7 +14,9 @@ Reddit için doğru — `reddit.com` ↔ `www.reddit.com` aynı servis. Ancak `w
 
 ## 2. Eşzamanlı extraction çağrılarında deferred marker'ı sonuç bazında tutma
 
-**Durum:** `FullTextExtractionService._deferredUrls` session-scoped bir `Set` — aynı URL'ye yarışan iki çağrı marker'ı paylaşır.
+**Durum:** Çözüldü (`feat/technical-hardening`). `FullTextExtractionService.extract()` çağrı başına `FullTextResult` (`extracted` / `deferred` / `failed`, varsa HTTP status) döner; `extractFullText()` aynı `String?` API'sini sarmalayıcı olarak korur. URL-paylaşımlı `_deferredUrls` / `wasDeferred` kaldırıldı; hazırlık hattı kendi çağrısının sonucunu okur. Regresyon: `test/extraction_race_test.dart`.
+
+Önceki durum: `FullTextExtractionService._deferredUrls` session-scoped bir `Set` — aynı URL'ye yarışan iki çağrı marker'ı paylaşır.
 
 Senaryo: A çağrısı ağa çıkıp sayfanın kendi 429'unu yer (marker temizlenir), B çağrısı cooldown'a takılıp marker'ı işaretler → iki çağrının da sonucu "deferred" gibi görünür (ya da tam tersi sıralamada A yanlışlıkla marker'ı siler). Prep tarafında sınıflama yarışa duyarlı.
 

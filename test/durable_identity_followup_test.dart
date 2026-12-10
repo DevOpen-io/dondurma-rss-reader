@@ -21,6 +21,7 @@ import 'package:ice_cream_rss_reader/services/observed_article_persistence.dart'
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_store.dart';
 import 'package:ice_cream_rss_reader/services/temp_cache_membership.dart';
+import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
 FeedItem _item(String source) => FeedItem(
   id: 'shared-guid',
@@ -198,7 +199,12 @@ void main() {
     recordStore: store ?? records,
     mediaStore: media,
     client: MockClient((_) async => http.Response('', 404)),
-    extractFullText: extract,
+    extractFullText: extract == null
+        ? null
+        : (url) async => switch (await extract(url)) {
+            final String html => FullTextResult.extracted(html),
+            null => const FullTextResult.failed(),
+          },
     minHostGap: Duration.zero,
   );
 
