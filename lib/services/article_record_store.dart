@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:hive_ce/hive.dart';
 
 import '../models/feed_item.dart';
+import 'archive_journal.dart';
 import 'article_identity.dart';
 import 'observed_article_persistence.dart';
 import 'observed_article_persistence_stub.dart'
@@ -278,14 +279,22 @@ class ArticleRecord {
 class ArticleRecordStore {
   ArticleRecordStore(
     this._persistence, {
+    ObservedArticlePersistence? previous,
     ObservedArticlePersistence? legacy,
     Iterable<FeedItem> Function()? knownInstances,
-  }) : _legacy = legacy,
-       _knownInstances = knownInstances;
+    int? compactAfterLogBytes,
+  }) : _previous = previous,
+       _legacy = legacy,
+       _knownInstances = knownInstances,
+       _compactAfterLogBytes = compactAfterLogBytes;
 
   ArticleRecordStore.forBox(Box box)
     : this(
-        persistence_factory.createObservedArticlePersistence(
+        persistence_factory.createArchivePersistence(
+          box,
+          fileSuffix: '.article-archive.v3.json',
+        ),
+        previous: persistence_factory.createObservedArticlePersistence(
           box,
           fileSuffix: '.article-archive.v2.json',
         ),
@@ -307,6 +316,10 @@ class ArticleRecordStore {
   static const int legacySchemaVersion = 1;
 
   final ObservedArticlePersistence _persistence;
+
+  /// The schema-2 archive written before the journal (ADR-002): migration
+  /// input only, emptied by [wipeAll].
+  final ObservedArticlePersistence? _previous;
   final ObservedArticlePersistence? _legacy;
   final Iterable<FeedItem> Function()? _knownInstances;
 
@@ -341,38 +354,19 @@ class ArticleRecordStore {
   /// than destroy unknown user data. A container of the wrong type also
   /// fails closed: coercing it to empty would let a GC pass "prove" every
   /// file unreferenced (#40 fail-closed).
-  static Map<String, dynamic>? _tryDecode(String? raw, {int? schema}) {
-    if (raw == null || raw.isEmpty) return null;
-    final expected = schema ?? schemaVersion;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map && decoded['schema'] == expected) {
-        for (final key in const ['records', 'seen', 'quarantine']) {
-          if (decoded.containsKey(key) && decoded[key] is! Map) {
-            return null;
-          }
-        }
-        Map<String, dynamic> map(String key) => decoded[key] is Map
-            ? Map<String, dynamic>.from(decoded[key] as Map)
-            : <String, dynamic>{};
-        return {
-          'schema': expected,
-          'records': map('records'),
-          'seen': map('seen'),
-          'quarantine': map('quarantine'),
-          'epoch': decoded['epoch'] is int ? decoded['epoch'] as int : 0,
-        };
-      }
-    } catch (_) {}
-    return null;
-  }
+  static Map<String, dynamic>? _tryDecode(String? raw, {int? schema}) =>
+      decodeArchiveState(raw, schema: schema ?? schemaVersion);
 
   static int _epochOf(Map<String, dynamic> state) =>
       state['epoch'] is int ? state['epoch'] as int : 0;
 
-  /// Schema-2 state derived from the legacy archive; null when the legacy
-  /// file exists but is undecodable (fail closed, migrate nothing).
+  /// State derived from the previous archive file (schema 2, same shape —
+  /// the store before the journal), else the legacy archive, else empty.
+  /// Null when an existing input is undecodable (fail closed, migrate
+  /// nothing).
   Future<Map<String, dynamic>?> _migratedState() async {
+    final previous = await _previous?.read();
+    if (previous != null && previous.isNotEmpty) return _tryDecode(previous);
     final raw = await _legacy?.read();
     if (raw == null || raw.isEmpty) return _empty(0);
     final legacy = _tryDecode(raw, schema: legacySchemaVersion);
@@ -418,20 +412,262 @@ class ArticleRecordStore {
     return state;
   }
 
-  /// State for a mutation, inside the lock: the schema-2 file, else the
-  /// migrated legacy archive, else empty. Null when stored content cannot
-  /// be decoded (fail closed — never rewrite blindly).
-  Future<Map<String, dynamic>?> _stateForMutation() async {
-    final raw = await _persistence.read();
-    if (raw == null || raw.isEmpty) return _migratedState();
-    return _decode(raw);
+  Future<bool> _hasMigrationInput() async {
+    final previous = await _previous?.read();
+    if (previous != null && previous.isNotEmpty) return true;
+    final legacy = await _legacy?.read();
+    return legacy != null && legacy.isNotEmpty;
   }
+
+  // ---------------------------------------------------------------------
+  // Journal mode (ADR-002): the persistence keeps a snapshot plus an
+  // append-only log of deltas. The decoded state lives here and is brought
+  // up to date by replaying only the log bytes it has not seen; a mutation
+  // appends one frame. Replaying a log suffix in order onto a state that
+  // already holds it yields the same state, so lock-free readers may catch
+  // up concurrently with this isolate's writers.
+
+  ArchiveJournal? get _journal =>
+      _persistence is ArchiveJournal ? _persistence as ArchiveJournal : null;
+
+  Map<String, dynamic>? _state;
+  int _generation = 0;
+
+  /// Log offset just past the last frame applied to [_state]; 0 when the
+  /// state came from the snapshot alone (no usable log at load).
+  int _offset = 0;
+  int _snapshotBytes = 0;
+
+  void _invalidate() {
+    _state = null;
+    _offset = 0;
+  }
+
+  /// Current state, caught up with the files. Under the lock it also
+  /// repairs the files for an append: migrates into a missing snapshot,
+  /// recreates a missing or stale log, cuts a torn tail. Null when the
+  /// stored content is undecodable (fail closed).
+  Future<Map<String, dynamic>?> _refresh({required bool locked}) async {
+    final journal = _journal!;
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final state = _state;
+      final generation = _generation;
+      final offset = _offset;
+      final snapshot = await journal.readSnapshotGeneration();
+      if (state != null &&
+          snapshot.exists &&
+          snapshot.generation == generation) {
+        final tail = await journal.readLogTail(offset);
+        if (!identical(state, _state) ||
+            generation != _generation ||
+            offset != _offset) {
+          continue; // Another caller moved the cache meanwhile.
+        }
+        if (tail == null) {
+          if (offset == 0) {
+            if (locked) await _replaceLog(journal, state, generation);
+            return state;
+          }
+        } else if (tail.generation == generation && tail.length >= offset) {
+          if (offset == 0) {
+            // The log appeared after a snapshot-only load: replay it whole.
+          } else {
+            var read = (end: 0, tail: JournalTail.corrupt);
+            try {
+              read = readJournalFrames(
+                tail.bytes,
+                0,
+                (payload) => applyJournalDelta(state, payload),
+              );
+            } on FormatException {
+              read = (end: 0, tail: JournalTail.corrupt);
+            }
+            if (read.tail != JournalTail.corrupt) {
+              _offset = offset + read.end;
+              if (locked && read.tail == JournalTail.torn) {
+                await journal.truncateLog(_offset);
+              }
+              return state;
+            }
+          }
+        } else if (tail.generation == null || tail.generation! < generation) {
+          // A stale log: compaction published this snapshot and died
+          // before the fresh log. The snapshot already holds its frames.
+          if (offset == 0) {
+            if (locked) await _replaceLog(journal, state, generation);
+            return state;
+          }
+        }
+      }
+      final loaded = await _load(
+        journal,
+        locked: locked,
+        normalized: snapshot.generation != null,
+      );
+      if (loaded.retry) continue;
+      return loaded.state;
+    }
+    return null;
+  }
+
+  Future<void> _replaceLog(
+    ArchiveJournal journal,
+    Map<String, dynamic> state,
+    int generation,
+  ) async {
+    final header = journalHeader(generation);
+    await journal.replaceLog(header);
+    if (identical(state, _state) && generation == _generation) {
+      _offset = header.length;
+    } else {
+      _invalidate();
+    }
+  }
+
+  Future<({Map<String, dynamic>? state, bool retry})> _load(
+    ArchiveJournal journal, {
+    required bool locked,
+    required bool normalized,
+  }) async {
+    final load = await journal.loadJournal(schema: schemaVersion);
+    if (load.snapshotMissing) {
+      if (!locked) {
+        if (!await _hasMigrationInput()) {
+          return (state: _empty(0), retry: false);
+        }
+        final result = await _persistence.runExclusive(
+          () => _refresh(locked: true),
+        );
+        return (state: result.acquired ? result.value : null, retry: false);
+      }
+      final migrated = await _migratedState();
+      if (migrated == null) return (state: null, retry: false);
+      // Past any orphan log's generation, so it can never replay onto the
+      // migrated snapshot.
+      final generation = (load.logGeneration ?? 0) + 1;
+      return (
+        state: await _publish(journal, migrated, generation),
+        retry: false,
+      );
+    }
+    final state = load.state;
+    if (state == null) {
+      _invalidate();
+      return (state: null, retry: false);
+    }
+    final logGeneration = load.logGeneration;
+    if (logGeneration != null && logGeneration > load.generation) {
+      // A reader raced a compaction (new log, old snapshot): read again.
+      // Under the lock no compaction runs, so this is foreign content.
+      _invalidate();
+      return (state: null, retry: !locked);
+    }
+    if (locked && !normalized) {
+      // A snapshot without a leading generation (written before the
+      // journal or by hand): republish it in journal form.
+      final generation = (logGeneration ?? 0) > load.generation
+          ? logGeneration! + 1
+          : load.generation + 1;
+      return (state: await _publish(journal, state, generation), retry: false);
+    }
+    _state = state;
+    _generation = load.generation;
+    _snapshotBytes = load.snapshotBytes;
+    _offset = load.logApplies ? load.offset : 0;
+    if (locked) {
+      if (!load.logApplies) {
+        await _replaceLog(journal, state, load.generation);
+      } else if (load.tail == JournalTail.torn) {
+        await journal.truncateLog(load.offset);
+      }
+    }
+    return (state: state, retry: false);
+  }
+
+  Future<Map<String, dynamic>> _publish(
+    ArchiveJournal journal,
+    Map<String, dynamic> state,
+    int generation,
+  ) async {
+    _invalidate();
+    final snapshot = encodeArchiveSnapshot(state, generation);
+    final header = journalHeader(generation);
+    await journal.publishJournal(snapshot, header);
+    _state = state;
+    _generation = generation;
+    _snapshotBytes = snapshot.length;
+    _offset = header.length;
+    return state;
+  }
+
+  /// Log bytes after which a mutation compacts the journal into a fresh
+  /// snapshot. Default: the snapshot's own size, at least 1 MiB — every
+  /// byte appended is rewritten at most once more.
+  final int? _compactAfterLogBytes;
+
+  /// Appends [delta] durably, then applies it to the cache. Under the lock.
+  Future<void> _append(
+    ArchiveJournal journal,
+    Map<String, dynamic> state,
+    Map<String, Object?> delta,
+  ) async {
+    final generation = _generation;
+    final start = _offset;
+    final frame = encodeJournalFrame(delta);
+    try {
+      await journal.appendLog(frame);
+    } catch (_) {
+      _invalidate();
+      try {
+        await journal.truncateLog(start);
+      } catch (_) {}
+      rethrow;
+    }
+    if (!identical(state, _state) || generation != _generation) {
+      _invalidate();
+      return;
+    }
+    final end = start + frame.length;
+    if (_offset == start) {
+      applyJournalDelta(state, delta);
+      _offset = end;
+    } else if (_offset != end) {
+      _invalidate();
+      return;
+    }
+    final threshold =
+        _compactAfterLogBytes ??
+        (_snapshotBytes > _defaultCompactBytes
+            ? _snapshotBytes
+            : _defaultCompactBytes);
+    if (end - journalHeader(generation).length <= threshold) return;
+    // The delta is durable; a failed compaction only costs the cache.
+    try {
+      final compacted = await journal.compactJournal(
+        schema: schemaVersion,
+        generation: generation + 1,
+      );
+      if (identical(state, _state) && _offset == end) {
+        _generation = generation + 1;
+        _offset = compacted.logLength;
+        _snapshotBytes = compacted.snapshotBytes;
+      } else {
+        _invalidate();
+      }
+    } catch (_) {
+      _invalidate();
+    }
+  }
+
+  static const int _defaultCompactBytes = 1024 * 1024;
+
+  // ---------------------------------------------------------------------
+  // Snapshot mode: persistences without a journal (the web's Hive store,
+  // test doubles) rewrite the whole state on every mutation.
 
   /// The last file text this store decoded, and its state. Every access
   /// still reads the file — another isolate may have written it — but a
-  /// byte-identical text skips `jsonDecode`, which for an archive carrying
-  /// article bodies was the main cost of each read and of every member a
-  /// reconcile pass re-registers.
+  /// byte-identical text skips `jsonDecode`.
   String? _decodedRaw;
   Map<String, dynamic>? _decodedState;
 
@@ -461,14 +697,25 @@ class ArticleRecordStore {
     _decodedState = _copyState(state);
   }
 
-  /// Lock-free read view. When schema 2 is absent but a legacy archive
+  // ---------------------------------------------------------------------
+
+  /// State for a mutation, inside the lock. Null when stored content
+  /// cannot be decoded (fail closed — never rewrite blindly).
+  Future<Map<String, dynamic>?> _stateForMutation() async {
+    if (_journal != null) return _refresh(locked: true);
+    final raw = await _persistence.read();
+    if (raw == null || raw.isEmpty) return _migratedState();
+    return _decode(raw);
+  }
+
+  /// Lock-free read view. When the archive is absent but an older one
   /// exists, the migration is persisted under the lock first, so every
   /// reader and writer agrees on one mapping. Null when undecodable.
   Future<Map<String, dynamic>?> _readState() async {
+    if (_journal != null) return _refresh(locked: false);
     final raw = await _persistence.read();
     if (raw != null && raw.isNotEmpty) return _decode(raw);
-    final legacy = await _legacy?.read();
-    if (legacy == null || legacy.isEmpty) return _empty(0);
+    if (!await _hasMigrationInput()) return _empty(0);
     final result = await _persistence.runExclusive(() async {
       final current = await _persistence.read();
       if (current != null && current.isNotEmpty) return _decode(current);
@@ -479,11 +726,51 @@ class ArticleRecordStore {
     return result.acquired ? result.value : null;
   }
 
+  /// Runs [plan] on the current state inside the lock and commits the delta
+  /// it returns (null: nothing to write). [plan] must not change the state.
+  /// A delta is `{'r': {key: record json | null}, 's': {key: iso | null},
+  /// 'e': epoch}` and lands entirely or not at all.
+  Future<StoreWriteResult> _commit(
+    ({StoreWriteResult result, Map<String, Object?>? delta}) Function(
+      Map<String, dynamic> state,
+    )
+    plan,
+  ) async {
+    try {
+      final result = await _persistence.runExclusive(() async {
+        final state = await _stateForMutation();
+        if (state == null) return StoreWriteResult.failed;
+        final planned = plan(state);
+        final delta = planned.delta;
+        if (delta != null) {
+          final journal = _journal;
+          if (journal != null) {
+            await _append(journal, state, delta);
+          } else {
+            applyJournalDelta(state, delta);
+            await _writeState(state);
+          }
+        }
+        return planned.result;
+      });
+      return result.acquired ? result.value! : StoreWriteResult.failed;
+    } catch (_) {
+      return StoreWriteResult.failed;
+    }
+  }
+
+  static const _noChange = (result: StoreWriteResult.applied, delta: null);
+
+  static ({StoreWriteResult result, Map<String, Object?>? delta}) _applied(
+    Map<String, Object?> delta,
+  ) => (result: StoreWriteResult.applied, delta: delta);
+
   static ArticleRecord? _decodeRecord(
     Map<String, dynamic> state,
     ArticleRef ref,
-  ) {
-    final raw = state['records'][ref.key];
+  ) => _decodeRaw(state['records'][ref.key]);
+
+  static ArticleRecord? _decodeRaw(Object? raw) {
     if (raw is! Map) return null;
     try {
       return ArticleRecord.fromJson(Map<String, dynamic>.from(raw));
@@ -598,31 +885,19 @@ class ArticleRecordStore {
     int? expectedEpoch,
   }) async {
     if (ref.id.isEmpty) return StoreWriteResult.rejected;
-    try {
-      final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
-        if (state == null) return StoreWriteResult.failed;
-        if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
-          return StoreWriteResult.rejected;
-        }
-        final current = _decodeRecord(state, ref);
-        final next = update(current);
-        if (identical(next, current)) return StoreWriteResult.applied;
-        final records = state['records'] as Map<String, dynamic>;
-        if (next == null) {
-          records.remove(ref.key);
-        } else {
-          records[ref.key] = next
-              .copyWith(id: ref.id, feedUrl: ref.feedUrl)
-              .toJson();
-        }
-        await _writeState(state);
-        return StoreWriteResult.applied;
+    return _commit((state) {
+      if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
+        return (result: StoreWriteResult.rejected, delta: null);
+      }
+      final current = _decodeRecord(state, ref);
+      final next = update(current);
+      if (identical(next, current)) return _noChange;
+      return _applied({
+        'r': {
+          ref.key: next?.copyWith(id: ref.id, feedUrl: ref.feedUrl).toJson(),
+        },
       });
-      return result.acquired ? result.value! : StoreWriteResult.failed;
-    } catch (_) {
-      return StoreWriteResult.failed;
-    }
+    });
   }
 
   /// [mutate] for many records in one critical section: one lock, one read
@@ -636,38 +911,26 @@ class ArticleRecordStore {
     Iterable<ArticleRef> refs,
     ArticleRecord? Function(ArticleRef ref, ArticleRecord? current) update, {
     int? expectedEpoch,
-  }) async {
-    try {
-      final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
-        if (state == null) return StoreWriteResult.failed;
-        if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
-          return StoreWriteResult.rejected;
-        }
-        final records = state['records'] as Map<String, dynamic>;
-        var changed = false;
-        for (final ref in refs) {
-          if (ref.id.isEmpty) continue;
-          final current = _decodeRecord(state, ref);
-          final next = update(ref, current);
-          if (identical(next, current)) continue;
-          changed = true;
-          if (next == null) {
-            records.remove(ref.key);
-          } else {
-            records[ref.key] = next
-                .copyWith(id: ref.id, feedUrl: ref.feedUrl)
-                .toJson();
-          }
-        }
-        if (changed) await _writeState(state);
-        return StoreWriteResult.applied;
-      });
-      return result.acquired ? result.value! : StoreWriteResult.failed;
-    } catch (_) {
-      return StoreWriteResult.failed;
+  }) => _commit((state) {
+    if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
+      return (result: StoreWriteResult.rejected, delta: null);
     }
-  }
+    final records = state['records'] as Map<String, dynamic>;
+    // Later refs see earlier refs' results, as if applied one by one.
+    final changes = <String, Object?>{};
+    for (final ref in refs) {
+      if (ref.id.isEmpty) continue;
+      final current = _decodeRaw(
+        changes.containsKey(ref.key) ? changes[ref.key] : records[ref.key],
+      );
+      final next = update(ref, current);
+      if (identical(next, current)) continue;
+      changes[ref.key] = next
+          ?.copyWith(id: ref.id, feedUrl: ref.feedUrl)
+          .toJson();
+    }
+    return changes.isEmpty ? _noChange : _applied({'r': changes});
+  });
 
   static ArticleRef _refOf(ArticleRecord record) =>
       ArticleRef(record.feedUrl, record.id);
@@ -708,27 +971,17 @@ class ArticleRecordStore {
     if (ref.id.isEmpty || record.generation != expectedGeneration) {
       return StoreWriteResult.rejected;
     }
-    try {
-      final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
-        if (state == null) return StoreWriteResult.failed;
-        final current = _decodeRecord(state, ref);
-        if (current == null || current.tombstoned) {
-          return StoreWriteResult.rejected;
-        }
-        if (current.generation != expectedGeneration) {
-          return StoreWriteResult.rejected;
-        }
-        (state['records'] as Map<String, dynamic>)[ref.key] = record
-            .copyWith(id: ref.id)
-            .toJson();
-        await _writeState(state);
-        return StoreWriteResult.applied;
+    return _commit((state) {
+      final current = _decodeRecord(state, ref);
+      if (current == null ||
+          current.tombstoned ||
+          current.generation != expectedGeneration) {
+        return (result: StoreWriteResult.rejected, delta: null);
+      }
+      return _applied({
+        'r': {ref.key: record.copyWith(id: ref.id).toJson()},
       });
-      return result.acquired ? result.value! : StoreWriteResult.failed;
-    } catch (_) {
-      return StoreWriteResult.failed;
-    }
+    });
   }
 
   /// Fences [ref] off: content is dropped, generation bumped, and later
@@ -765,26 +1018,17 @@ class ArticleRecordStore {
   }) async {
     if (ref.id.isEmpty) return StoreWriteResult.rejected;
     final at = observedAt.toUtc();
-    try {
-      final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
-        if (state == null) return StoreWriteResult.failed;
-        if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
-          return StoreWriteResult.rejected;
-        }
-        final seen = state['seen'] as Map<String, dynamic>;
-        final raw = seen[ref.key];
-        final existing = raw is String ? DateTime.tryParse(raw)?.toUtc() : null;
-        if (existing == null || existing.isAfter(at)) {
-          seen[ref.key] = at.toIso8601String();
-          await _writeState(state);
-        }
-        return StoreWriteResult.applied;
+    return _commit((state) {
+      if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
+        return (result: StoreWriteResult.rejected, delta: null);
+      }
+      final raw = (state['seen'] as Map<String, dynamic>)[ref.key];
+      final existing = raw is String ? DateTime.tryParse(raw)?.toUtc() : null;
+      if (existing != null && !existing.isAfter(at)) return _noChange;
+      return _applied({
+        's': {ref.key: at.toIso8601String()},
       });
-      return result.acquired ? result.value! : StoreWriteResult.failed;
-    } catch (_) {
-      return StoreWriteResult.failed;
-    }
+    });
   }
 
   Future<DateTime?> firstSeen(ArticleRef ref) async {
@@ -826,23 +1070,17 @@ class ArticleRecordStore {
     int? expectedEpoch,
   }) async {
     if (ref.id.isEmpty) return StoreWriteResult.rejected;
-    try {
-      final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
-        if (state == null) return StoreWriteResult.failed;
-        if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
-          return StoreWriteResult.rejected;
-        }
-        final seen = state['seen'] as Map<String, dynamic>;
-        if (!seen.containsKey(ref.key)) return StoreWriteResult.applied;
-        seen.remove(ref.key);
-        await _writeState(state);
-        return StoreWriteResult.applied;
+    return _commit((state) {
+      if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
+        return (result: StoreWriteResult.rejected, delta: null);
+      }
+      if (!(state['seen'] as Map<String, dynamic>).containsKey(ref.key)) {
+        return _noChange;
+      }
+      return _applied({
+        's': {ref.key: null},
       });
-      return result.acquired ? result.value! : StoreWriteResult.failed;
-    } catch (_) {
-      return StoreWriteResult.failed;
-    }
+    });
   }
 
   /// Bumps the lifecycle epoch without touching records — the clearCache
@@ -850,20 +1088,9 @@ class ArticleRecordStore {
   /// background-isolate registration in flight during the clear cannot
   /// re-add an owner the strip just removed (#40 §1 cross-isolate case).
   /// Records and stamps stay exactly as they were.
-  Future<bool> bumpEpoch() async {
-    try {
-      final result = await _persistence.runExclusive(() async {
-        final state = await _stateForMutation();
-        if (state == null) return false;
-        state['epoch'] = _nextEpoch(_epochOf(state));
-        await _writeState(state);
-        return true;
-      });
-      return result.acquired && (result.value ?? false);
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> bumpEpoch() async =>
+      await _commit((state) => _applied({'e': _nextEpoch(_epochOf(state))})) ==
+      StoreWriteResult.applied;
 
   /// Next epoch value: a timestamp beats every fence captured from any
   /// past era, but never regresses below `previous + 1` — two writes in
@@ -874,7 +1101,7 @@ class ArticleRecordStore {
   }
 
   /// Wipes every record, quarantined legacy record and observation stamp —
-  /// the factory-reset path — including the legacy archive, which holds
+  /// the factory-reset path — including the older archive files, which hold
   /// personal data too. Orphaned media files left behind are the S5 sweep's
   /// job. The lifecycle epoch is bumped so writes carrying a pre-reset fence
   /// are rejected instead of resurrecting content.
@@ -893,13 +1120,40 @@ class ArticleRecordStore {
             return decoded == null ? 0 : _epochOf(decoded);
           }
 
+          final previous = _previous;
+          final previousRaw = await previous?.read();
           final legacy = _legacy;
           final legacyRaw = await legacy?.read();
-          final previous = [
-            epochIn(await _persistence.read(), schemaVersion),
-            epochIn(legacyRaw, legacySchemaVersion),
-          ].reduce((a, b) => a > b ? a : b);
-          await _persistence.write(jsonEncode(_empty(_nextEpoch(previous))));
+          final journal = _journal;
+          var current = 0;
+          var generation = 0;
+          if (journal != null) {
+            final load = await journal.loadJournal(schema: schemaVersion);
+            final state = load.state;
+            current = state == null ? 0 : _epochOf(state);
+            generation = (load.logGeneration ?? 0) > load.generation
+                ? load.logGeneration!
+                : load.generation;
+          } else {
+            current = epochIn(await _persistence.read(), schemaVersion);
+          }
+          final epoch = _nextEpoch(
+            [
+              current,
+              epochIn(previousRaw, schemaVersion),
+              epochIn(legacyRaw, legacySchemaVersion),
+            ].reduce((a, b) => a > b ? a : b),
+          );
+          if (journal != null) {
+            await _publish(journal, _empty(epoch), generation + 1);
+          } else {
+            await _persistence.write(jsonEncode(_empty(epoch)));
+          }
+          if (previous != null &&
+              previousRaw != null &&
+              previousRaw.isNotEmpty) {
+            await previous.write(jsonEncode(_empty(epoch)));
+          }
           if (legacy != null && legacyRaw != null && legacyRaw.isNotEmpty) {
             await legacy.write(
               jsonEncode({
@@ -914,6 +1168,7 @@ class ArticleRecordStore {
         });
         if (result.acquired) return result.value ?? false;
       } catch (_) {
+        _invalidate();
         // Retry once below; a second failure reports honestly.
       }
     }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
@@ -10,6 +11,8 @@ import 'package:ice_cream_rss_reader/services/article_media_store.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+
+import 'support/delegating_journal.dart';
 
 void main() {
   late Directory tempDir;
@@ -415,7 +418,14 @@ void main() {
         StoreWriteResult.applied,
       );
       expect(await store.read(ref('anchored')), isNotNull);
-      expect(File('${box.path}.article-archive.v2.json').existsSync(), isTrue);
+      // ADR-002: the journaled archive is v3 (snapshot + append log); the
+      // schema-2 file is never created, only read once as migration input.
+      expect(File('${box.path}.article-archive.v3.json').existsSync(), isTrue);
+      expect(
+        File('${box.path}.article-archive.v3.json.log').existsSync(),
+        isTrue,
+      );
+      expect(File('${box.path}.article-archive.v2.json').existsSync(), isFalse);
     });
   });
 
@@ -649,10 +659,21 @@ void main() {
 }
 
 /// Delegating persistence whose writes can be made to throw.
-class _FailingWrites implements ObservedArticlePersistence {
+class _FailingWrites
+    with DelegatingJournal
+    implements ObservedArticlePersistence {
   _FailingWrites(this._inner);
   final ObservedArticlePersistence _inner;
   bool failWrites = false;
+
+  @override
+  ObservedArticlePersistence get journalDelegate => _inner;
+
+  @override
+  Future<void> appendLog(Uint8List frame) async {
+    if (failWrites) throw const FileSystemException('disk full');
+    await super.appendLog(frame);
+  }
 
   @override
   Future<String?> read() => _inner.read();

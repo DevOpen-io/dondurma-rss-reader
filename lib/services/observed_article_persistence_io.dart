@@ -1,9 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:hive_ce/hive.dart';
 
+import 'archive_journal.dart';
+import 'lifecycle_mutex.dart';
 import 'observed_article_persistence.dart';
 
 ObservedArticlePersistence createObservedArticlePersistence(
@@ -19,7 +24,21 @@ ObservedArticlePersistence createObservedArticlePersistence(
   return FileObservedArticlePersistence(stateFile: File('$boxPath$fileSuffix'));
 }
 
-class FileObservedArticlePersistence implements ObservedArticlePersistence {
+/// The journaled article archive's persistence: a kernel-locked file with
+/// an append-only log beside it (ADR-002).
+ObservedArticlePersistence createArchivePersistence(
+  Box box, {
+  required String fileSuffix,
+}) {
+  final boxPath = box.path;
+  if (boxPath == null || boxPath.isEmpty) {
+    throw StateError('Article archive requires a file-backed Hive box.');
+  }
+  return KernelLockedArchivePersistence(stateFile: File('$boxPath$fileSuffix'));
+}
+
+class FileObservedArticlePersistence
+    implements ObservedArticlePersistence, ArchiveJournal {
   FileObservedArticlePersistence({
     required this.stateFile,
     this.lockTimeout = const Duration(seconds: 2),
@@ -73,6 +92,125 @@ class FileObservedArticlePersistence implements ObservedArticlePersistence {
         await temp.delete();
       }
     }
+  }
+
+  File get logFile => File('${stateFile.path}.log');
+
+  /// Archives at least this large are decoded and compacted in a helper
+  /// isolate: the UI isolate only receives the decoded state.
+  static const int offloadBytes = 256 * 1024;
+
+  Future<bool> _large() async {
+    try {
+      return await stateFile.length() + await logFile.length() >= offloadBytes;
+    } on FileSystemException {
+      return (await stateFile.exists()) &&
+          await stateFile.length() >= offloadBytes;
+    }
+  }
+
+  @override
+  Future<JournalLoad> loadJournal({required int schema}) async {
+    final snapshotPath = stateFile.path;
+    final logPath = logFile.path;
+    if (await _large()) {
+      return Isolate.run(
+        () => _loadJournalFiles(snapshotPath, logPath, schema),
+      );
+    }
+    return _loadJournalFiles(snapshotPath, logPath, schema);
+  }
+
+  @override
+  Future<({bool exists, int? generation})> readSnapshotGeneration() async {
+    final RandomAccessFile file;
+    try {
+      file = await stateFile.open();
+    } on FileSystemException {
+      if (await stateFile.exists()) rethrow;
+      return (exists: false, generation: null);
+    }
+    try {
+      final head = await file.read(journalHeadBytes);
+      if (head.isEmpty) return (exists: false, generation: null);
+      return (
+        exists: true,
+        generation: snapshotGenerationOf(String.fromCharCodes(head)),
+      );
+    } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<({int? generation, Uint8List bytes, int length})?> readLogTail(
+    int from,
+  ) async {
+    final RandomAccessFile file;
+    try {
+      file = await logFile.open();
+    } on FileSystemException {
+      if (await logFile.exists()) rethrow;
+      return null;
+    }
+    try {
+      final length = await file.length();
+      final head = await file.read(min(length, journalHeadBytes));
+      final start = min(from, length);
+      await file.setPosition(start);
+      final bytes = await file.read(length - start);
+      return (
+        generation: readJournalHeader(head)?.generation,
+        bytes: bytes,
+        length: length,
+      );
+    } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<void> appendLog(Uint8List frame) async {
+    final file = await logFile.open(mode: FileMode.append);
+    try {
+      await file.writeFrom(frame);
+      await file.flush();
+    } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<void> truncateLog(int length) async {
+    final file = await logFile.open(mode: FileMode.append);
+    try {
+      await file.truncate(length);
+      await file.flush();
+    } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<void> replaceLog(Uint8List header) =>
+      _replaceBytes(logFile.path, header);
+
+  @override
+  Future<void> publishJournal(String snapshot, Uint8List header) async {
+    await write(snapshot);
+    await replaceLog(header);
+  }
+
+  @override
+  Future<({int snapshotBytes, int logLength})> compactJournal({
+    required int schema,
+    required int generation,
+  }) async {
+    final snapshotPath = stateFile.path;
+    final logPath = logFile.path;
+    Future<({int snapshotBytes, int logLength})> job() =>
+        _compactJournalFiles(snapshotPath, logPath, schema, generation);
+    return await _large() ? Isolate.run(job) : job();
   }
 
   @override
@@ -220,6 +358,96 @@ class FileObservedArticlePersistence implements ObservedArticlePersistence {
       }
     } on FileSystemException {
       // Fail closed. Runtime contenders never steal an unreadable/orphan lock.
+    }
+  }
+}
+
+String _tempToken() =>
+    '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
+
+Future<void> _replaceBytes(String path, List<int> bytes) async {
+  final temp = File('$path.tmp.${_tempToken()}');
+  try {
+    await temp.writeAsBytes(bytes, flush: true);
+    await temp.rename(path);
+  } finally {
+    if (await temp.exists()) await temp.delete();
+  }
+}
+
+Future<JournalLoad> _loadJournalFiles(
+  String snapshotPath,
+  String logPath,
+  int schema,
+) async {
+  final snapshot = File(snapshotPath);
+  final log = File(logPath);
+  final text = await snapshot.exists() ? await snapshot.readAsString() : null;
+  final bytes = await log.exists() ? await log.readAsBytes() : null;
+  return loadJournalState(text, bytes, schema: schema);
+}
+
+Future<({int snapshotBytes, int logLength})> _compactJournalFiles(
+  String snapshotPath,
+  String logPath,
+  int schema,
+  int generation,
+) async {
+  final load = await _loadJournalFiles(snapshotPath, logPath, schema);
+  final state = load.state;
+  if (state == null || load.tail == JournalTail.corrupt) {
+    throw const FileSystemException('Archive journal is undecodable');
+  }
+  final snapshot = encodeArchiveSnapshot(state, generation);
+  final header = journalHeader(generation);
+  await _replaceBytes(snapshotPath, utf8.encode(snapshot));
+  await _replaceBytes(logPath, header);
+  return (snapshotBytes: snapshot.length, logLength: header.length);
+}
+
+/// [FileObservedArticlePersistence] serialized by a kernel lock: flock(2)
+/// on POSIX, LockFileEx on Windows ([LifecycleMutexBindings]). The kernel
+/// releases it when its holder dies, so there is no stale-lock recovery,
+/// and acquiring it writes nothing. Callers of one instance queue in
+/// memory before contending for the kernel lock. The lock file is never
+/// renamed or deleted.
+class KernelLockedArchivePersistence extends FileObservedArticlePersistence {
+  KernelLockedArchivePersistence({
+    required super.stateFile,
+    super.lockTimeout,
+    this.pollDelay = const Duration(milliseconds: 2),
+  });
+
+  final Duration pollDelay;
+  Future<void> _tail = Future<void>.value();
+
+  File get kernelLockFile => File('${stateFile.path}.flock');
+
+  @override
+  Future<ExclusiveResult<T>> runExclusive<T>(
+    Future<T> Function() action,
+  ) async {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    try {
+      await previous;
+      await stateFile.parent.create(recursive: true);
+      final handle = LifecycleMutexBindings().open(kernelLockFile.path);
+      try {
+        final stopwatch = Stopwatch()..start();
+        while (!handle.tryAcquire()) {
+          if (stopwatch.elapsed >= lockTimeout) {
+            return ExclusiveResult<T>.timeout();
+          }
+          await Future<void>.delayed(pollDelay);
+        }
+        return ExclusiveResult<T>.acquired(await action());
+      } finally {
+        handle.close();
+      }
+    } finally {
+      done.complete();
     }
   }
 }

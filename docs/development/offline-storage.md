@@ -13,7 +13,7 @@ Hive `settings`, `feeds` ve `bookmarks` kutuları tercihleri, abonelikleri, list
 | [ArticleRecordStore](../../lib/services/article_record_store.dart) | Gövde snapshot'ı, medya manifest'i, sahipler, retry bilgisi, generation ve tombstone |
 | [ArticleMediaStore](../../lib/services/article_media_store.dart) | Uygulama documents dizininde URL'den türetilen dosya adıyla paylaşılan `offline_media` havuzu |
 
-`ArticleRecordStore`, `feeds` kutusunun yanında lock dosyasıyla seri hale getirilen JSON state kullanır. Foreground ve Workmanager ayrı Hive bellek görünümlerine sahip olduğundan ortak kayıtların yazımını bu kilit korur. `ImageCacheService` ve thumbnail cache'leri bu kalıcı havuzdan ayrıdır; görsel cache'inin dolu olması makalenin çevrimdışı hazır olduğunu kanıtlamaz.
+`ArticleRecordStore`, `feeds` kutusunun yanında bir snapshot JSON'u ve ona eklenen bir değişiklik günlüğü (append log) kullanır ([ADR-002](../technical-hardening/ADR-002-journaled-archive.md)). Yazımları kernel kilidi (`flock`/`LockFileEx`, `.flock` dosyası) seri hale getirir; sahibi ölünce kilidi kernel bırakır. Foreground ve Workmanager ayrı Hive bellek görünümlerine sahip olduğundan ortak kayıtların yazımını bu kilit korur. `ImageCacheService` ve thumbnail cache'leri bu kalıcı havuzdan ayrıdır; görsel cache'inin dolu olması makalenin çevrimdışı hazır olduğunu kanıtlamaz.
 
 Bildirimlerin `ObservedArticleStore` geçmişi de ayrı state'tir. Cache temizleme veya makale sahipliği, bir öğenin bildirim açısından yeniden yeni sayılması için gerekçe değildir.
 
@@ -46,7 +46,23 @@ Hazırlık servisi `HostPacer` ve `FeedBackoff`'u kendi isolate'ındaki feed/ext
 
 [ArticleCleanupService](../../lib/services/article_cleanup_service.dart) sahipsiz kaydı tombstone yapar, hiçbir canlı manifest'in kullanmadığı medya dosyalarını koruma süresinden sonra bırakır. Paylaşılan görseli başka bir makale kullanıyorsa dosya kalır. Kayıt verisi çözümlenemiyorsa dosyanın sahipsiz olduğu kanıtlanamaz; temizleme dosya silmeden durur.
 
-Kayıtlar kaynak instance'ına göre (`ArticleRef`: abonelik URL'si + normalize ID, typed key) `.article-archive.v2.json` içinde tutulur; aynı GUID'i taşıyan iki feed iki ayrı kayıttır. Schema-1 `.article-archive.json` yalnız migration girdisidir: v2 yokken store kilidi altında bir kez türetilir, bilinen tek instance ile eşleşmeyen kayıt karantinaya alınır (byte ve manifest korunur, GC referansı sayılır, hiçbir instance'ın offline kopyası gösterilmez). Epoch taşınır; reset iki dosyayı da temizler.
+Kayıtlar kaynak instance'ına göre (`ArticleRef`: abonelik URL'si + normalize ID, typed key) tutulur; aynı GUID'i taşıyan iki feed iki ayrı kayıttır.
+
+Dosyalar ([ADR-002](../technical-hardening/ADR-002-journaled-archive.md)):
+
+- `.article-archive.v3.json`: snapshot. İlk üyesi `gen` (generation), gövdesi schema 2 ile aynı.
+- `.article-archive.v3.json.log`: append log. İlk kaydı `{"gen": G}` başlığı; yalnız aynı generation'daki snapshot'a uygulanır. Her kayıt (frame) uzunluk + FNV-1a-32 checksum + bir mutasyonun delta'sıdır; `mutateMany` tek frame'dir, hepsi ya da hiçbiri.
+- `.article-archive.v3.json.flock`: kernel kilidi. Silinmez, yeniden adlandırılmaz.
+
+Kurallar:
+
+- Bir mutasyon yalnız kendi frame'ini ekler ve `flush` eder; snapshot'a dokunmaz. Okuyucular kilitsiz çalışır ve yalnız görmedikleri log baytlarını işler.
+- Son frame yarım ya da checksum'ı tutmuyorsa yarıda kalmış bir eklemedir: okuyucular yok sayar, sonraki yazar keser. Arkasından bayt gelen bozuk bir frame fail closed'dur (okuma `null`, yazım `failed`).
+- Log snapshot boyutunu (en az 1 MiB) geçince compaction yeni generation'da önce snapshot'ı, sonra boş log'u yayımlar. Aradaki çökme eski generation'da bir log bırakır; snapshot onu zaten içerdiğinden yok sayılır. Yazar eklemeden önce snapshot'ın generation'ını kontrol eder.
+- 256 KiB'tan büyük arşivlerin yüklenmesi ve compaction'ı yardımcı isolate'te yapılır.
+- Web'de (Hive) log yoktur: her mutasyon tüm state'i yazar.
+
+Migration: v3 yokken store kilidi altında önce schema-2 `.article-archive.v2.json`'dan (aynı biçim), o da yoksa schema-1 `.article-archive.json`'dan bir kez türetilir. Okunamayan bir girdi fail closed'dur, hiçbir şey yazılmaz. v2 ve v1 dosyalarına migration dokunmaz. Schema-1 kayıtlarından bilinen tek instance ile eşleşmeyen karantinaya alınır (byte ve manifest korunur, GC referansı sayılır, hiçbir instance'ın offline kopyası gösterilmez). Epoch taşınır; reset üç dosyayı da temizler.
 
 Çok kaynaklı yayınlar ortak yaşam döngüsü kapısından geçer ([lifecycle_gate](../../lib/services/lifecycle_gate.dart), native [mutex](../../native/lifecycle/README.md)): iş başlarken ticket alınır; medya byte'ı + manifest, GC'nin son referans kararı + silme, observation claim'i ve background cache/validator yazıları o ticket ile kapı altında yayınlanır. Fabrika sıfırlaması journal'lı bir reset'tir ([AppResetService](../../lib/services/app_reset_service.dart)); yarıda kalırsa uygulama ve background girişleri depolamayı okumadan önce tamamlar. Kapı açılamazsa (kilit zaman aşımı, okunamayan journal, erişilemeyen dizin) izolat kapısız çalışmaz: `UnavailableLifecycleGate` her yayını ve reset'i `LifecycleUnavailable` ile kapalı-güvenli reddeder, gerçek kapıyı en çok 30 sn'de bir yeniden açmayı dener ve UI nedenini bir kez söyler. Reset `AppResetService.start` ile `completed` / `pending` / `notStarted` döner; sağlayıcıların bellek durumu yalnız reset niyeti kalıcı olduktan sonra (`onStarted`) bırakılır, başlayamayan reset hiçbir şey silmez.
 

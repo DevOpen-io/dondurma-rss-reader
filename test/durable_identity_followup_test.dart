@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
@@ -23,6 +24,8 @@ import 'package:ice_cream_rss_reader/services/observed_article_store.dart';
 import 'package:ice_cream_rss_reader/services/temp_cache_membership.dart';
 import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
+import 'support/delegating_journal.dart';
+
 FeedItem _item(String source) => FeedItem(
   id: 'shared-guid',
   siteName: source,
@@ -39,9 +42,11 @@ ArticleRecordStore _fileStore(String path) =>
 
 // Pauses a writer before lock acquisition, not inside its critical section.
 // Another store can complete wipeAll while the stale mutation is waiting.
-class _BeforeLock implements ObservedArticlePersistence {
+class _BeforeLock with DelegatingJournal implements ObservedArticlePersistence {
   _BeforeLock(this.delegate, {this.pauseOn = 1});
   final ObservedArticlePersistence delegate;
+  @override
+  ObservedArticlePersistence get journalDelegate => delegate;
   final int pauseOn;
   final waiting = Completer<void>();
   final release = Completer<void>();
@@ -62,22 +67,36 @@ class _BeforeLock implements ObservedArticlePersistence {
   }
 }
 
-class _BeforeWrite implements ObservedArticlePersistence {
+class _BeforeWrite
+    with DelegatingJournal
+    implements ObservedArticlePersistence {
   _BeforeWrite(this.delegate);
   final ObservedArticlePersistence delegate;
   final writing = Completer<void>();
   final release = Completer<void>();
   bool _paused = false;
   @override
-  Future<String?> read() => delegate.read();
-  @override
-  Future<void> write(String value) async {
+  ObservedArticlePersistence get journalDelegate => delegate;
+  Future<void> _pause() async {
     if (!_paused) {
       _paused = true;
       writing.complete();
       await release.future;
     }
+  }
+
+  @override
+  Future<String?> read() => delegate.read();
+  @override
+  Future<void> write(String value) async {
+    await _pause();
     await delegate.write(value);
+  }
+
+  @override
+  Future<void> appendLog(Uint8List frame) async {
+    await _pause();
+    await super.appendLog(frame);
   }
 
   @override

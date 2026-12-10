@@ -1,0 +1,276 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "os": "linux Linux 7.3.7-2-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:41:20 +0000",
+  "cpus": 20,
+  "mode": "flutter test (host VM, JIT)",
+  "bench_root_fs": "btrfs rw,noatime,compress=zstd:1,ssd,discard=async,space_cache=v2,subvolid=257,subvol=/@home",
+  "variants": [
+    "journal"
+  ],
+  "sizes": [
+    10000
+  ],
+  "current_rss_at_start": 138772480,
+  "max_rss_at_end": 2277466112,
+  "datasets": [
+    {
+      "records": 10000,
+      "body_len_unit": "UTF-16 code units",
+      "body_len_min": 4096,
+      "body_len_median": 16267,
+      "body_len_mean": 19351,
+      "body_len_p95": 43841,
+      "body_len_max": 65536,
+      "body_len_total": 193511677
+    }
+  ],
+  "results": [
+    {
+      "name": "journal.layout n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "state_file_bytes": 213955565,
+      "files": 2,
+      "current_rss_after_seed": 156434432
+    },
+    {
+      "name": "journal.cold_read n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 1460216,
+      "p95_us": 1488388,
+      "q1_us": 1443633,
+      "q3_us": 1488388,
+      "iqr_us": 44755,
+      "min_us": 1443633,
+      "max_us": 1488388,
+      "mean_us": 1464079,
+      "samples_us": [
+        1443633,
+        1460216,
+        1488388
+      ],
+      "stall_max_us": 79865,
+      "stall_median_us": 69810,
+      "stall_samples_us": [
+        59277,
+        69810,
+        79865
+      ],
+      "current_rss_before": 939433984,
+      "current_rss_after": 944345088,
+      "current_rss_delta": 4911104,
+      "max_rss": 1032826880
+    },
+    {
+      "name": "journal.warm_read n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 5,
+      "median_us": 293,
+      "p95_us": 329,
+      "q1_us": 288,
+      "q3_us": 310,
+      "iqr_us": 22,
+      "min_us": 267,
+      "max_us": 329,
+      "mean_us": 297,
+      "samples_us": [
+        329,
+        293,
+        267,
+        310,
+        288
+      ],
+      "stall_max_us": 357,
+      "stall_median_us": 307,
+      "stall_samples_us": [
+        357,
+        307,
+        282,
+        322,
+        299
+      ],
+      "current_rss_before": 943509504,
+      "current_rss_after": 943509504,
+      "current_rss_delta": 0,
+      "max_rss": 1032826880
+    },
+    {
+      "name": "journal.update_meta n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 5,
+      "median_us": 2237,
+      "p95_us": 4184,
+      "q1_us": 2127,
+      "q3_us": 2554,
+      "iqr_us": 427,
+      "min_us": 2121,
+      "max_us": 4184,
+      "mean_us": 2645,
+      "samples_us": [
+        2554,
+        2237,
+        4184,
+        2121,
+        2127
+      ],
+      "stall_max_us": 2702,
+      "stall_median_us": 1734,
+      "stall_samples_us": [
+        1773,
+        1229,
+        2702,
+        1734,
+        1457
+      ],
+      "current_rss_before": 943558656,
+      "current_rss_after": 945741824,
+      "current_rss_delta": 2183168,
+      "max_rss": 1032826880,
+      "log_bytes": 400985,
+      "snapshot_bytes": 213955565,
+      "bytes_written_per_op": 66828
+    },
+    {
+      "name": "journal.update_body n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 5,
+      "median_us": 2603,
+      "p95_us": 3343,
+      "q1_us": 2599,
+      "q3_us": 2648,
+      "iqr_us": 49,
+      "min_us": 2512,
+      "max_us": 3343,
+      "mean_us": 2741,
+      "samples_us": [
+        2599,
+        2603,
+        2512,
+        2648,
+        3343
+      ],
+      "stall_max_us": 1842,
+      "stall_median_us": 1540,
+      "stall_samples_us": [
+        1842,
+        1540,
+        1569,
+        1534,
+        1405
+      ],
+      "current_rss_before": 945754112,
+      "current_rss_after": 946950144,
+      "current_rss_delta": 1196032,
+      "max_rss": 1032826880,
+      "log_bytes": 802371,
+      "snapshot_bytes": 213955565,
+      "bytes_written_per_op": 66897
+    },
+    {
+      "name": "journal.batch_meta_x20 n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 6099,
+      "p95_us": 6185,
+      "q1_us": 5956,
+      "q3_us": 6185,
+      "iqr_us": 229,
+      "min_us": 5956,
+      "max_us": 6185,
+      "mean_us": 6080,
+      "samples_us": [
+        6185,
+        5956,
+        6099
+      ],
+      "stall_max_us": 3935,
+      "stall_median_us": 3900,
+      "stall_samples_us": [
+        3935,
+        3859,
+        3900
+      ],
+      "current_rss_before": 949317632,
+      "current_rss_after": 955166720,
+      "current_rss_delta": 5849088,
+      "max_rss": 1032826880,
+      "log_bytes": 2746255,
+      "snapshot_bytes": 213955565
+    },
+    {
+      "name": "journal.list_records n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 50323,
+      "p95_us": 51803,
+      "q1_us": 49794,
+      "q3_us": 51803,
+      "iqr_us": 2009,
+      "min_us": 49794,
+      "max_us": 51803,
+      "mean_us": 50640,
+      "samples_us": [
+        50323,
+        51803,
+        49794
+      ],
+      "stall_max_us": 51845,
+      "stall_median_us": 50367,
+      "stall_samples_us": [
+        50367,
+        51845,
+        49833
+      ],
+      "current_rss_before": 960393216,
+      "current_rss_after": 983822336,
+      "current_rss_delta": 23429120,
+      "max_rss": 1032826880
+    },
+    {
+      "name": "journal.update_meta_with_compaction n=10000",
+      "variant": "journal",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 3037502,
+      "p95_us": 3047944,
+      "q1_us": 3017701,
+      "q3_us": 3047944,
+      "iqr_us": 30243,
+      "min_us": 3017701,
+      "max_us": 3047944,
+      "mean_us": 3034382,
+      "samples_us": [
+        3017701,
+        3037502,
+        3047944
+      ],
+      "stall_max_us": 79433,
+      "stall_median_us": 79015,
+      "stall_samples_us": [
+        79015,
+        79433,
+        78550
+      ],
+      "current_rss_before": 2032951296,
+      "current_rss_after": 1989664768,
+      "current_rss_delta": -43286528,
+      "max_rss": 2277466112,
+      "log_bytes": 17,
+      "snapshot_bytes": 213955675
+    }
+  ]
+}

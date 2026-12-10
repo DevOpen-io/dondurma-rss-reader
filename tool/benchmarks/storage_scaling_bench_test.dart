@@ -8,18 +8,22 @@
 //   BENCH_VARIANT=current BENCH_SIZES=1000 BENCH_OUT=out.json \
 //     flutter test tool/benchmarks/storage_scaling_bench_test.dart
 //
-// Env: BENCH_VARIANT current|proto (default both), BENCH_SIZES comma list
+// Env: BENCH_VARIANT current|proto|journal (default all; after ADR-002
+// "current" runs the journal too, behind the old lock-file protocol — the
+// pre-journal store is measured from a checkout of the earlier commit), BENCH_SIZES comma list
 // (default 100,1000), BENCH_ROOT disk-backed scratch dir (default
 // .dart_tool/storage_bench — /tmp is often tmpfs, where flush costs nothing),
 // BENCH_OUT JSON output path.
 //
 // Host VM, JIT (`flutter test`): compares designs on one machine; these are
 // not release-mode device numbers.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ice_cream_rss_reader/services/archive_journal.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
@@ -120,10 +124,13 @@ Map<String, Object?> datasetStats(int n) {
 }
 
 /// Streams a schema-2 state file without holding the dataset in memory.
-void seedCurrent(File file, int n) {
+/// With [generation], writes the journaled (ADR-002) snapshot form: the
+/// generation first, and an empty log of that generation beside it.
+void seedCurrent(File file, int n, {int? generation}) {
   final out = file.openSync(mode: FileMode.write);
   out.writeStringSync(
-    '{"schema":${ArticleRecordStore.schemaVersion},"records":{',
+    '{${generation == null ? '' : '"gen":$generation,'}'
+    '"schema":${ArticleRecordStore.schemaVersion},"records":{',
   );
   for (var i = 0; i < n; i++) {
     if (i > 0) out.writeStringSync(',');
@@ -134,6 +141,9 @@ void seedCurrent(File file, int n) {
   }
   out.writeStringSync('},"seen":{},"quarantine":{},"epoch":1}');
   out.closeSync();
+  if (generation != null) {
+    File('${file.path}.log').writeAsBytesSync(journalHeader(generation));
+  }
 }
 
 /// Streams the prototype index and writes one body file per record.
@@ -190,6 +200,36 @@ Map<String, Object?> stats(List<int> samples) {
   };
 }
 
+/// Longest stretch the calling isolate's event loop could not run a 1 ms
+/// timer — the synchronous work an operation puts on that isolate (on the
+/// UI isolate: how long the screen would freeze). Timer slack makes the
+/// floor ~1 ms; a value near it means no blocking work.
+class StallProbe {
+  Timer? _timer;
+  final _clock = Stopwatch();
+  int _last = 0;
+  int _longest = 0;
+
+  void start() {
+    _clock.start();
+    _timer = Timer.periodic(const Duration(milliseconds: 1), (_) => _tick());
+  }
+
+  void _tick() {
+    final now = _clock.elapsedMicroseconds;
+    final gap = now - _last;
+    if (gap > _longest) _longest = gap;
+    _last = now;
+  }
+
+  /// Longest gap in µs, including the one still open at stop.
+  int stop() {
+    _tick();
+    _timer?.cancel();
+    return _longest;
+  }
+}
+
 /// Times [body] [warmup] + [runs] times; records every sample (µs, in run
 /// order), summary stats and RSS around the series. [extra] may be a
 /// callback evaluated after the runs (e.g. bytes written).
@@ -205,10 +245,13 @@ Future<void> measure(
   }
   final rssBefore = ProcessInfo.currentRss;
   final samples = <int>[];
+  final stalls = <int>[];
   for (var i = 0; i < runs; i++) {
+    final stall = StallProbe()..start();
     final sw = Stopwatch()..start();
     await body(i);
     samples.add(sw.elapsedMicroseconds);
+    stalls.add(stall.stop());
   }
   final rssAfter = ProcessInfo.currentRss;
   final entry = <String, Object?>{
@@ -217,6 +260,9 @@ Future<void> measure(
     'warmup': warmup,
     ...stats(samples),
     'samples_us': samples,
+    'stall_max_us': stalls.reduce(max),
+    'stall_median_us': ([...stalls]..sort())[stalls.length ~/ 2],
+    'stall_samples_us': stalls,
     'current_rss_before': rssBefore,
     'current_rss_after': rssAfter,
     'current_rss_delta': rssAfter - rssBefore,
@@ -227,7 +273,10 @@ Future<void> measure(
   // ignore: avoid_print
   print(
     '$name: median ${(entry['median_us'] as int) / 1000} ms, '
-    'p95 ${(entry['p95_us'] as int) / 1000} ms (n=$runs)',
+    'p95 ${(entry['p95_us'] as int) / 1000} ms, '
+    'max ${(entry['max_us'] as int) / 1000} ms, '
+    'longest UI-isolate stall ${(entry['stall_max_us'] as int) / 1000} ms '
+    '(n=$runs)',
   );
 }
 
@@ -501,6 +550,144 @@ Future<void> benchProto(Directory dir, int n) async {
   await measureSyncCodec('proto n=$n', index, p.heavyRuns);
 }
 
+/// The production store after ADR-002: snapshot + append log, kernel lock.
+Future<void> benchJournal(Directory dir, int n) async {
+  final file = File('${dir.path}/state.v3.json');
+  final log = File('${file.path}.log');
+  seedCurrent(file, n, generation: 1);
+  final p = plan(n);
+  final probeIndex = n ~/ 2;
+  final probe = refOf(probeIndex);
+  ArticleRecordStore open({int? compactAfter}) => ArticleRecordStore(
+    KernelLockedArchivePersistence(stateFile: file),
+    compactAfterLogBytes: compactAfter,
+  );
+  var logBefore = 0;
+  Map<String, Object?> appended() => {
+    'log_bytes': log.lengthSync(),
+    'snapshot_bytes': file.lengthSync(),
+  };
+  _results.add({
+    'name': 'journal.layout n=$n',
+    ..._runInfo,
+    'state_file_bytes': file.lengthSync(),
+    'files': 2,
+    'current_rss_after_seed': ProcessInfo.currentRss,
+  });
+
+  final check = await open().read(probe);
+  expect(check?.body, bodyFor(probeIndex), reason: 'dataset sanity');
+  expect(
+    check!.toJson(),
+    recordFor(probeIndex).toJson(),
+    reason: 'same record as current store',
+  );
+
+  await measure(
+    'journal.cold_read n=$n',
+    (_) async {
+      expect((await open().read(probe))?.body, isNotNull);
+    },
+    runs: p.heavyRuns,
+    warmup: 1,
+  );
+
+  final store = open();
+  await store.read(probe);
+  await measure(
+    'journal.warm_read n=$n',
+    (_) async {
+      expect((await store.read(probe))?.body, isNotNull);
+    },
+    runs: p.runs,
+    warmup: p.warmup,
+  );
+
+  var bump = 0;
+  logBefore = log.lengthSync();
+  await measure(
+    'journal.update_meta n=$n',
+    (_) async {
+      final r = await store.mutate(
+        probe,
+        (c) => c!.copyWith(attempts: ++bump % 5),
+      );
+      expect(r, StoreWriteResult.applied);
+    },
+    runs: p.runs,
+    warmup: p.warmup,
+    extra: () => {
+      ...appended(),
+      'bytes_written_per_op':
+          (log.lengthSync() - logBefore) ~/ (p.runs + p.warmup),
+    },
+  );
+
+  logBefore = log.lengthSync();
+  await measure(
+    'journal.update_body n=$n',
+    (run) async {
+      final body = bodyFor(probeIndex, salt: run + 10);
+      final r = await store.mutate(probe, (c) => c!.copyWith(body: () => body));
+      expect(r, StoreWriteResult.applied);
+    },
+    runs: p.runs,
+    warmup: p.warmup,
+    extra: () => {
+      ...appended(),
+      'bytes_written_per_op':
+          (log.lengthSync() - logBefore) ~/ (p.runs + p.warmup),
+    },
+  );
+
+  final refs = batchRefs(n);
+  await measure(
+    'journal.batch_meta_x20 n=$n',
+    (_) async {
+      final r = await store.mutateMany(
+        refs,
+        (_, c) => c!.copyWith(attempts: (c.attempts + 1) % 5),
+      );
+      expect(r, StoreWriteResult.applied);
+    },
+    runs: p.heavyRuns,
+    warmup: 1,
+    extra: appended,
+  );
+
+  await measure(
+    'journal.list_records n=$n',
+    (_) async {
+      expect(await store.listRecords(), hasLength(n));
+    },
+    runs: p.heavyRuns,
+    warmup: 1,
+  );
+
+  // The amortized cost: a mutation that also folds the log into a new
+  // snapshot (threshold 0 forces it on every mutation).
+  final compacting = open(compactAfter: 0);
+  await compacting.read(probe);
+  await measure(
+    'journal.update_meta_with_compaction n=$n',
+    (_) async {
+      final r = await compacting.mutate(
+        probe,
+        (c) => c!.copyWith(attempts: ++bump % 5),
+      );
+      expect(r, StoreWriteResult.applied);
+    },
+    runs: p.heavyRuns,
+    warmup: 1,
+    extra: appended,
+  );
+  expect(
+    (await open().read(probe))!.attempts,
+    bump % 5,
+    reason: 'every write survived compaction',
+  );
+}
+
 // ---------------------------------------------------------------- main
 
 void main() {
@@ -512,7 +699,8 @@ void main() {
   final variants = switch (_env['BENCH_VARIANT']) {
     'current' => const ['current'],
     'proto' => const ['proto'],
-    _ => const ['current', 'proto'],
+    'journal' => const ['journal'],
+    _ => const ['current', 'proto', 'journal'],
   };
   final root = Directory(_env['BENCH_ROOT'] ?? '.dart_tool/storage_bench');
   final rssAtStart = ProcessInfo.currentRss;
@@ -569,6 +757,8 @@ void main() {
             });
           } else if (variant == 'current') {
             await benchCurrent(dir, n);
+          } else if (variant == 'journal') {
+            await benchJournal(dir, n);
           } else {
             await benchProto(dir, n);
           }

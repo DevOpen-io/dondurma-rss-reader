@@ -1,0 +1,273 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+/// Pure format of the journaled article archive (ADR-002): a snapshot JSON
+/// document plus an append-only log of framed deltas. No I/O here, so the
+/// same code runs on the UI isolate, in a helper isolate and on the web.
+///
+/// Frame: 4-byte big-endian payload length, 4-byte big-endian FNV-1a-32 of
+/// the payload, then the UTF-8 JSON payload. The first frame of a log is its
+/// header `{"gen": G}`; the log only applies to the snapshot of the same
+/// generation. A delta is `{"r": {key: record|null}, "s": {key: iso|null},
+/// "e": epoch}` with every part optional; one frame is one atomic mutation.
+
+const int journalFrameOverhead = 8;
+
+/// Bytes enough to hold any header frame (`{"gen":<int64>}` + overhead).
+const int journalHeadBytes = 64;
+
+int _fnv1a32(Uint8List bytes, int start, int end) {
+  var hash = 0x811c9dc5;
+  for (var i = start; i < end; i++) {
+    hash ^= bytes[i];
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash;
+}
+
+Uint8List encodeJournalFrame(Object payload) {
+  final body = utf8.encode(jsonEncode(payload));
+  final frame = Uint8List(journalFrameOverhead + body.length);
+  final view = ByteData.sublistView(frame);
+  view.setUint32(0, body.length);
+  frame.setRange(journalFrameOverhead, frame.length, body);
+  view.setUint32(4, _fnv1a32(frame, journalFrameOverhead, frame.length));
+  return frame;
+}
+
+Uint8List journalHeader(int generation) =>
+    encodeJournalFrame({'gen': generation});
+
+/// How a run of frames ended: [clean] at the end of the bytes, [torn] in an
+/// incomplete or unverifiable final frame (an interrupted append — the next
+/// writer cuts it), [corrupt] in a bad frame that more bytes follow (never
+/// an interrupted append: fail closed).
+enum JournalTail { clean, torn, corrupt }
+
+/// Decodes the frames of [bytes] from [start]; [onFrame] gets each verified
+/// payload in order. [end] is the offset just after the last good frame.
+({int end, JournalTail tail}) readJournalFrames(
+  Uint8List bytes,
+  int start,
+  void Function(Object? payload) onFrame,
+) {
+  final view = ByteData.sublistView(bytes);
+  var at = start;
+  while (at < bytes.length) {
+    if (bytes.length - at < journalFrameOverhead) {
+      return (end: at, tail: JournalTail.torn);
+    }
+    final length = view.getUint32(at);
+    final next = at + journalFrameOverhead + length;
+    if (next > bytes.length) return (end: at, tail: JournalTail.torn);
+    final payloadStart = at + journalFrameOverhead;
+    Object? payload;
+    var valid = _fnv1a32(bytes, payloadStart, next) == view.getUint32(at + 4);
+    if (valid) {
+      try {
+        payload = jsonDecode(
+          utf8.decode(Uint8List.sublistView(bytes, payloadStart, next)),
+        );
+      } catch (_) {
+        valid = false;
+      }
+    }
+    if (!valid) {
+      return (
+        end: at,
+        tail: next == bytes.length ? JournalTail.torn : JournalTail.corrupt,
+      );
+    }
+    onFrame(payload);
+    at = next;
+  }
+  return (end: at, tail: JournalTail.clean);
+}
+
+/// Generation named by the header frame at the start of [bytes]; null when
+/// the header is missing, incomplete or invalid.
+({int generation, int length})? readJournalHeader(Uint8List bytes) {
+  if (bytes.length < journalFrameOverhead) return null;
+  final view = ByteData.sublistView(bytes);
+  final length = journalFrameOverhead + view.getUint32(0);
+  if (length > bytes.length) return null;
+  if (_fnv1a32(bytes, journalFrameOverhead, length) != view.getUint32(4)) {
+    return null;
+  }
+  try {
+    final payload = jsonDecode(
+      utf8.decode(Uint8List.sublistView(bytes, journalFrameOverhead, length)),
+    );
+    if (payload is Map && payload['gen'] is int) {
+      return (generation: payload['gen'] as int, length: length);
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// Decodes archive state of [schema]. Null when undecodable or foreign —
+/// callers must refuse to overwrite it. A container of the wrong type also
+/// fails closed (#40).
+Map<String, dynamic>? decodeArchiveState(String? raw, {required int schema}) {
+  if (raw == null || raw.isEmpty) return null;
+  try {
+    return decodeArchiveObject(jsonDecode(raw), schema: schema);
+  } catch (_) {
+    return null;
+  }
+}
+
+Map<String, dynamic>? decodeArchiveObject(
+  Object? decoded, {
+  required int schema,
+}) {
+  if (decoded is! Map || decoded['schema'] != schema) return null;
+  for (final key in const ['records', 'seen', 'quarantine']) {
+    if (decoded.containsKey(key) && decoded[key] is! Map) return null;
+  }
+  Map<String, dynamic> map(String key) => decoded[key] is Map
+      ? Map<String, dynamic>.from(decoded[key] as Map)
+      : <String, dynamic>{};
+  return {
+    'schema': schema,
+    'records': map('records'),
+    'seen': map('seen'),
+    'quarantine': map('quarantine'),
+    'epoch': decoded['epoch'] is int ? decoded['epoch'] as int : 0,
+  };
+}
+
+int archiveGeneration(Object? decoded) =>
+    decoded is Map && decoded['gen'] is int ? decoded['gen'] as int : 0;
+
+/// Applies one delta payload to [state] in place. Throws [FormatException]
+/// for a payload that is not a delta.
+void applyJournalDelta(Map<String, dynamic> state, Object? delta) {
+  if (delta is! Map) throw const FormatException('journal delta');
+  void merge(String part, String key) {
+    final changes = delta[part];
+    if (changes == null) return;
+    if (changes is! Map) throw const FormatException('journal delta part');
+    final target = state[key] as Map<String, dynamic>;
+    for (final MapEntry(:key, :value) in changes.entries) {
+      if (value == null) {
+        target.remove(key);
+      } else {
+        target[key as String] = value;
+      }
+    }
+  }
+
+  merge('r', 'records');
+  merge('s', 'seen');
+  final epoch = delta['e'];
+  if (epoch != null) {
+    if (epoch is! int) throw const FormatException('journal epoch');
+    state['epoch'] = epoch;
+  }
+}
+
+/// A full load of snapshot + log. [state] is null when the snapshot or a
+/// non-final log frame is undecodable (fail closed). [offset] is where the
+/// next delta frame goes (0 when the log must be recreated: missing, stale
+/// or headerless). [validLength] is the end of the last good frame.
+class JournalLoad {
+  const JournalLoad({
+    required this.state,
+    required this.snapshotMissing,
+    required this.generation,
+    required this.snapshotBytes,
+    required this.logGeneration,
+    required this.offset,
+    required this.logLength,
+    required this.tail,
+  });
+
+  final Map<String, dynamic>? state;
+  final bool snapshotMissing;
+  final int generation;
+  final int snapshotBytes;
+
+  /// Header generation of the log; null when there is no usable log.
+  final int? logGeneration;
+  final int offset;
+  final int logLength;
+  final JournalTail tail;
+
+  /// The log belongs to this snapshot and its frames were replayed.
+  bool get logApplies => logGeneration == generation && offset > 0;
+}
+
+/// Replays [log] onto [snapshot]. Pure: callable in any isolate.
+JournalLoad loadJournalState(
+  String? snapshot,
+  Uint8List? log, {
+  required int schema,
+}) {
+  final header = log == null ? null : readJournalHeader(log);
+  if (snapshot == null || snapshot.isEmpty) {
+    return JournalLoad(
+      state: null,
+      snapshotMissing: true,
+      generation: 0,
+      snapshotBytes: 0,
+      logGeneration: header?.generation,
+      offset: 0,
+      logLength: log?.length ?? 0,
+      tail: JournalTail.clean,
+    );
+  }
+  Object? decoded;
+  try {
+    decoded = jsonDecode(snapshot);
+  } catch (_) {}
+  final state = decodeArchiveObject(decoded, schema: schema);
+  final generation = archiveGeneration(decoded);
+  JournalLoad result(
+    Map<String, dynamic>? state, {
+    int offset = 0,
+    JournalTail tail = JournalTail.clean,
+  }) => JournalLoad(
+    state: state,
+    snapshotMissing: false,
+    generation: generation,
+    snapshotBytes: snapshot.length,
+    logGeneration: header?.generation,
+    offset: offset,
+    logLength: log?.length ?? 0,
+    tail: tail,
+  );
+  if (state == null || log == null || header == null) return result(state);
+  // A log of another generation is either stale (compaction published the
+  // snapshot but died before the fresh log) or newer (the caller raced a
+  // compaction); the caller decides by comparing the generations.
+  if (header.generation != generation) return result(state);
+  try {
+    final read = readJournalFrames(
+      log,
+      header.length,
+      (payload) => applyJournalDelta(state, payload),
+    );
+    if (read.tail == JournalTail.corrupt) {
+      return result(null, offset: read.end, tail: read.tail);
+    }
+    return result(state, offset: read.end, tail: read.tail);
+  } on FormatException {
+    return result(null, offset: header.length, tail: JournalTail.corrupt);
+  }
+}
+
+/// Snapshot text of [state] at [generation]. The generation is the first
+/// member so a writer can check it from the first bytes alone
+/// ([snapshotGenerationOf]).
+String encodeArchiveSnapshot(Map<String, dynamic> state, int generation) =>
+    jsonEncode({'gen': generation, ...state});
+
+final _snapshotPrefix = RegExp(r'^\{"gen":(\d{1,18})[,}]');
+
+/// Generation named by the first bytes of a snapshot; null when they name
+/// none.
+int? snapshotGenerationOf(String head) {
+  final match = _snapshotPrefix.firstMatch(head);
+  return match == null ? null : int.parse(match.group(1)!);
+}

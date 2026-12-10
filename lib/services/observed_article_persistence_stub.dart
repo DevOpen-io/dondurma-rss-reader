@@ -16,6 +16,12 @@ ObservedArticlePersistence createObservedArticlePersistence(
       : 'observedArticlesV1:$fileSuffix',
 );
 
+/// No file system on the web: the archive stays a whole-state Hive value.
+ObservedArticlePersistence createArchivePersistence(
+  Box box, {
+  required String fileSuffix,
+}) => createObservedArticlePersistence(box, fileSuffix: fileSuffix);
+
 class _HiveObservedArticlePersistence implements ObservedArticlePersistence {
   _HiveObservedArticlePersistence(this.box, {required this.stateKey});
 

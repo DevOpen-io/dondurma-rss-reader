@@ -2,7 +2,7 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Storage analizi](STORAGE-ANALYSIS.md) · [Çevrimdışı depolama](../development/offline-storage.md) · Ham veri: [benchmarks/storage-scaling/](benchmarks/storage-scaling/)
 
-- **Durum:** Önerildi. Bu fazda production göçü **yok**; `lib/` değişmedi.
+- **Durum:** Yerine geçildi: [ADR-002](ADR-002-journaled-archive.md) (snapshot + append log) uygulandı. Body separation, compaction çok büyük arşivlerde ağırlaşırsa ikinci aşama olarak geçerliliğini korur.
 - **Tarih:** 2026-12-10
 - **Kapsam:** `ArticleRecordStore` (`.article-archive.v2.json`) kalıcı formatı.
 
