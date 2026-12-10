@@ -47,11 +47,17 @@ void callbackDispatcher() {
         Hive.openBox('feeds'),
         Hive.openBox('bookmarks'),
       ]);
-      // This isolate's gate; an interrupted reset finishes before any read,
-      // and a restore the app did not finish is rolled back.
+      // This isolate's gate; an interrupted reset finishes before any read.
       await installAppLifecycleGate();
-      await RestoreJournal.recover();
-      await runBgFetch();
+      // A restore journal means a restore is running in the app (a slow
+      // handoff can leave both alive) or was cut short: never roll it back
+      // from here, and never read its half-written boxes. The app's next
+      // start rolls an interrupted one back; this pass is simply skipped.
+      if (RestoreJournal.pending) {
+        debugPrint('[WM] restore pending — skipping this pass');
+      } else {
+        await runBgFetch();
+      }
     } catch (e) {
       debugPrint('[WM] task error: $e');
     } finally {
