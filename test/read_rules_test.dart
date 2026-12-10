@@ -139,6 +139,18 @@ void main() {
     expect(shown(), containsAll(['flutter', 'weather']));
     expect(read('weather'), isTrue);
     expect(read('flutter'), isFalse);
+    // Badges count what the list shows: the hidden ad is not counted.
+    expect(feed.unreadCount(), 1);
+
+    // A new budgeted rule: the badge is computed in the same tick, while
+    // its verdicts are still pending (the ad counts), and must follow the
+    // verdicts once they land.
+    await settings.setGlobalExcludedKeywords([r'/(\[ad\]\s?)+buy/']);
+    feed.update(subs, settings, bookmarks);
+    expect(feed.unreadCount(), 2, reason: 'pending verdict reads as no match');
+    await matcher.idle();
+    await Future<void>.delayed(Duration.zero);
+    expect(feed.unreadCount(), 1);
     // The verdict applied a mark-read rule: its batched write must land
     // before tearDown deletes the boxes.
     await feed.flushReadStates();

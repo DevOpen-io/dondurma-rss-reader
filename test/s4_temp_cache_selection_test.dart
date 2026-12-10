@@ -9,6 +9,7 @@ import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_media_store.dart';
 import 'package:ice_cream_rss_reader/services/article_preparation_service.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
+import 'package:ice_cream_rss_reader/services/bounded_regex_matcher.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 import 'package:ice_cream_rss_reader/services/temp_cache_membership.dart';
 
@@ -200,6 +201,25 @@ void main() {
           limit: 1,
         );
         expect(selected, {'clean-copy'});
+      },
+    );
+
+    test(
+      'a budgeted (worker-matched) rule excludes on the first pass',
+      () async {
+        // Membership decides once per pass (also in the background isolate,
+        // whose matcher starts empty): it must wait for worker verdicts.
+        final matcher = BoundedRegexMatcher.instance = BoundedRegexMatcher();
+        addTearDown(matcher.dispose);
+        final selected = await reconcile(
+          items: [
+            item('spam', title: 'spam spam offer', pubDate: day),
+            item('keep', title: 'a real story', pubDate: day),
+          ],
+          globalKeywords: ['/(spam|junk)+ offer/'],
+        );
+        expect(selected, {'keep'});
+        expect(ownersOf(await newStore().read(ref('spam'))), isEmpty);
       },
     );
 

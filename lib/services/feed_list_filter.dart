@@ -395,6 +395,28 @@ class KeywordExcluder {
   final Map<String, List<KeywordRule>> _feedRulesMap;
   final Map<String, List<KeywordRule>> _feedOnlyRulesMap;
 
+  /// Resolves worker-matched (budgeted) rules for [texts] before a one-shot
+  /// decision: queues their matches and waits for the verdicts, so that
+  /// [excludes] then answers from settled verdicts instead of reading a
+  /// pending one as "no match". Callers that re-evaluate on
+  /// [BoundedRegexMatcher.version] (the list filter) do not need this; ones
+  /// that decide once (cache membership, background passes) do. No cost
+  /// without budgeted rules.
+  Future<void> settle(
+    Iterable<({String title, String description, String feedUrl})> texts,
+  ) async {
+    final budgeted = [
+      ..._globalRules,
+      for (final rules in _feedRulesMap.values) ...rules,
+      for (final rules in _feedOnlyRulesMap.values) ...rules,
+    ].any((r) => r._budgeted);
+    if (!budgeted) return;
+    for (final t in texts) {
+      excludes(title: t.title, description: t.description, feedUrl: t.feedUrl);
+    }
+    await BoundedRegexMatcher.instance.idle();
+  }
+
   /// Whether [title]/[description] match a global or feed-scoped exclusion,
   /// or miss every "only show" rule of their feed.
   bool excludes({

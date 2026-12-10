@@ -778,6 +778,9 @@ class FeedProvider extends ChangeNotifier {
   void _onRegexVerdicts() {
     if (_disposed) return;
     _applyReadRules();
+    // Badge counts cache each item's keyword verdict; a pending one was
+    // cached as "not hidden".
+    _keywordHidden = Expando<bool>();
     _invalidateFilterCache();
     notifyListeners();
   }

@@ -70,6 +70,17 @@ class TempCacheMembership {
     // canonical ids) — two feeds sharing a GUID are two candidates.
     final firstSeen = await _records.allFirstSeen();
     final records = await _records.listRecords();
+    // Decided once per pass: worker-matched rules must have answered.
+    await excluder.settle([
+      for (final item in items)
+        (
+          title: item.title,
+          description: item.description,
+          feedUrl: item.feedUrl,
+        ),
+      for (final record in records)
+        (title: record.title ?? '', description: '', feedUrl: record.feedUrl),
+    ]);
 
     // 1. Live candidates: subscribed feeds, keyword-clean, not bookmarked.
     final candidates = <ArticleRef, _Candidate>{};
