@@ -372,8 +372,14 @@ class BookmarkProvider extends ChangeNotifier {
   /// record here; the unmetered preparation sweep downloads their text and
   /// images later — a restore never spends mobile data on its own.
   /// Completes with how many were added once they are written; a failed
-  /// write fails the returned future.
-  Future<int> restoreBookmarks(Iterable<FeedItem> items) async {
+  /// write fails the returned future. Their durable records register once
+  /// [registerAfter] completes — a whole-app restore passes the point its
+  /// settings are in place, since each record's full-text choice follows
+  /// them.
+  Future<int> restoreBookmarks(
+    Iterable<FeedItem> items, {
+    Future<void>? registerAfter,
+  }) async {
     final seen = <(String, String)>{};
     // Decide against the bookmarks saved before this restore: adding one
     // source's copy marks its id bookmarked before the snapshot index
@@ -402,6 +408,7 @@ class BookmarkProvider extends ChangeNotifier {
     final prep = _preparation;
     if (prep != null) {
       unawaited(() async {
+        await registerAfter;
         var registered = false;
         for (final item in added) {
           bool claimStillLive() =>

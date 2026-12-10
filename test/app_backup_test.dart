@@ -269,6 +269,57 @@ void main() {
     await wipe(app);
   });
 
+  test('restored bookmarks follow the restored full-text setting', () async {
+    final records = ArticleRecordStore(
+      FileObservedArticlePersistence(
+        stateFile: File('${root.path}/archive.json'),
+      ),
+    );
+    final prep = ArticlePreparationService(
+      recordStore: records,
+      mediaStore: ArticleMediaStore(root: Directory('${root.path}/media')),
+      client: MockClient((_) async => http.Response('', 404)),
+      extractFullText: (_) async => const FullTextResult.failed(),
+      minHostGap: Duration.zero,
+    );
+    final app = await start();
+    expect(app.settings.autoFullText, isFalse);
+    // Wired like main.dart: the choice is read when each one registers.
+    final bookmarks = BookmarkProvider(
+      preparation: prep,
+      fullTextFor: (_) => app.settings.autoFullText,
+    );
+    final json = jsonEncode({
+      'format': AppBackup.format,
+      'version': AppBackup.version,
+      'settings': {'autoFullText': true},
+      'bookmarks': [_article('ft', 'https://a.test/feed').toJson()],
+    });
+
+    await restoreAppBackup(
+      json,
+      settings: app.settings,
+      subscriptions: app.subscriptions,
+      bookmarks: bookmarks,
+      feed: app.feed,
+    );
+    // Registration is fire-and-forget; wait for its record to land.
+    for (var i = 0; i < 200 && (await records.listRecords()).isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    final saved = await records.listRecords();
+    expect(saved, hasLength(1));
+    expect(
+      saved.single.bodyState,
+      isNot(MediaState.ready),
+      reason: 'full text is wanted, so the RSS body is not final',
+    );
+    bookmarks.dispose();
+    prep.dispose();
+    await wipe(app);
+  });
+
   test('restore merges: nothing already there is added twice', () async {
     final app = await start();
     await app.subscriptions.importFeeds([

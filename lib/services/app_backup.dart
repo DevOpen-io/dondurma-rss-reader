@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
@@ -86,16 +87,27 @@ Future<RestoreSummary> restoreAppBackup(
     order: backup.categoryOrder,
   );
   final feeds = await subscriptions.importFeeds(backup.subscriptions);
-  final added = await bookmarks.restoreBookmarks(backup.bookmarks);
-  for (final (item, tags) in backup.bookmarkTags) {
-    if (bookmarks.tagsOf(item).isEmpty) await bookmarks.setTags(item, tags);
+  // Restored bookmarks register their durable records under the restored
+  // settings (full text follows `autoFullText`), so not before they land.
+  final settingsApplied = Completer<void>();
+  try {
+    final added = await bookmarks.restoreBookmarks(
+      backup.bookmarks,
+      registerAfter: settingsApplied.future,
+    );
+    for (final (item, tags) in backup.bookmarkTags) {
+      if (bookmarks.tagsOf(item).isEmpty) await bookmarks.setTags(item, tags);
+    }
+    feed.restoreReadRefs(backup.readItems);
+    await feed.flushReadStates();
+    // Last, as documented: a step that fails above leaves the settings as
+    // they were instead of half a restore under the backup's settings.
+    await settings.restoreBackupValues(backup.settings);
+    return (feeds: feeds, bookmarks: added);
+  } finally {
+    // Bookmarks already written still get their records on failure.
+    settingsApplied.complete();
   }
-  feed.restoreReadRefs(backup.readItems);
-  await feed.flushReadStates();
-  // Last, as documented: a step that fails above leaves the settings as
-  // they were instead of half a restore under the backup's settings.
-  await settings.restoreBackupValues(backup.settings);
-  return (feeds: feeds, bookmarks: added);
 }
 
 /// Throws the [BackupException] a restore of [json] would, without
