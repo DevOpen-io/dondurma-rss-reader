@@ -17,6 +17,8 @@ analyzer:
     - macos/**
     - linux/**
     - packages/**
+    # Separate package (own pubspec, drift): analyzed on its own.
+    - tool/prototypes/drift_bench/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
