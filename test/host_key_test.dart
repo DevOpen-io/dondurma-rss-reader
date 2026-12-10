@@ -60,8 +60,8 @@ void main() {
     );
   });
 
-  test('IPv6 keys stay unambiguous for http(s)', () {
-    // The port is always appended for http(s), so the last colon always
+  test('IPv6 keys stay unambiguous for reachable http(s) origins', () {
+    // A non-zero port is always appended for http(s), so the last colon
     // separates host from port: `[::1:80]` and `[::1]:80` cannot collide.
     expect(hostKey('http://[::1]:80/rss'), '::1:80');
     expect(hostKey('http://[::1]/rss'), '::1:80');
@@ -71,9 +71,11 @@ void main() {
       isNot(hostKey('http://[::1]:80/rss')),
     );
     expect(hostKey('https://[::1]/rss'), '::1:443');
-    // Only a port-less non-http scheme can produce a colliding key; such
-    // URLs never reach the network (non-http(s) feeds and redirect
-    // targets are refused), so they can never earn a host cooldown.
+    // Colliding keys need a key without a port: an explicit port 0 or a
+    // non-http scheme. Neither can be fetched (port 0 is unconnectable;
+    // non-http(s) feeds and redirect targets are refused), so such a URL
+    // never earns a host cooldown — the ambiguity cannot block anything.
+    expect(hostKey('http://[::1:80]:0/rss'), hostKey('http://[::1]/rss'));
     expect(hostKey('foo://[::1:80]/rss'), hostKey('http://[::1]/rss'));
   });
 

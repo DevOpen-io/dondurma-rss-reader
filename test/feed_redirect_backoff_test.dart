@@ -32,11 +32,17 @@ void main() {
         feedService: FeedService(
           client: MockClient((request) async {
             requests.add(request.url.toString());
-            if (request.url.host == 'www.c.test') {
+            final hop = switch (request.url.toString()) {
+              'https://www.c.test/feed' => 'https://c.test/feed',
+              'https://www.d.test/feed' => 'https://d.test/a',
+              'https://d.test/a' => 'https://d.test/feed',
+              _ => null,
+            };
+            if (hop != null) {
               return http.Response(
                 '',
                 301,
-                headers: {'location': 'https://c.test/feed'},
+                headers: {'location': hop},
                 isRedirect: true,
               );
             }
@@ -123,5 +129,17 @@ void main() {
     await refresh(refresher(requests, backoff), sub('https://www.c.test/feed'));
     expect(requests, ['https://www.c.test/feed', 'https://c.test/feed']);
     expect(backoff.isBackedOff('https://c.test/other', DateTime.now()), isTrue);
+  });
+
+  test('a www→apex redirect chain cools the answering host', () async {
+    final requests = <String>[];
+    final backoff = FeedBackoff();
+    await refresh(refresher(requests, backoff), sub('https://www.d.test/feed'));
+    expect(requests, [
+      'https://www.d.test/feed',
+      'https://d.test/a',
+      'https://d.test/feed',
+    ]);
+    expect(backoff.isBackedOff('https://d.test/other', DateTime.now()), isTrue);
   });
 }
