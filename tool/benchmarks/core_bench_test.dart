@@ -14,7 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
+import 'package:ice_cream_rss_reader/services/article_cleanup_service.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
+import 'package:ice_cream_rss_reader/services/article_media_store.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/feed_list_filter.dart';
 import 'package:ice_cream_rss_reader/services/feed_service.dart';
@@ -250,6 +252,26 @@ void main() {
         },
         runs: runs,
         warmup: warmup,
+        extra: extra,
+      );
+
+      final cleanup = ArticleCleanupService(
+        records: warm,
+        media: ArticleMediaStore(root: Directory('${root.path}/media_$n')),
+      );
+      await _measure(
+        'cleanup.sweep_noop n=$n',
+        () async {
+          // Every record keeps its claim: the pass changes nothing, so this
+          // is the steady-state cost paid after each cache save.
+          final r = await cleanup.sweep(
+            isBookmarked: (ref) => int.parse(ref.id.substring(3)).isEven,
+          );
+          expect(r.failed, isFalse);
+          expect(r.tombstoned, 0);
+        },
+        runs: heavy ? 3 : 10,
+        warmup: 1,
         extra: extra,
       );
 

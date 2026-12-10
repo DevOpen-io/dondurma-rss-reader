@@ -111,13 +111,16 @@ class ArticleCleanupService {
     //    toggle racing this pass always sees the verdict current at
     //    commit time. Records absent entirely can't be restored here —
     //    they need item data only the register path carries.
+    //    One locked batch for every record: a pass that changes nothing
+    //    reads the state once instead of once per record.
     if (isBookmarked != null) {
-      for (final record in before.records) {
-        if (record.tombstoned) continue;
-        final ref = ArticleRef(record.feedUrl, record.id);
-        final result = await _records.mutate(ref, expectedEpoch: epoch, (
-          current,
-        ) {
+      final result = await _records.mutateMany(
+        [
+          for (final record in before.records)
+            if (!record.tombstoned) ArticleRef(record.feedUrl, record.id),
+        ],
+        expectedEpoch: epoch,
+        (ref, current) {
           if (current == null || current.tombstoned) return current;
           final live = isBookmarked(ref);
           final has = current.owners.contains('bookmark');
@@ -125,36 +128,41 @@ class ArticleCleanupService {
           final owners = {...current.owners};
           live ? owners.add('bookmark') : owners.remove('bookmark');
           return current.copyWith(owners: owners);
-        });
-        if (result == StoreWriteResult.failed) failed = true;
-      }
+        },
+      );
+      if (result == StoreWriteResult.failed) failed = true;
     }
 
-    for (final record in before.records) {
-      if (record.tombstoned || record.owners.isNotEmpty) continue;
-      // Ownership is re-checked inside the locked mutation: a claim that
-      // landed after our snapshot — possibly from another isolate's
-      // register — must never be tombstoned by a stale "ownerless" view.
-      var fenced = false;
-      final ref = ArticleRef(record.feedUrl, record.id);
-      final result = await _records.mutate(ref, expectedEpoch: epoch, (
-        current,
-      ) {
-        if (current == null ||
-            current.tombstoned ||
-            current.owners.isNotEmpty) {
-          return current;
-        }
-        fenced = true;
-        return ArticleRecord(
-          id: ref.id,
-          feedUrl: ref.feedUrl,
-          generation: current.generation + 1,
-          tombstoned: true,
-        );
-      });
-      if (result == StoreWriteResult.applied && fenced) {
-        tombstoned++;
+    // Ownership is re-checked inside the locked batch: a claim that landed
+    // after our snapshot — possibly from another isolate's register — must
+    // never be tombstoned by a stale "ownerless" view.
+    final ownerless = [
+      for (final record in before.records)
+        if (!record.tombstoned && record.owners.isEmpty)
+          ArticleRef(record.feedUrl, record.id),
+    ];
+    if (ownerless.isNotEmpty) {
+      var fenced = 0;
+      final result = await _records.mutateMany(
+        ownerless,
+        expectedEpoch: epoch,
+        (ref, current) {
+          if (current == null ||
+              current.tombstoned ||
+              current.owners.isNotEmpty) {
+            return current;
+          }
+          fenced++;
+          return ArticleRecord(
+            id: ref.id,
+            feedUrl: ref.feedUrl,
+            generation: current.generation + 1,
+            tombstoned: true,
+          );
+        },
+      );
+      if (result == StoreWriteResult.applied) {
+        tombstoned += fenced;
       } else if (result == StoreWriteResult.failed) {
         failed = true;
       }

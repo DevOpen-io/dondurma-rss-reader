@@ -178,6 +178,82 @@ void main() {
       expect(ids, {'a', 'b'});
     });
 
+    test(
+      'mutateMany applies every change under one lock and one write',
+      () async {
+        final store = newStore();
+        await store.write(buildRecord(id: 'keep', owners: {'bookmark'}));
+        await store.write(buildRecord(id: 'drop', owners: {'tempCache'}));
+        await store.write(buildRecord(id: 'gone'));
+        final writesBefore = stateFile.lastModifiedSync();
+        final rawBefore = stateFile.readAsStringSync();
+
+        // Unchanged records cost no write at all.
+        final noop = await store.mutateMany([
+          ref('keep'),
+          ref('drop'),
+        ], (ref, current) => current);
+        expect(noop, StoreWriteResult.applied);
+        expect(stateFile.readAsStringSync(), rawBefore);
+        expect(stateFile.lastModifiedSync(), writesBefore);
+
+        final seen = <String>[];
+        final result = await store.mutateMany(
+          [ref('keep'), ref('drop'), ref('gone'), ref('absent')],
+          (ref, current) {
+            seen.add(ref.id);
+            if (ref.id == 'drop') {
+              return current!.copyWith(owners: const <String>{});
+            }
+            if (ref.id == 'gone') return null;
+            if (ref.id == 'absent') {
+              // A payload under another identity is coerced to the ref's.
+              return buildRecord(id: 'other', owners: {'bookmark'});
+            }
+            return current;
+          },
+        );
+
+        expect(result, StoreWriteResult.applied);
+        expect(seen, ['keep', 'drop', 'gone', 'absent']);
+        expect((await store.read(ref('keep')))!.owners, {'bookmark'});
+        expect((await store.read(ref('drop')))!.owners, isEmpty);
+        expect(await store.read(ref('gone')), isNull);
+        expect((await store.read(ref('absent')))!.id, 'absent');
+        expect(await store.read(ref('other')), isNull);
+      },
+    );
+
+    test('mutateMany is fenced by the epoch as a whole', () async {
+      final store = newStore();
+      await store.write(buildRecord(id: 'a', owners: {'bookmark'}));
+      final epoch = await store.currentEpoch();
+      await store.bumpEpoch();
+      final rawBefore = stateFile.readAsStringSync();
+
+      final result = await store.mutateMany(
+        [ref('a')],
+        (ref, current) => current!.copyWith(owners: const <String>{}),
+        expectedEpoch: epoch,
+      );
+
+      expect(result, StoreWriteResult.rejected);
+      expect(stateFile.readAsStringSync(), rawBefore);
+    });
+
+    test('mutateMany fails closed on undecodable state', () async {
+      final store = newStore();
+      stateFile.writeAsStringSync('{"schema": 2, "records": [');
+      var called = false;
+      final result = await store.mutateMany([ref('a')], (ref, current) {
+        called = true;
+        return current;
+      });
+      expect(result, StoreWriteResult.failed);
+      expect(called, isFalse);
+      expect(stateFile.readAsStringSync(), '{"schema": 2, "records": [');
+    });
+
     test('mutate returning null deletes the record', () async {
       final store = newStore();
       await store.write(buildRecord(id: 'del'));

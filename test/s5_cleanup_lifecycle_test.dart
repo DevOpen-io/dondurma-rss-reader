@@ -37,6 +37,22 @@ class _HookedStore extends ArticleRecordStore {
     }
     return super.mutate(ref, update, expectedEpoch: expectedEpoch);
   }
+
+  // The sweep batches its locked mutations; the hook fires just before
+  // that batch takes the lock, the same ordering as a single mutate.
+  @override
+  Future<StoreWriteResult> mutateMany(
+    Iterable<ArticleRef> refs,
+    ArticleRecord? Function(ArticleRef ref, ArticleRecord? current) update, {
+    int? expectedEpoch,
+  }) async {
+    final hook = onMutate;
+    if (hook != null) {
+      onMutate = null;
+      await hook();
+    }
+    return super.mutateMany(refs, update, expectedEpoch: expectedEpoch);
+  }
 }
 
 /// Media store whose deletions can be failed on demand.

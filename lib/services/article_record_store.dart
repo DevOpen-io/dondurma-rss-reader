@@ -625,6 +625,50 @@ class ArticleRecordStore {
     }
   }
 
+  /// [mutate] for many records in one critical section: one lock, one read
+  /// of the state and at most one write. [update] runs for each of [refs] in
+  /// order with that record's current value, under the same contract as
+  /// [mutate]'s (null deletes, the unchanged instance skips, the payload is
+  /// coerced to the ref's identity). The epoch fence and every failure apply
+  /// to the whole batch — it lands entirely or not at all. Refs with an
+  /// empty id are skipped.
+  Future<StoreWriteResult> mutateMany(
+    Iterable<ArticleRef> refs,
+    ArticleRecord? Function(ArticleRef ref, ArticleRecord? current) update, {
+    int? expectedEpoch,
+  }) async {
+    try {
+      final result = await _persistence.runExclusive(() async {
+        final state = await _stateForMutation();
+        if (state == null) return StoreWriteResult.failed;
+        if (expectedEpoch != null && _epochOf(state) != expectedEpoch) {
+          return StoreWriteResult.rejected;
+        }
+        final records = state['records'] as Map<String, dynamic>;
+        var changed = false;
+        for (final ref in refs) {
+          if (ref.id.isEmpty) continue;
+          final current = _decodeRecord(state, ref);
+          final next = update(ref, current);
+          if (identical(next, current)) continue;
+          changed = true;
+          if (next == null) {
+            records.remove(ref.key);
+          } else {
+            records[ref.key] = next
+                .copyWith(id: ref.id, feedUrl: ref.feedUrl)
+                .toJson();
+          }
+        }
+        if (changed) await _writeState(state);
+        return StoreWriteResult.applied;
+      });
+      return result.acquired ? result.value! : StoreWriteResult.failed;
+    } catch (_) {
+      return StoreWriteResult.failed;
+    }
+  }
+
   static ArticleRef _refOf(ArticleRecord record) =>
       ArticleRef(record.feedUrl, record.id);
 
