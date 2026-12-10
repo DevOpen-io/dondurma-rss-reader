@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../models/feed_item.dart';
@@ -103,7 +105,13 @@ Iterable<FeedItem> deduplicateByLink(Iterable<FeedItem> items) sync* {
 
 /// What makes two rows the same article: the Google News story, else the
 /// usable link, else the source instance.
-Object articleKey(FeedItem item) =>
+Object articleKey(FeedItem item) => _articleKeys[item] ??= _articleKeyOf(item);
+
+/// [FeedItem] is immutable, so its key is computed once per instance — a
+/// filter pass over an unchanged list does no URL parsing.
+final _articleKeys = Expando<Object>('articleKey');
+
+Object _articleKeyOf(FeedItem item) =>
     _googleNewsStoryKey(item) ??
     usableArticleLink(item.link) ??
     (item.feedUrl, item.id);
@@ -133,11 +141,21 @@ Object articleKey(FeedItem item) =>
 /// a regular expression, either after `title:` to look at the title only.
 /// Matching ignores case.
 class KeywordRule {
-  KeywordRule._(this._pattern, this._titleOnly, {bool budgeted = false})
-    : _budgeted = budgeted;
+  KeywordRule._(
+    this._pattern,
+    this._titleOnly, {
+    bool budgeted = false,
+    String? asciiWord,
+  }) : _budgeted = budgeted,
+       _asciiWord = asciiWord;
 
   final RegExp _pattern;
   final bool _titleOnly;
+
+  /// The lowercased word of a plain rule that is all ASCII: matched by
+  /// [_scan] instead of [_pattern], with the same result (proven against
+  /// the RegExp engine for every code point in the tests).
+  final String? _asciiWord;
 
   /// Matched by [BoundedRegexMatcher] under a time budget instead of
   /// directly (see [_needsBudget]).
@@ -290,15 +308,17 @@ class KeywordRule {
         }
       } else {
         if (_punctuationOnly.hasMatch(text)) return null;
+        final word = text.toLowerCase();
         // Word edges by Unicode letters and digits: `\b` only knows ASCII,
         // so Turkish or Cyrillic words never matched.
         pattern = RegExp(
-          r'(?<![\p{L}\p{N}_])' +
-              RegExp.escape(text.toLowerCase()) +
-              r'(?![\p{L}\p{N}_])',
+          r'(?<![\p{L}\p{N}_])' + RegExp.escape(word) + r'(?![\p{L}\p{N}_])',
           caseSensitive: false,
           unicode: true,
         );
+        if (word.codeUnits.every((c) => c < 0x80)) {
+          return KeywordRule._(pattern, titleOnly, asciiWord: word);
+        }
       }
     } on FormatException {
       return null;
@@ -335,6 +355,10 @@ class KeywordRule {
   /// queued, and the matcher's `version` changes when it lands) and while
   /// the rule is paused as too slow.
   bool matches({required String title, required String description}) {
+    final word = _asciiWord;
+    if (word != null) {
+      return _scan(word, title) || (!_titleOnly && _scan(word, description));
+    }
     if (!_budgeted) {
       return _pattern.hasMatch(_capped(title)) ||
           (!_titleOnly && _pattern.hasMatch(_capped(description)));
@@ -350,6 +374,13 @@ class KeywordRule {
 
   @visibleForTesting
   bool get debugBudgeted => _budgeted;
+
+  /// Whether this rule is matched by the ASCII scan, not its RegExp.
+  @visibleForTesting
+  bool get debugScanned => _asciiWord != null;
+
+  @visibleForTesting
+  static int debugFold(int codeUnit) => _fold(codeUnit);
 
   /// How a stored [rule] behaves now: whether it applies, cannot apply
   /// (does not compile, matches empty text, punctuation only) or is paused
@@ -367,6 +398,60 @@ class KeywordRule {
 
   static String _capped(String text) =>
       text.length <= _maxText ? text : text.substring(0, _maxText);
+
+  static bool _scan(String word, String text) =>
+      _WordScan([word]).matches(text);
+
+  /// The ASCII character [unit] equals when case is ignored, else -1. Only
+  /// two non-ASCII characters fold to ASCII: KELVIN SIGN to `k` and LATIN
+  /// SMALL LETTER LONG S to `s`.
+  static int _fold(int unit) {
+    if (unit < 0x80) {
+      return unit >= 0x41 && unit <= 0x5a ? unit + 0x20 : unit;
+    }
+    if (unit == 0x212a) return 0x6b;
+    if (unit == 0x17f) return 0x73;
+    return -1;
+  }
+
+  static int _codePointBefore(String text, int index) {
+    final low = text.codeUnitAt(index - 1);
+    if (low >= 0xdc00 && low <= 0xdfff && index >= 2) {
+      final high = text.codeUnitAt(index - 2);
+      if (high >= 0xd800 && high <= 0xdbff) {
+        return 0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00);
+      }
+    }
+    return low;
+  }
+
+  /// The code point at [index] of the first [limit] code units — a pair cut
+  /// by the limit is a lone surrogate, as in the capped text.
+  static int _codePointAt(String text, int index, int limit) {
+    final high = text.codeUnitAt(index);
+    if (high >= 0xd800 && high <= 0xdbff && index + 1 < limit) {
+      final low = text.codeUnitAt(index + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        return 0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00);
+      }
+    }
+    return high;
+  }
+
+  static final _wordChar = RegExp(
+    r'^[\p{L}\p{N}_]$',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _asciiWordChars = [
+    for (var c = 0; c < 0x80; c++) _wordChar.hasMatch(String.fromCharCode(c)),
+  ];
+
+  /// The edge test of [_pattern], with its flags: ASCII from a table built
+  /// by the same RegExp, anything else asked of it.
+  static bool _isWordChar(int codePoint) => codePoint < 0x80
+      ? _asciiWordChars[codePoint]
+      : _wordChar.hasMatch(String.fromCharCode(codePoint));
 }
 
 /// Pre-compiled permanent keyword exclusion (global + per-feed), usable
@@ -383,17 +468,16 @@ class KeywordExcluder {
        },
        _feedOnlyRulesMap = {
          for (final e in feedOnlyKeywordsMap.entries)
-           if (_compile(e.value) case final rules when rules.isNotEmpty)
+           if (_compile(e.value) case final rules when !rules.isEmpty)
              e.key: rules,
        };
 
-  static List<KeywordRule> _compile(List<String> keywords) => [
-    for (final kw in keywords) ?KeywordRule.tryParse(kw),
-  ];
+  static _RuleSet _compile(List<String> keywords) =>
+      _RuleSet([for (final kw in keywords) ?KeywordRule.tryParse(kw)]);
 
-  final List<KeywordRule> _globalRules;
-  final Map<String, List<KeywordRule>> _feedRulesMap;
-  final Map<String, List<KeywordRule>> _feedOnlyRulesMap;
+  final _RuleSet _globalRules;
+  final Map<String, _RuleSet> _feedRulesMap;
+  final Map<String, _RuleSet> _feedOnlyRulesMap;
 
   /// Resolves worker-matched (budgeted) rules for [texts] before a one-shot
   /// decision: queues their matches and waits for the verdicts, so that
@@ -406,9 +490,9 @@ class KeywordExcluder {
     Iterable<({String title, String description, String feedUrl})> texts,
   ) async {
     final budgeted = [
-      ..._globalRules,
-      for (final rules in _feedRulesMap.values) ...rules,
-      for (final rules in _feedOnlyRulesMap.values) ...rules,
+      ..._globalRules.rules,
+      for (final set in _feedRulesMap.values) ...set.rules,
+      for (final set in _feedOnlyRulesMap.values) ...set.rules,
     ].any((r) => r._budgeted);
     if (!budgeted) return;
     for (final t in texts) {
@@ -424,13 +508,13 @@ class KeywordExcluder {
     required String description,
     required String feedUrl,
   }) {
-    bool matchesAny(List<KeywordRule> rules) =>
-        rules.any((r) => r.matches(title: title, description: description));
+    bool matchesAny(_RuleSet rules) =>
+        rules.matchesAny(title: title, description: description);
 
     final only = _feedOnlyRulesMap[feedUrl];
     if (only != null && !matchesAny(only)) return true;
     final feedRules = _feedRulesMap[feedUrl];
-    return (_globalRules.isNotEmpty && matchesAny(_globalRules)) ||
+    return (!_globalRules.isEmpty && matchesAny(_globalRules)) ||
         (feedRules != null && matchesAny(feedRules));
   }
 }
@@ -457,3 +541,103 @@ Iterable<FeedItem> _applyKeywordFilters(
 
 /// See [KeywordRule.statusOf].
 enum KeywordRuleStatus { active, invalid, tooSlow }
+
+/// Plain ASCII words matched in one pass over a text: each code unit is
+/// read once and looked up by its case-folded value, so the cost does not
+/// grow with the number of words. Answers what each word's [KeywordRule]
+/// RegExp answers (see [KeywordRule._scan]).
+class _WordScan {
+  _WordScan(Iterable<String> words) {
+    for (final word in words) {
+      final first = word.codeUnitAt(0);
+      (_byFirst[first] ??= []).add(word);
+      _starts[first] = 1;
+      if (first >= 0x61 && first <= 0x7a) _starts[first - 0x20] = 1;
+    }
+    _kelvin = _byFirst[0x6b] != null;
+    _longS = _byFirst[0x73] != null;
+    isEmpty = words.isEmpty;
+  }
+
+  final _byFirst = List<List<String>?>.filled(0x80, null);
+
+  /// 1 for every ASCII code unit some word starts with, in either case.
+  final _starts = Uint8List(0x80);
+  late final bool _kelvin;
+  late final bool _longS;
+  late final bool isEmpty;
+
+  bool matches(String text) {
+    if (isEmpty) return false;
+    final limit = text.length <= KeywordRule._maxText
+        ? text.length
+        : KeywordRule._maxText;
+    final starts = _starts;
+    for (var i = 0; i < limit; i++) {
+      final unit = text.codeUnitAt(i);
+      final int first;
+      if (unit < 0x80) {
+        if (starts[unit] == 0) continue;
+        first = unit >= 0x41 && unit <= 0x5a ? unit + 0x20 : unit;
+      } else if (unit == 0x212a && _kelvin) {
+        first = 0x6b;
+      } else if (unit == 0x17f && _longS) {
+        first = 0x73;
+      } else {
+        continue;
+      }
+      for (final word in _byFirst[first]!) {
+        if (_at(word, text, i, limit)) return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _at(String word, String text, int i, int limit) {
+    final end = i + word.length;
+    if (end > limit) return false;
+    for (var j = 1; j < word.length; j++) {
+      if (KeywordRule._fold(text.codeUnitAt(i + j)) != word.codeUnitAt(j)) {
+        return false;
+      }
+    }
+    if (i > 0 &&
+        KeywordRule._isWordChar(KeywordRule._codePointBefore(text, i))) {
+      return false;
+    }
+    return end >= limit ||
+        !KeywordRule._isWordChar(KeywordRule._codePointAt(text, end, limit));
+  }
+}
+
+/// A rule list as matched by [KeywordExcluder]: its plain ASCII rules in
+/// one [_WordScan] per field, the rest one by one.
+class _RuleSet {
+  _RuleSet(List<KeywordRule> rules)
+    : _anyField = _WordScan([
+        for (final r in rules)
+          if (r._asciiWord case final word? when !r._titleOnly) word,
+      ]),
+      _titleOnly = _WordScan([
+        for (final r in rules)
+          if (r._asciiWord case final word? when r._titleOnly) word,
+      ]),
+      _others = [
+        for (final r in rules)
+          if (r._asciiWord == null) r,
+      ],
+      rules = rules;
+
+  final List<KeywordRule> rules;
+  final _WordScan _anyField;
+  final _WordScan _titleOnly;
+  final List<KeywordRule> _others;
+
+  bool get isEmpty => rules.isEmpty;
+
+  bool matchesAny({required String title, required String description}) =>
+      _anyField.matches(title) ||
+      _titleOnly.matches(title) ||
+      _anyField.matches(description) ||
+      _others.any((r) => r.matches(title: title, description: description));
+}
