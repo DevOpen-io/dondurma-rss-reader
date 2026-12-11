@@ -291,6 +291,8 @@ class FeedProvider extends ChangeNotifier {
   Future<void> _runStatusRefreshes() async {
     try {
       do {
+        // Disposed: no one shows labels any more — no storage read either.
+        if (_disposed) return;
         _statusRefreshQueued = false;
         final gen = ++_statusGeneration;
         final map = await listArticleStatuses(
@@ -1943,7 +1945,10 @@ class FeedProvider extends ChangeNotifier {
       final chain = _saveChain;
       await chain;
       await _preparation.idle;
-      if (identical(chain, _saveChain)) return;
+      // A status refresh a save started reads the record store too.
+      final statuses = _statusRefresh;
+      if (statuses != null) await statuses.catchError((_) {});
+      if (identical(chain, _saveChain) && _statusRefresh == null) return;
     }
   }
 

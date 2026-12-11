@@ -48,6 +48,34 @@ class BookmarkProvider extends ChangeNotifier {
   int get claimVersion => _claimVersion;
 
   bool _disposed = false;
+
+  /// Record-store work started without awaiting it (owner strips, delayed
+  /// registrations): [idle] waits for it.
+  final _inFlight = <Future<void>>{};
+
+  void _track(Future<void> work) {
+    final guarded = work.catchError((Object e) {
+      debugPrint('[bookmarks] background record work failed: $e');
+    });
+    _inFlight.add(guarded);
+    guarded.whenComplete(() => _inFlight.remove(guarded)).ignore();
+  }
+
+  /// Completes once the record-store work this provider started — and the
+  /// preparation queue it fed — has finished (a test's teardown, or a
+  /// caller that must not race it).
+  @visibleForTesting
+  Future<void> get idle async {
+    // The startup re-registration of saved bookmarks reads the store
+    // before it reaches the preparation queue.
+    await restoration.catchError((_) {});
+    while (true) {
+      final pending = [..._inFlight];
+      await Future.wait(pending);
+      await _preparation?.idle;
+      if (_inFlight.isEmpty) return;
+    }
+  }
   int _restoreGeneration = 0;
 
   /// Startup restoration writes only local records; automatic downloads keep
@@ -237,7 +265,7 @@ class BookmarkProvider extends ChangeNotifier {
   /// queued registerArticle can never re-add the owner being stripped.
   void _stripBookmarkOwner(ArticleRef ref) {
     final prep = _preparation;
-    unawaited(() async {
+    _track(() async {
       for (var attempt = 0; attempt < 2; attempt++) {
         final result = prep != null
             ? await prep.mutateRecord(ref, _stripBookmarkMutation(ref))
@@ -329,7 +357,7 @@ class BookmarkProvider extends ChangeNotifier {
         bool claimStillLive() =>
             !_disposed && isBookmarked(id, feedUrl: updatedItem.feedUrl);
         final fullText = _fullTextFor?.call(updatedItem.feedUrl) ?? true;
-        unawaited(() async {
+        _track(() async {
           var result = await prep.registerArticle(
             updatedItem,
             const {'bookmark'},
@@ -411,7 +439,7 @@ class BookmarkProvider extends ChangeNotifier {
     await _saveBookmarkStates();
     final prep = _preparation;
     if (prep != null) {
-      unawaited(() async {
+      _track(() async {
         if (registerAfter != null && !await registerAfter) return;
         var registered = false;
         for (final item in added) {
