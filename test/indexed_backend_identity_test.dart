@@ -198,6 +198,23 @@ void main() {
           .toList();
       expect(kept, hasLength(1));
       expect(kept.single.readAsStringSync(), orphanSource);
+      // No handle left open on the journal files: on Windows an open one
+      // blocks their rename (a generator stopped early leaked the log's).
+      if (Platform.isLinux) {
+        String target(FileSystemEntity fd) {
+          try {
+            return Link(fd.path).targetSync();
+          } catch (_) {
+            return '';
+          }
+        }
+
+        final open = Directory('/proc/self/fd')
+            .listSync()
+            .map(target)
+            .where((t) => t.contains('.article-archive.v3.json'));
+        expect(open, isEmpty);
+      }
     });
 
     test('a recorded permanent migration failure keeps the journal '

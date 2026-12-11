@@ -914,7 +914,12 @@ class _Engine {
     final deadline = DateTime.now().add(Duration(milliseconds: busyTimeoutMs));
     while (true) {
       try {
-        final d = sqlite3.open(path, mode: OpenMode.readOnly);
+        // Read-write without create, not read-only: Apple's system SQLite
+        // cannot open a WAL database read-only while its -shm file is
+        // missing (SQLITE_CANTOPEN; Phase 5 macOS CI). Only pragmas and
+        // the meta table are read; at most the open recovers the WAL, as
+        // any open does.
+        final d = sqlite3.open(path, mode: OpenMode.readWrite);
         try {
           d.execute('PRAGMA busy_timeout=$busyTimeoutMs');
           final version = d.select('PRAGMA user_version').first.values.first;
@@ -1000,7 +1005,12 @@ class _Engine {
       scanner.scan((_, _, _) => entries++);
       if (entries > 0 || scanner.scalars['schema'] != 2) return false;
       final generation = scanner.scalars['gen'];
-      return _frames(log, generation is int ? generation : 0).isEmpty;
+      var any = false;
+      _eachFrame(log, generation is int ? generation : 0, (_) {
+        any = true;
+        return false;
+      });
+      return !any;
     } catch (_) {
       return false;
     }
@@ -1257,9 +1267,10 @@ class _Engine {
         '${scanner.scalars['epoch'] ?? 0}',
       ]);
       final generation = scanner.scalars['gen'];
-      for (final delta in _frames(log, generation is int ? generation : 0)) {
+      _eachFrame(log, generation is int ? generation : 0, (delta) {
         _apply(delta.cast<String, Object?>());
-      }
+        return true;
+      });
       d.execute('COMMIT');
       int count(String table) =>
           d.select('SELECT count(*) AS n FROM $table').first['n'] as int;
@@ -1285,7 +1296,16 @@ class _Engine {
   /// the snapshot) or none gives nothing; a torn tail ends it; anything
   /// else that does not verify fails the migration (fail closed, source
   /// kept) — the rules of readJournalFrames.
-  static Iterable<Map> _frames(File log, int generation) sync* {
+  ///
+  /// [onFrame] gets each delta in order and returns false to stop. A
+  /// callback, not a generator: an iteration stopped early (or a consumer
+  /// that throws) left a generator's file open — on Windows the log then
+  /// could not be renamed or deleted (Phase 5 CI).
+  static void _eachFrame(
+    File log,
+    int generation,
+    bool Function(Map delta) onFrame,
+  ) {
     if (!log.existsSync() || log.lengthSync() == 0) return;
     final file = log.openSync();
     try {
@@ -1319,7 +1339,7 @@ class _Engine {
           throw const FormatException('corrupt journal frame');
         }
         if (payload is! Map) throw const FormatException('journal delta');
-        yield payload as Map;
+        if (!onFrame(payload as Map)) return;
         at = next;
       }
     } finally {
@@ -1379,14 +1399,15 @@ class _Engine {
       head.closeSync();
       final touchedRecords = <String>{};
       final touchedSeen = <String>{};
-      for (final delta in _frames(log, gen ?? 0)) {
+      _eachFrame(log, gen ?? 0, (delta) {
         for (final part in const ['r', 'p']) {
           touchedRecords.addAll(
             ((delta[part] as Map?) ?? const {}).keys.cast(),
           );
         }
         touchedSeen.addAll(((delta['s'] as Map?) ?? const {}).keys.cast());
-      }
+        return true;
+      });
       // Pass 2 over the snapshot: compare untouched entries directly; the
       // touched ones' bases go to the scratch file.
       var records = 0, seen = 0, quarantine = 0;
@@ -1442,7 +1463,7 @@ class _Engine {
               jsonEncode(value),
             ]);
 
-      for (final delta in _frames(log, gen ?? 0)) {
+      _eachFrame(log, gen ?? 0, (delta) {
         final recordKeys = <String>{
           for (final part in const ['r', 'p'])
             ...((delta[part] as Map?) ?? const {}).keys.cast<String>(),
@@ -1466,7 +1487,8 @@ class _Engine {
           store('s', key, stamps[key]);
         }
         epoch = state['epoch'];
-      }
+        return true;
+      });
       x.execute('COMMIT');
       for (final key in touchedRecords) {
         final want = load('r', key);
