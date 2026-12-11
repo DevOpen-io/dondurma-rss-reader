@@ -6,9 +6,18 @@
 
 | Belge | İçerik |
 |---|---|
+| [PHASE4-FINAL-REPORT.md](PHASE4-FINAL-REPORT.md) | **Güncel:** Phase 4 sonuçları, kararlar, karşılaştırma tablosu, test ve CI durumu |
+| [PHASE4-TASK.md](PHASE4-TASK.md) | Phase 4 görev metni (birebir) ve kontrol listesi |
+| [FINAL-CORRECTNESS-MATRIX.md](FINAL-CORRECTNESS-MATRIX.md) | Her sorun için durum, commit, kanıt ve tekrar sonucu |
+| [JOURNAL-INTEGRITY-REPORT.md](JOURNAL-INTEGRITY-REPORT.md) | Journal kurtarma kuralları, okur/yazar adilliği, bilinmeyen yazım sonuçları |
+| [RESTORE-INTEGRITY-REPORT.md](RESTORE-INTEGRITY-REPORT.md) | Geri yükleme kurtarma durumları, bozuk kayıt, yalıtım |
+| [REGEX-CORRECTNESS-REPORT.md](REGEX-CORRECTNESS-REPORT.md) | Regex karar kimliği, yerleşim, sınırlar, worker arızaları |
+| [HIVE-GROWTH-ANALYSIS.md](HIVE-GROWTH-ANALYSIS.md) | Liste anlık görüntüsünün Hive büyümesi, 100 döngü |
+| [USER-EXPERIENCE-PERFORMANCE.md](USER-EXPERIENCE-PERFORMANCE.md) | Emülatörde açılış, kaydırma, makale açma, bellek |
+| [APPLE-PRIVACY-AUDIT.md](APPLE-PRIVACY-AUDIT.md) | iOS/macOS gizlilik bildirimi denetimi |
 | [PHASE3-REVISED-FINAL-REPORT.md](PHASE3-REVISED-FINAL-REPORT.md) | Phase 3 bağımsız inceleme eki: yazım sonucu, okuyucu görünürlüğü, kuyruk yakalama, disk güvenliği, bellek, gerçek kullanıcı performansı |
 | [MAX-PERFORMANCE.md](MAX-PERFORMANCE.md) | Bu makinede ölçülmüş tabanlar ve Dondurma'nın onlara uzaklığı (tabanlar evrensel değildir) |
-| [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) | **Güncel:** Phase 2 sonuçları, ölçümler, platform matrisi ve karar |
+| [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) | Phase 2 sonuçları, ölçümler, platform matrisi ve karar |
 | [FINAL-REPORT.md](FINAL-REPORT.md) | Phase 1 özeti, sayılar, karar |
 | [BASELINE.md](BASELINE.md) | Başlangıç ortamı ve kalite kapıları |
 | [FINDINGS.md](FINDINGS.md) | Tüm bulgular (TH-xxx), durum, test, commit |

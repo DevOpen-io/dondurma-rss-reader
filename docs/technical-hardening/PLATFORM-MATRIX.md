@@ -2,6 +2,27 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Masaüstü uyumluluğu](../development/desktop-compatibility.md) · [Ham denetim](appendix/lifecycle-platform-raw.md)
 
+## Phase 4 durumu (2026-12-11)
+
+Bu bölüm günceldir; aşağıdaki Phase 1 tablosu tarihsel kayıttır.
+
+CI koşuları `workflow_dispatch` ile, dalın tam commit'inde. Hiçbir iş yayın yapmaz (imza ve store adımları secret'a bağlı ve dallarda koşmaz).
+
+| Platform | Analyze | Testler | Derleme | Çalışma zamanı | Karar |
+|---|---|---|---|---|---|
+| Android | PASS | Host testleri PASS | CI: `android-release-jdk17` PASS (lint açık, test anahtarı). Yerel arm64 profile APK | **Emülatör** (x86_64, profil): açılış, kaydırma, makale açma, 5.000'lik arşivle journal ve indeksli göç ([UX raporu](USER-EXPERIENCE-PERFORMANCE.md)). Fiziksel cihaz yok | Emülatörde doğrulandı; cihazda NOT VERIFIED |
+| iOS | PASS | — | CI: `ios-unsigned` PASS; gizlilik bildirimi `Runner.app` içinde doğrulandı | NOT VERIFIED (simülatör / cihaz yok) | Derleme doğrulandı |
+| macOS | PASS | CI'da journal + native kilit testleri PASS | CI: PASS; gizlilik bildirimi pakette doğrulandı | NOT VERIFIED | Derleme + test doğrulandı |
+| Windows | PASS | CI'da journal + native kilit testleri PASS (adillik düzeltmesi `e908ac3` sonrası) | CI: PASS (`26d4cc9` dahil: tek-örnek pencere bulma) | NOT VERIFIED (Windows makinesi yok) | Derleme + test doğrulandı; tek-örnek devri çalıştırılmadı |
+| Linux | PASS | Tam suite PASS yerelde. CI `26d4cc9`: 1. deneme adillik testinde FAIL, yeniden çalıştırma PASS | CI: PASS | Pencere açılmadı | Derleme + test doğrulandı; bir test yük altında olasılıksal |
+| Web | PASS | — | Derlenmedi | — | Kapsam dışı |
+
+`feat/indexed-storage` aynı matrisi taşır, ek olarak:
+
+- iOS ve macOS'ta SQLite sistem kütüphanesinden gelir (`hooks.user_defines`); Android, Linux ve Windows'ta paketle gelen `libsqlite3`. arm64 APK'ya etkisi +1,73 MB yerel kütüphane; Dart kodu bayrak kapalıyken ağaçtan atılıyor ([ham](benchmarks/phase4/android/apk_size_arm64_profile.txt)).
+
+İki dalda da bilinen CI kararsızlığı: `journal_visibility_test` "a stream of writers does not starve a reader" Linux CI'da tam suite yükü altında bir kez başarısız oldu (`26d4cc9`, koşu `48676860468`). Yerelde 20/20. Ayrıntı: [JOURNAL-INTEGRITY-REPORT.md](JOURNAL-INTEGRITY-REPORT.md).
+
 > **Phase 2 durum notu:** Bu belge Phase 1 adayını (`936862c`) anlatır. Güncel durum, test sayıları ve karar için [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) geçerlidir; çelişen yerlerde o rapor esas alınır.
 
 Ortam: Linux x86_64 geliştirici makinesi. Kullanıcı aynı makinede çalıştığı için **hiçbir uygulama penceresi açılmadı** ve cihaz/emülatör oturumu yapılmadı; "Runtime" sütunu bu yüzden hiçbir platformda doğrulanmadı. Branch push edilmediği için macOS/iOS/Windows derlemeleri GitHub Actions'ta çalıştırılamadı.

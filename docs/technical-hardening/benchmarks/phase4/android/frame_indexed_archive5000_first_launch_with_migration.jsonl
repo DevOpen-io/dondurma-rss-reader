@@ -1,0 +1,14 @@
+{"files":{"/app_flutter/settings.hive":109,"/app_flutter/settings.lock":18,"/app_flutter/feeds.hive":5540329,"/app_flutter/feeds.lock":18,"/app_flutter/feeds.hive.article-archive.v3.json":66278173,"/app_flutter/feeds.hive.article-archive.v3.json.log":1781952,"/app_flutter/bookmarks.hive":0,"/app_flutter/bookmarks.lock":18,"/app_flutter/feeds.hive.article-archive.v3.json.flock.gate":0,"/app_flutter/feeds.hive.article-archive.v3.json.flock":0,"/app_flutter/feeds.hive.list-snapshot.json":5538361,"/files/lifecycle/publication.lock":0,"/files/lifecycle/lifecycle.json":354,"/files/lifecycle/initialized":64,"/files/flutter_callback_cache.json":180,"/files/profileInstalled":24}}
+{"first_frame_ms":299}
+{"list_usable_ms":678}
+{"startup_frames":{"frames":96,"build_p50_us":544,"build_p90_us":913,"build_p99_us":11372,"build_max_us":11372,"build_over_budget":0,"raster_p50_us":16768,"raster_p90_us":21095,"raster_max_us":292167,"raster_over_budget":52,"total_p50_us":19161,"total_p90_us":38451,"total_max_us":348547}}
+{"list_extent_px":6086}
+{"scrolled_px":320798}
+{"list_extent_after_px":139480}
+{"rss_after_scroll_bytes":397807616}
+{"max_rss_bytes":632303616}
+{"scroll_frames":{"frames":5084,"build_p50_us":697,"build_p90_us":1318,"build_p99_us":4396,"build_max_us":406237,"build_over_budget":20,"raster_p50_us":9898,"raster_p90_us":14754,"raster_max_us":70664,"raster_over_budget":231,"total_p50_us":11122,"total_p90_us":18558,"total_max_us":745796}}
+{"offline_article_first_frame_ms":13}
+{"offline_article_frames":{"frames":25,"build_p50_us":516,"build_p90_us":1024,"build_p99_us":1942,"build_max_us":1942,"build_over_budget":0,"raster_p50_us":12925,"raster_p90_us":15512,"raster_max_us":17577,"raster_over_budget":1,"total_p50_us":13993,"total_p90_us":16425,"total_max_us":19581}}
+{"article_first_frame_ms":14}
+{"article_frames":{"frames":25,"build_p50_us":535,"build_p90_us":1013,"build_p99_us":4952,"build_max_us":4952,"build_over_budget":0,"raster_p50_us":12734,"raster_p90_us":13792,"raster_max_us":15180,"raster_over_budget":0,"total_p50_us":13625,"total_p90_us":14595,"total_max_us":15884}}
