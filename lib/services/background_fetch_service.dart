@@ -69,6 +69,27 @@ void callbackDispatcher() {
   });
 }
 
+/// A publication of the background pass: refused once the app's UI
+/// isolate has appeared (it owns the boxes then). Checked again after the
+/// lifecycle gate is held — waiting for it can take as long as the app
+/// waits for this task to let go (both 10 s), and a write starting then
+/// would run beside the app's (TH-026).
+@visibleForTesting
+Future<bool> publishFromBackground(
+  LifecycleGate? gate,
+  LifecycleTicket? ticket,
+  Future<void> Function() action,
+) async {
+  if (StorageOwner.uiAppeared) return false;
+  var ran = false;
+  final published = await publishInEra(gate, ticket, () async {
+    if (StorageOwner.uiAppeared) return;
+    ran = true;
+    await action();
+  });
+  return published && ran;
+}
+
 /// Registers the periodic background fetch task. Idempotent — `keep` policy
 /// means re-registering on every launch never resets an existing schedule.
 Future<void> registerBgFetch() async {
@@ -100,10 +121,8 @@ Future<void> runBgFetch() async {
     }
     // The app opened mid-pass: it owns the boxes now, this pass writes
     // nothing more.
-    Future<bool> publish(Future<void> Function() action) async {
-      if (StorageOwner.uiAppeared) return false;
-      return publishInEra(gate, ticket, action);
-    }
+    Future<bool> publish(Future<void> Function() action) =>
+        publishFromBackground(gate, ticket, action);
 
     await Hive.initFlutter();
     await Future.wait([
