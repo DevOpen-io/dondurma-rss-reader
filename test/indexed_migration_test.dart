@@ -8,6 +8,7 @@ import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/indexed_archive.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 /// Phase 4 G: migration from the journaled archive (and, through it, from
 /// v2/v1) to the indexed archive.
@@ -225,6 +226,41 @@ void main() {
       expect(mine, before);
     },
   );
+
+  // CI (Linux, full suite): "two isolates migrating at once" once saw an
+  // empty list in the second isolate. One way there: the activation check
+  // opened the database without a busy timeout, so another connection
+  // holding a lock at that moment (WAL set-up, recovery, a checkpoint)
+  // failed the whole migration step at once.
+  test('an active database briefly locked by another connection still '
+      'opens', () async {
+    final before = await seedV3(20);
+    final first = IndexedArchive(path: db().path);
+    expect(
+      await contents(
+        ArticleRecordStore.migratingTo(
+          first,
+          journal: journal(),
+          journalBase: v3().path,
+        ),
+      ),
+      before,
+    );
+    await first.close();
+    final holder = sqlite3.open(db().path)
+      ..execute('PRAGMA locking_mode=EXCLUSIVE')
+      ..execute('BEGIN EXCLUSIVE');
+    final released = Future<void>.delayed(
+      const Duration(milliseconds: 300),
+      () => holder
+        ..execute('COMMIT')
+        ..close(),
+    );
+    final fresh = indexed();
+    final listed = await fresh.listRecords();
+    await released;
+    expect(listed, hasLength((before['records'] as Map).length));
+  });
 
   test('a reset during the migration leaves everything empty', () async {
     await seedV3(300);

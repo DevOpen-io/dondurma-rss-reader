@@ -758,16 +758,29 @@ class _Engine {
 
   // ------------------------------------------------------------ migration
 
-  static bool _isActive(String path) {
+  /// Whether [path] is an activated archive. Another connection may hold a
+  /// lock at this moment (WAL set-up, recovery, a checkpoint): waited for
+  /// and retried like [_openRetrying], never reported as a failure at once.
+  bool _isActive(String path) {
     if (!File(path).existsSync()) return false;
-    final d = sqlite3.open(path, mode: OpenMode.readOnly);
-    try {
-      final version = d.select('PRAGMA user_version').first.values.first;
-      if (version != IndexedArchive.schemaVersion) return false;
-      final rows = d.select("SELECT v FROM meta WHERE k = 'activated'");
-      return rows.isNotEmpty && rows.first['v'] == '1';
-    } finally {
-      d.close();
+    final deadline = DateTime.now().add(Duration(milliseconds: busyTimeoutMs));
+    while (true) {
+      try {
+        final d = sqlite3.open(path, mode: OpenMode.readOnly);
+        try {
+          d.execute('PRAGMA busy_timeout=$busyTimeoutMs');
+          final version = d.select('PRAGMA user_version').first.values.first;
+          if (version != IndexedArchive.schemaVersion) return false;
+          final rows = d.select("SELECT v FROM meta WHERE k = 'activated'");
+          return rows.isNotEmpty && rows.first['v'] == '1';
+        } finally {
+          d.close();
+        }
+      } on SqliteException catch (e) {
+        final busy = e.resultCode == 5 || e.resultCode == 6;
+        if (!busy || DateTime.now().isAfter(deadline)) rethrow;
+        sleep(const Duration(milliseconds: 5));
+      }
     }
   }
 
