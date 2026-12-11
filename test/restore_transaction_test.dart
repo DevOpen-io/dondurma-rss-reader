@@ -110,18 +110,10 @@ void main() {
     debugRestoreStepHook = null;
     debugSimulateCrashOnRestoreFailure = false;
     await Hive.close();
-    // A lock taken by work still finishing after stop() (seen on CI: the
-    // records' `.lock.guard`) can reappear while the directory is being
-    // deleted. Cleanup only: retried a bounded number of times.
-    for (var attempt = 1; ; attempt++) {
-      try {
-        await root.delete(recursive: true);
-        break;
-      } on FileSystemException {
-        if (attempt == 20) rethrow;
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-      }
-    }
+    // stop() drained every queue that touches these files (Phase 5 D: the
+    // late lock seen on CI came from untracked status refreshes and owner
+    // strips, now part of the providers' idle) — no retry needed.
+    await root.delete(recursive: true);
   });
 
   /// Existing user data the restore must never damage.
@@ -196,8 +188,10 @@ void main() {
     app.feed.dispose();
     app.bookmarks.dispose();
     await app.feed.idle;
-    // Registrations still queued would write into the directory the
+    // Owner strips and delayed registrations the bookmarks started, then
+    // registrations still queued: all would write into the directory the
     // teardown deletes.
+    await app.bookmarks.idle;
     await app.prep.idle;
   }
 

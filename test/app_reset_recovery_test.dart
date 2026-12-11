@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:ice_cream_rss_reader/services/app_lifecycle_gate.dart';
 import 'package:ice_cream_rss_reader/services/app_reset_service.dart';
 import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/services/article_media_store.dart';
@@ -93,5 +94,33 @@ void main() {
     expect(ok, isTrue);
     await expectWiped(media);
     expect((await current.initialize()).resetSequence, 2);
+  });
+
+  // Phase 5 D: the gate could not open at start (lock timeout, unreadable
+  // journal) while a reset was pending, and opened later in the session.
+  // The data the user asked to erase must not get new publications in
+  // the meantime, and the reset must still complete.
+  test('a gate that opens late over a pending reset keeps work closed; the '
+      'next start finishes the reset', () async {
+    final media = await seed();
+    await gate().beginReset(cleanupStages: AppResetService.allStages);
+
+    final late = UnavailableLifecycleGate(
+      () async => gate(),
+      StateError('lock timeout at start'),
+      retryAfter: Duration.zero,
+    );
+    await expectLater(
+      late.beginWork(),
+      throwsA(isA<LifecycleResetPending>()),
+    );
+    expect(late.recovered, isTrue, reason: 'the real gate did open');
+    expect(Hive.box('bookmarks').get('bookmarkedItemIds'), ['a']);
+
+    LifecycleGate.current = null;
+    addTearDown(() => LifecycleGate.current = null);
+    await installAppLifecycleGate(open: () async => gate());
+    await expectWiped(media);
+    await LifecycleGate.current!.beginWork();
   });
 }

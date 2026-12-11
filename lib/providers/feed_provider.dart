@@ -280,6 +280,10 @@ class FeedProvider extends ChangeNotifier {
   Future<void> refreshArticleStatuses() => _refreshArticleStatuses();
 
   Future<void> _refreshArticleStatuses() {
+    // Disposed: no one shows labels any more — no storage read either.
+    // (Returned before the slot is set: a refresh that ends without an
+    // await would otherwise leave its completed future there for good.)
+    if (_disposed) return Future.value();
     if (_statusRefresh != null) {
       _statusGeneration++;
       _statusRefreshQueued = true;
@@ -1943,7 +1947,10 @@ class FeedProvider extends ChangeNotifier {
       final chain = _saveChain;
       await chain;
       await _preparation.idle;
-      if (identical(chain, _saveChain)) return;
+      // A status refresh a save started reads the record store too.
+      final statuses = _statusRefresh;
+      if (statuses != null) await statuses.catchError((_) {});
+      if (identical(chain, _saveChain) && _statusRefresh == null) return;
     }
   }
 

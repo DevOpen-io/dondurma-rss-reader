@@ -256,7 +256,10 @@ void main() {
       bookmarks: bookmarks,
       feed: app.feed,
     );
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    // The registrations run after the restore commits, unawaited by it:
+    // wait for them (and the preparation queue they feed) explicitly — a
+    // fixed delay failed 2 of 3 runs on two CPUs (Phase 4).
+    await bookmarks.idle;
 
     expect(summary.bookmarks, 2, reason: 'a repeated entry is added once');
     final saved = await records.listRecords();

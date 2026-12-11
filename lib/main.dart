@@ -361,10 +361,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached && !kIsWeb) {
-      StorageOwner.releaseUi();
-    }
     final feed = context.read<FeedProvider>();
+    if (state == AppLifecycleState.detached && !kIsWeb) {
+      // Batched read marks first, while this isolate still owns the boxes
+      // (TH-025); the flush in the branch below then finds nothing left.
+      unawaited(StorageOwner.releaseUiAfter(feed.flushReadStates));
+    }
     if (state == AppLifecycleState.resumed) {
       // Announce again: a detached that did not end the isolate must not
       // leave background tasks writing beside it.

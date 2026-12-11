@@ -684,6 +684,73 @@ void main() {
     });
   });
 
+  test('control: the same download without the removal is stored ready',
+      () async {
+    final client = http_testing.MockClient(
+      (req) async => req.url.path.endsWith('.png')
+          ? http.Response(
+              'image bytes',
+              200,
+              headers: {'content-type': 'image/png'},
+            )
+          : http.Response('', 404),
+    );
+    final svc = service(client: client, extract: (_) async => null);
+    await svc.registerArticle(item(imageUrl: 'https://e.com/i.png'), const {
+      'bookmark',
+    });
+    await svc.prepareArticle(ref('art-1'));
+    final record = await newStore().read(ref('art-1'));
+    expect(record?.media['https://e.com/i.png']?.state, MediaState.ready);
+    expect(mediaDir.listSync(recursive: true).whereType<File>(), isNotEmpty);
+  });
+
+  // Phase 5 D: the bookmark is removed while its image downloads. The
+  // finished download must neither write a file nor mark the piece ready
+  // for a record nobody owns any more.
+  test('a bookmark removed during its media download leaves no file and '
+      'no ready piece', () async {
+    final requested = Completer<void>();
+    final respond = Completer<void>();
+    final client = http_testing.MockClient((req) async {
+      if (!req.url.path.endsWith('.png')) return http.Response('', 404);
+      requested.complete();
+      await respond.future;
+      return http.Response(
+        'image bytes',
+        200,
+        headers: {'content-type': 'image/png'},
+      );
+    });
+    final svc = service(client: client, extract: (_) async => null);
+    await svc.registerArticle(item(imageUrl: 'https://e.com/i.png'), const {
+      'bookmark',
+    });
+    final preparing = svc.prepareArticle(ref('art-1'));
+    await requested.future;
+    // The user removes the bookmark mid-download; the sweep runs.
+    await svc.mutateRecord(
+      ref('art-1'),
+      (current) => current?.copyWith(
+        owners: {...current.owners}..remove('bookmark'),
+      ),
+    );
+    await svc.sweepCleanup();
+    respond.complete();
+    await preparing;
+    final record = await newStore().read(ref('art-1'));
+    expect(
+      record?.media['https://e.com/i.png']?.state,
+      isNot(MediaState.ready),
+    );
+    expect(
+      mediaDir.listSync(recursive: true).whereType<File>().where(
+        (f) => !f.path.contains('.tmp'),
+      ),
+      isEmpty,
+    );
+  });
+
   group('permanent failures', () {
     test('a 404 marks the piece gone and it is never retried', () async {
       var calls = 0;
