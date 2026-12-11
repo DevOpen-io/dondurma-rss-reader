@@ -418,6 +418,17 @@ void main() {
         StoreWriteResult.applied,
       );
       expect(await store.read(ref('anchored')), isNotNull);
+      // A SQLite build (Phase 5 J runs the suite with the flag on): the
+      // archive is the database beside the box, and no journal starts.
+      if (ArticleRecordStore.indexedStorage) {
+        expect(store.backend, 'indexed');
+        expect(File('${box.path}.article-archive.db').existsSync(), isTrue);
+        expect(
+          File('${box.path}.article-archive.v3.json').existsSync(),
+          isFalse,
+        );
+        return;
+      }
       // ADR-002: the journaled archive is v3 (snapshot + append log); the
       // schema-2 file is never created, only read once as migration input.
       expect(File('${box.path}.article-archive.v3.json').existsSync(), isTrue);

@@ -131,15 +131,18 @@ class IndexedArchive implements IndexedArchiveApi {
     final id = r[0] as int;
     _open[id] = mine;
     // A caller that never finishes must not block the next transaction
-    // past the worker's own timeout.
-    Timer(transactionTimeout, () => _release(id));
+    // past the worker's own timeout. Cancelled when it finishes: one
+    // dangling timer per write otherwise (Phase 5).
+    _timeouts[id] = Timer(transactionTimeout, () => _release(id));
     return (id, (r[1] as Map).cast<String, dynamic>());
   }
 
   Future<void> _txnTail = Future<void>.value();
   final _open = <int, Completer<void>>{};
+  final _timeouts = <int, Timer>{};
 
   void _release(int txn) {
+    _timeouts.remove(txn)?.cancel();
     final gate = _open.remove(txn);
     if (gate != null && !gate.isCompleted) gate.complete();
   }
@@ -219,6 +222,10 @@ class IndexedArchive implements IndexedArchiveApi {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    for (final timer in _timeouts.values) {
+      timer.cancel();
+    }
+    _timeouts.clear();
     for (final r in [..._queue, ..._maintenance]) {
       r.done.completeError(const IndexedArchiveException('closed'));
     }
