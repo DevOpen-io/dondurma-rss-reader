@@ -12,6 +12,7 @@ import '../providers/bookmark_provider.dart';
 import '../providers/feed_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
+import '../services/image_cache_service.dart';
 import '../services/restore_journal.dart';
 import 'restore_recovery_screen.dart';
 import '../services/app_backup.dart';
@@ -1123,6 +1124,8 @@ class SettingsScreen extends StatelessWidget {
                       defaultTargetPlatform == TargetPlatform.macOS)) {
                 unawaited(WebViewCookieManager().clearCookies());
               }
+              // App-owned image caches remember what was read (#40).
+              if (!kIsWeb) unawaited(clearImageCaches());
 
               router.go('/onboarding');
             },
