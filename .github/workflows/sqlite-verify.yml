@@ -121,7 +121,10 @@ jobs:
           print('user_version', v, 'activated', a)
           assert v == 1 and a == ('1',)
           EOF
-          if find "$HOME" -name 'feeds.hive.article-archive.v3.json*' | grep .; then
+          # The journal's files (its lock files may exist: the migration
+          # takes the journal's lock).
+          if find "$HOME" -name 'feeds.hive.article-archive.v3.json' \
+              -o -name 'feeds.hive.article-archive.v3.json.log' | grep .; then
             echo 'a journal exists beside the database'; exit 1
           fi
 
