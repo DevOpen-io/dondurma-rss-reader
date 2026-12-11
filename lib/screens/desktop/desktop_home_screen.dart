@@ -162,6 +162,18 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     final groups = context.read<FeedProvider>().dateGroups;
     if (!_focusMode && _resolveSelected(_currentItems(groups)) == null) return;
     setState(() => _focusMode = !_focusMode);
+    _keepFocusInShell();
+  }
+
+  /// A pane that collapses drops the focus it held (it takes no focus while
+  /// collapsed) to the route's scope, above the shell's shortcuts; bring it
+  /// back to the shell so Escape, Ctrl+F… keep working.
+  void _keepFocusInShell() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_shellFocusNode.hasFocus) {
+        _shellFocusNode.requestFocus();
+      }
+    });
   }
 
   void _navigate(int delta) {
@@ -292,9 +304,12 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                   onOpenSettings: _openSettings,
                   explorerInDrawer: !explorerPinned,
                   explorerToggle: width >= kDesktopExplorerBreakpoint
-                      ? () => setState(
-                          () => _explorerCollapsed = !_explorerCollapsed,
-                        )
+                      ? () {
+                          setState(
+                            () => _explorerCollapsed = !_explorerCollapsed,
+                          );
+                          _keepFocusInShell();
+                        }
                       : null,
                 ),
               ),

@@ -619,6 +619,99 @@ void main() {
       expect(tester.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+    testWidgets(
+      'search focused, Focus Read Mode by mouse, Escape: shortcuts survive',
+      (tester) async {
+        if (!PlatformCaps.isDesktop) return;
+
+        // The refresh on first update keeps cached items of subscribed
+        // feeds only, so the article's feed must be subscribed.
+        // Written outside the fake-async zone: a Hive write started inside it
+        // never completes and holds the box's write lock for every later one.
+        await tester.runAsync(
+          () => Hive.box('feeds').putAll({
+            'subscriptions': jsonEncode([
+              FeedSubscription(
+                url: 'https://x/feed',
+                name: 'Feed',
+                category: 'News',
+              ).toJson(),
+            ]),
+            'cachedItemsJson': jsonEncode([
+              FeedItem(
+                id: 'a1',
+                siteName: 'Feed',
+                title: 'Article One',
+                description: 'body',
+                link: 'https://x/a1',
+                feedUrl: 'https://x/feed',
+                pubDate: DateTime.utc(2026, 10, 17),
+              ).toJson(),
+            ]),
+          }),
+        );
+        clearFeedsOnTearDown(tester);
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        // The cache decodes via compute(), which completes only when the
+        // provider is created outside the fake-async zone.
+        await tester.runAsync(() => tester.pumpWidget(homeApp()));
+        for (
+          var i = 0;
+          i < 100 && find.text('Article One').evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+        }
+
+        await tester.tap(find.text('Article One').first);
+        await tester.pump();
+        // Opening marks the article read; write the batched mark now, out of
+        // the fake-async zone, instead of from a fake timer whose Hive write
+        // would never complete and would block the teardown's clear.
+        await tester.runAsync(
+          () => tester
+              .element(find.byType(DesktopHomeScreen))
+              .read<FeedProvider>()
+              .flushReadStates(),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        bool searchFocused() => tester
+            .widgetList<EditableText>(find.byType(EditableText))
+            .any((e) => e.focusNode.hasFocus);
+        expect(searchFocused(), isTrue);
+        await tester.tap(find.byTooltip('Focus Read Mode'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
+
+        // The search field is now inside a pane that takes no focus.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('Focus Read Mode'),
+          findsOneWidget,
+          reason: 'Escape did not exit Focus Read Mode',
+        );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(searchFocused(), isTrue, reason: 'Ctrl+F after Escape');
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
     // Phase 4 D: after Ctrl+F then Escape, focus must stay inside the shell
     // so its shortcuts keep working (REMAINING-RISKS: "focus may leave the
     // shell").

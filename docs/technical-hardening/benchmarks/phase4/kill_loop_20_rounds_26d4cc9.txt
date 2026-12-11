@@ -1,0 +1,22 @@
+# tool/crash/run_kill_loop.sh 20 at 26d4cc9 (feat/technical-hardening; includes e908ac3) plus the uncommitted desktop-focus change (no storage code), 2026-12-11
+round 1: killed after 520 acks; VERIFY ok 520 acknowledged, 1044 present
+round 2: killed after 1124 acks; VERIFY ok 1644 acknowledged, 3296 present
+round 3: killed after 419 acks; VERIFY ok 2063 acknowledged, 4136 present
+round 4: killed after 594 acks; VERIFY ok 2657 acknowledged, 5326 present
+round 5: killed after 472 acks; VERIFY ok 3129 acknowledged, 6275 present
+round 6: killed after 147 acks; VERIFY ok 3276 acknowledged, 6570 present
+round 7: killed after 363 acks; VERIFY ok 3639 acknowledged, 7298 present
+round 8: killed after 345 acks; VERIFY ok 3984 acknowledged, 7992 present
+round 9: killed after 104 acks; VERIFY ok 4088 acknowledged, 8205 present
+round 10: killed after 158 acks; VERIFY ok 4246 acknowledged, 8524 present
+round 11: killed after 136 acks; VERIFY ok 4382 acknowledged, 8800 present
+round 12: killed after 323 acks; VERIFY ok 4705 acknowledged, 9447 present
+round 13: killed after 174 acks; VERIFY ok 4879 acknowledged, 9798 present
+round 14: killed after 228 acks; VERIFY ok 5107 acknowledged, 10259 present
+round 15: killed after 100 acks; VERIFY ok 5207 acknowledged, 10463 present
+round 16: killed after 100 acks; VERIFY ok 5307 acknowledged, 10667 present
+round 17: killed after 287 acks; VERIFY ok 5594 acknowledged, 11243 present
+round 18: killed after 100 acks; VERIFY ok 5694 acknowledged, 11447 present
+round 19: killed after 176 acks; VERIFY ok 5870 acknowledged, 11803 present
+round 20: killed after 119 acks; VERIFY ok 5989 acknowledged, 12043 present
+passed 20/20

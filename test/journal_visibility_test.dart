@@ -158,7 +158,13 @@ void main() {
     expect(writtenWhenColdRead, lessThan(600));
     expect(writtenAtWarmStart, lessThan(600));
     // The stale warm reader caught up to a recent view, not its first one.
-    expect(warmSeen, greaterThan(1 + writtenWhenColdRead));
+    expect(
+      warmSeen,
+      greaterThan(1 + writtenWhenColdRead),
+      reason:
+          'cold read after $writtenWhenColdRead writes, warm read began '
+          'after $writtenAtWarmStart and saw $warmSeen records',
+    );
   });
 
   test(

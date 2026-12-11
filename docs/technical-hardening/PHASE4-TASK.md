@@ -9,18 +9,18 @@ Durum: `[ ]` yapılmadı · `[~]` sürüyor · `[x]` bitti · `[!]` engellendi /
 1. [x] Sekiz commit'i incele ve `feat/technical-hardening`'e push et (`b04b789..9c5b555`)
 2. [x] Dalın CI'ını tam commit'te doğrula
 3. [x] Journal kurtarma + adillik `f5c81c1`; restore (B) `5f1d5d3`; regex (C) `f92ee6e`
-4. [ ] Kalan kritik yaşam döngüsü düzeltmeleri (D)
-5. [~] Native kilidi erişilebilir platformlarda doğrula
-6. [ ] Karşılaştırılabilir depolama benchmark'ları (E.2, J)
-7. [ ] SQLite ve Drift prototipleri (E.3)
-8. [ ] Kanıta dayalı mimari seçimi, ADR-003
-9. [ ] `feat/indexed-storage` dalında göç destekli indeksli depolama (F, G)
-10. [ ] Hive anlık görüntü büyümesi (H)
-11. [ ] Apple gizlilik bildirimi (L)
-12. [ ] Gerçek uygulama kullanıcı deneyimi ölçümü (K)
-13. [ ] Son kalite kapıları (N)
-14. [ ] İki dalı push et
-15. [ ] Türkçe son rapor ve teslim belgeleri (O)
+4. [~] Kalan kritik yaşam döngüsü düzeltmeleri (D): Ctrl+F/Esc ve gizli panel odağı `844f248` + gerilemesi `1ee542d`, Windows pencere bulma `26d4cc9` (yalnız CI); 6 madde incelenmedi
+5. [x] Native kilidi erişilebilir platformlarda doğrula (Linux yerel; Windows/macOS CI)
+6. [x] Karşılaştırılabilir depolama benchmark'ları (E.2, J) — indeksli dal
+7. [x] SQLite ve Drift prototipleri (E.3)
+8. [x] Kanıta dayalı mimari seçimi, ADR-003
+9. [x] `feat/indexed-storage` dalında göç destekli indeksli depolama (F, G); FTS5 değerlendirmesi (I)
+10. [x] Hive anlık görüntü büyümesi (H) `15f5dbf`, gerileme düzeltmesi `5ab047e`
+11. [x] Apple gizlilik bildirimi (L) `e032ec4`
+12. [~] Gerçek uygulama kullanıcı deneyimi ölçümü (K): emülatör; fiziksel cihaz ve release AOT yok
+13. [x] Son kalite kapıları (N): tam suite, 20× tekrarlar, mutasyon kontrolleri, kapsam
+14. [x] İki dalı push et
+15. [x] Türkçe son rapor ve teslim belgeleri (O): [PHASE4-FINAL-REPORT.md](PHASE4-FINAL-REPORT.md)
 
 Yetki sınırları (özet; tam metin aşağıda): main'e merge yok, force push yok, tag yok, release yok, sürüm artırma yok, Play/App Store yok, imzalama kimlik bilgisi değişikliği yok.
 

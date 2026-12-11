@@ -1,0 +1,6 @@
+# flutter build apk --profile --target-platform android-arm64, 2026-12-11, host Linux
+hardening 26d4cc9 apk_bytes=47578855 content_compressed_bytes=47290068 files=1343
+indexed cdbacb7 apk_bytes=52727403 content_compressed_bytes=49021510 files=1344
+only content differences: lib/arm64-v8a/libsqlite3.so 1731512 bytes (stored), NativeAssetsManifest.json, NOTICES.Z
+libapp.so identical size (15401944): indexed Dart code is tree-shaken while DONDURMA_INDEXED_STORAGE=false
+apk file size difference minus content difference (~3.4 MB) is not explained by entries; not investigated
