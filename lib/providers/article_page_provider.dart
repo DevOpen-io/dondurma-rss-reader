@@ -107,6 +107,11 @@ class ArticlePageProvider extends ChangeNotifier {
   bool _archivedFallback = false;
   bool get usingArchivedCopy => _archivedFallback;
 
+  /// Whether the archive could serve the read: a missing record while it
+  /// is migrating or unavailable is not "no saved copy" (Phase 5 B).
+  ArchiveAvailability _archiveAvailability = ArchiveAvailability.ready;
+  ArchiveAvailability get archiveAvailability => _archiveAvailability;
+
   /// True once [loadSavedCopy] finished its store read — distinguishes
   /// "still loading" from "verified absent" so a missing record is not
   /// flashed as a failed save (#41 honesty).
@@ -147,7 +152,14 @@ class ArticlePageProvider extends ChangeNotifier {
       // A store-level read error fails closed to "no offline claim".
       record = null;
     }
+    var availability = ArchiveAvailability.ready;
+    if (record == null) {
+      try {
+        availability = await store.availability();
+      } catch (_) {}
+    }
     if (_disposed || generation != _savedCopyGeneration) return;
+    _archiveAvailability = availability;
     final previousBody = _savedBody;
     final previousImages = _localImages;
     _savedBody = null;

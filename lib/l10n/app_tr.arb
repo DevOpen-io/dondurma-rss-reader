@@ -308,6 +308,8 @@
   "articleSavedCopyNotice": "Kaydedilmiş kopya, güncel sürüm alınamadı",
   "articleSavedDateUnknown": "Kaydetme tarihi bilinmiyor",
   "articleSessionOnlyNote": "Mevcut metin yalnız bu oturumda; kalıcı yazım başarısız",
+  "articleArchiveMigrating": "Çevrimdışı arşiv güncelleniyor. Kayıtlı makaleler bitince görünecek.",
+  "articleArchiveUnavailable": "Çevrimdışı arşiv şu an açılamıyor. Kayıtlı makaleler silinmedi.",
   "browserMode": "Tarayıcı Modu",
   "browserBuiltin": "Dahili Tarayıcı",
   "browserExternal": "Harici Tarayıcı",

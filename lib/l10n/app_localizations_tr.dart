@@ -921,6 +921,14 @@ class AppLocalizationsTr extends AppLocalizations {
       'Mevcut metin yalnız bu oturumda; kalıcı yazım başarısız';
 
   @override
+  String get articleArchiveMigrating =>
+      'Çevrimdışı arşiv güncelleniyor. Kayıtlı makaleler bitince görünecek.';
+
+  @override
+  String get articleArchiveUnavailable =>
+      'Çevrimdışı arşiv şu an açılamıyor. Kayıtlı makaleler silinmedi.';
+
+  @override
   String get browserMode => 'Tarayıcı Modu';
 
   @override

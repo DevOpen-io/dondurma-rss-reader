@@ -1735,6 +1735,18 @@ abstract class AppLocalizations {
   /// **'Current text is only readable in this session; the persistent save failed'**
   String get articleSessionOnlyNote;
 
+  /// No description provided for @articleArchiveMigrating.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline library is being upgraded. Saved articles will appear when it finishes.'**
+  String get articleArchiveMigrating;
+
+  /// No description provided for @articleArchiveUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The offline library cannot be opened right now. Saved articles were not deleted.'**
+  String get articleArchiveUnavailable;
+
   /// No description provided for @browserMode.
   ///
   /// In en, this message translates to:

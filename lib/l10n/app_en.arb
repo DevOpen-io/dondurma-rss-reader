@@ -449,6 +449,8 @@
   "articleSavedCopyNotice": "Saved copy — the current version could not be fetched",
   "articleSavedDateUnknown": "Save date unknown",
   "articleSessionOnlyNote": "Current text is only readable in this session; the persistent save failed",
+  "articleArchiveMigrating": "Offline library is being upgraded. Saved articles will appear when it finishes.",
+  "articleArchiveUnavailable": "The offline library cannot be opened right now. Saved articles were not deleted.",
   "browserMode": "Browser Mode",
   "browserBuiltin": "Built-in Browser",
   "browserExternal": "External Browser",

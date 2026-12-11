@@ -928,6 +928,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Current text is only readable in this session; the persistent save failed';
 
   @override
+  String get articleArchiveMigrating =>
+      'Offline library is being upgraded. Saved articles will appear when it finishes.';
+
+  @override
+  String get articleArchiveUnavailable =>
+      'The offline library cannot be opened right now. Saved articles were not deleted.';
+
+  @override
   String get browserMode => 'Browser Mode';
 
   @override

@@ -940,6 +940,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'El texto actual solo se puede leer en esta sesión; falló el guardado permanente';
 
   @override
+  String get articleArchiveMigrating =>
+      'La biblioteca sin conexión se está actualizando. Los artículos guardados aparecerán al terminar.';
+
+  @override
+  String get articleArchiveUnavailable =>
+      'La biblioteca sin conexión no se puede abrir ahora. Los artículos guardados no se eliminaron.';
+
+  @override
   String get browserMode => 'Modo de navegador';
 
   @override

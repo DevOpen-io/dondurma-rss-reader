@@ -308,6 +308,8 @@
   "articleSavedCopyNotice": "Copia guardada — no se pudo obtener la versión actual",
   "articleSavedDateUnknown": "Fecha de guardado desconocida",
   "articleSessionOnlyNote": "El texto actual solo se puede leer en esta sesión; falló el guardado permanente",
+  "articleArchiveMigrating": "La biblioteca sin conexión se está actualizando. Los artículos guardados aparecerán al terminar.",
+  "articleArchiveUnavailable": "La biblioteca sin conexión no se puede abrir ahora. Los artículos guardados no se eliminaron.",
   "browserMode": "Modo de navegador",
   "browserBuiltin": "Navegador integrado",
   "browserExternal": "Navegador externo",

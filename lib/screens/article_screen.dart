@@ -15,6 +15,7 @@ import '../providers/feed_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
 import '../services/article_media_store.dart';
+import '../services/article_record_store.dart' show ArchiveAvailability;
 import '../services/article_status.dart';
 import '../widgets/in_app_browser.dart';
 import '../widgets/article/article_circle_buttons.dart';
@@ -772,6 +773,23 @@ class _ArticleStatusStrip extends StatelessWidget {
     if (status == null) {
       if (!item.isBookmarked) {
         return const SizedBox.shrink();
+      }
+      // The archive could not answer (migrating, or a database it must
+      // not open): nothing was lost, and a retry would not save (Phase 5).
+      final availability = provider.archiveAvailability;
+      if (availability != ArchiveAvailability.ready) {
+        return _NoticeBox(
+          colorScheme: colorScheme,
+          tone: _NoticeTone.warning,
+          children: [
+            Text(
+              availability == ArchiveAvailability.migrating
+                  ? l10n.articleArchiveMigrating
+                  : l10n.articleArchiveUnavailable,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        );
       }
       return _NoticeBox(
         colorScheme: colorScheme,
