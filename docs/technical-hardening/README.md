@@ -9,6 +9,9 @@
 | [PHASE4-FINAL-REPORT.md](PHASE4-FINAL-REPORT.md) | **Güncel:** Phase 4 sonuçları, kararlar, karşılaştırma tablosu, test ve CI durumu |
 | [PHASE4-TASK.md](PHASE4-TASK.md) | Phase 4 görev metni (birebir) ve kontrol listesi |
 | [FINAL-CORRECTNESS-MATRIX.md](FINAL-CORRECTNESS-MATRIX.md) | Her sorun için durum, commit, kanıt ve tekrar sonucu |
+| [ADR-003-indexed-storage.md](ADR-003-indexed-storage.md) | Yalnız bu dalda: dizinli (SQLite) arşiv kararı, şema, dayanıklılık, gelecekte arama (FTS5) |
+| [INDEXED-STORAGE-COMPARISON.md](INDEXED-STORAGE-COMPARISON.md) | Yalnız bu dalda: beş depolama adayı, eşdeğer işlemler, 100 → 100k |
+| [STORAGE-MIGRATION-VERIFICATION.md](STORAGE-MIGRATION-VERIFICATION.md) | Yalnız bu dalda: göç protokolü, doğrulama, hata enjeksiyonu |
 | [JOURNAL-INTEGRITY-REPORT.md](JOURNAL-INTEGRITY-REPORT.md) | Journal kurtarma kuralları, okur/yazar adilliği, bilinmeyen yazım sonuçları |
 | [RESTORE-INTEGRITY-REPORT.md](RESTORE-INTEGRITY-REPORT.md) | Geri yükleme kurtarma durumları, bozuk kayıt, yalıtım |
 | [REGEX-CORRECTNESS-REPORT.md](REGEX-CORRECTNESS-REPORT.md) | Regex karar kimliği, yerleşim, sınırlar, worker arızaları |

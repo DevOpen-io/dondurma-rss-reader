@@ -87,8 +87,23 @@ SQLite işlemi yalnız veritabanını kapsar. Hive kutuları ve medya dosyaları
 
 - **Bağımlılık:** `sqlite3` 3.9.3. `pubspec.lock`'a başka değişiklik girmedi.
 - **İkili:** Paketin derleme kancası hazır SQLite ikilisini indirir ve paket içinde sabitlenmiş SHA-256 özetiyle doğrular. Linux x64 `libsqlite3.so` 1,82 MB.
-- **APK etkisi:** [USER-EXPERIENCE-PERFORMANCE.md](USER-EXPERIENCE-PERFORMANCE.md) içinde.
+- **APK etkisi:** arm64 profile APK'da +1,73 MB `libsqlite3.so`. Bayrak kapalıyken Dart kodu ağaçtan atılıyor (`libapp.so` aynı boyutta). APK dosya boyutu farkı 5,15 MB; bunun 3,4 MB'ı içerikle açıklanamadı, incelenmedi. Ham: [apk_size_arm64_profile.txt](benchmarks/phase4/android/apk_size_arm64_profile.txt).
 - **Apple:** SQLite ikilisinin gizlilik bildirimi gereksinimi [APPLE-PRIVACY-AUDIT.md](APPLE-PRIVACY-AUDIT.md) içinde.
+
+## Gelecekte arama (Phase 4 I, yalnız değerlendirme)
+
+Uygulamanın araması değişmedi: başlık, açıklama ve site adında, bellekte, büyük/küçük harf duyarsız alt dize. Ölçüm: [`tool/benchmarks/phase4_fts5_eval_test.dart`](../../tool/benchmarks/phase4_fts5_eval_test.dart), ham veri [benchmarks/phase4/fts5/](benchmarks/phase4/fts5/). Host JIT; TR/ES/EN sentetik veri.
+
+| Motor | Mevcut aramayla aynı sonuç (16 sorgu) |
+|---|---|
+| `LIKE '%q%'` | Hayır: SQLite yalnız ASCII harfleri katlar (`ŞİRKET`, `ECONOMÍA`, `istanbul` farklı) |
+| FTS5 `trigram` | Hayır: Türkçe noktalı `İ` katlanmıyor |
+| FTS5 `unicode61` (kelime) | Hayır: kelime araması, alt dize değil |
+| FTS5 `trigram case_sensitive 1`, metin ve sorgu Dart'ta küçük harfe çevrilmiş | **Evet**, karşılaştırılabilen 15/15 sorguda; 2 karakterli sorgu trigram'ın altında, tarama gerekir |
+
+100k kayıtta meta arama: Dart taraması 139 ms, katlanmış trigram 7,7 ms. Gövde trigram indeksi 100k'da 404 MB (veritabanının ~%94'ü kadar); üç meta indeksi (iki trigram, bir kelime) toplam 193 MB. Tek güncelleme indeksli 1,2 ms, indekssiz 0,9 ms (diskte, fsync'li).
+
+Sonuç: İleride arama SQLite'a taşınırsa şema v2'ye **ek** bir sanal tablo (`records`'tan türetilen, katlanmış metin) yeter; mevcut tablolar değişmez, ikinci bir tam göç gerekmez. Gövde araması indeks boyutu yüzünden ayrıca karar ister. Bu fazda hiçbir arama özelliği eklenmedi.
 
 ## Göç ve geri dönüş
 

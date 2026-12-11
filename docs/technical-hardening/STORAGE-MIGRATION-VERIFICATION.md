@@ -55,7 +55,7 @@ Bellek, en büyük tek kayıt + bir okuma parçası (1 MiB) ile sınırlıdır. 
 | Tekrarlanan göç | *migration runs once* | geçti |
 | Eşzamanlı (iki isolate) | *two isolates migrating at once* | geçti |
 | Göç sırasında sıfırlama | *a reset during the migration leaves everything empty* | geçti |
-| Gerçek süreç sonlandırma | [`tool/crash/run_migration_kill_loop.sh`](../../tool/crash/run_migration_kill_loop.sh), 20 tur, 0–1.500 ms'de SIGKILL | **20/20** ([ham](benchmarks/phase4/migration_kill_loop_20_rounds.txt)): öldürme kurulum sırasında, etkinleştirmeden sonra ve başlamadan önce düştü; her seferinde içerik birebir, geride kaynak/geçici dosya yok |
+| Gerçek süreç sonlandırma | [`tool/crash/run_migration_kill_loop.sh`](../../tool/crash/run_migration_kill_loop.sh), 20 tur, 0–1.500 ms'de SIGKILL | **20/20** ([ham](benchmarks/phase4/migration_kill_loop_20_rounds.txt)): öldürme kurulum sırasında, etkinleştirmeden sonra ve başlamadan önce düştü; her seferinde içerik birebir, geride kaynak/geçici dosya yok. Son başlıkta (`cdbacb7`) yeniden: **20/20** ([ham](benchmarks/phase4/migration_kill_loop_20_rounds_cdbacb7.txt)) |
 | Kopyalama sırasında disk dolması | Ayrıca enjekte edilmedi (alan kontrolü önceden reddediyor; SQLite yazım hatası göçü başarısız kılar, kaynak korunur) | test yok |
 | Yedek/geri yükleme sonrası | Yedek, arşivi içermiyor (yer imleri Hive'da); ayrıca test edilmedi | test yok |
 | Duplicate GUID'ler | Kimlik `[feedUrl, id]`; aynı id iki kaynakta iki kayıt (sözleşme testleri ve journal testleri) | dolaylı |
