@@ -38,6 +38,58 @@ IndexedArchiveApi? createIndexedArchive(Box box) {
 /// File name suffix of the indexed archive beside the `feeds` box.
 const indexedArchiveSuffix = '.article-archive.db';
 
+/// What decides the authoritative backend at startup (Phase 5 A): a
+/// database (or its WAL) at [dbPath] makes the indexed archive
+/// authoritative whatever the build flag says; a recorded permanent
+/// migration failure of the current migration code keeps the journal.
+({bool present, bool migrationBlocked}) probeIndexedArchive(String dbPath) {
+  bool exists(String p) {
+    try {
+      return File(p).existsSync();
+    } catch (_) {
+      // Unknown is not absent: an unreadable path counts as present, so
+      // the archive fails closed instead of a new journal starting.
+      return true;
+    }
+  }
+
+  final present = exists(dbPath) || exists('$dbPath-wal');
+  var blocked = false;
+  final marker = File('$dbPath$migrationFailedSuffix');
+  if (!present && exists(marker.path)) {
+    try {
+      final decoded = jsonDecode(marker.readAsStringSync());
+      blocked =
+          decoded is Map && decoded['code'] == IndexedArchive.migrationCode;
+    } catch (_) {
+      blocked = true;
+    }
+  }
+  return (present: present, migrationBlocked: blocked);
+}
+
+/// Factory reset in a journal-backed build: what an earlier indexed build
+/// left beside [dbPath] — a half-built migration database (a copy of the
+/// user's articles), a recorded migration failure, journals kept aside.
+Future<void> deleteIndexedLeftovers(String dbPath) async {
+  final db = File(dbPath);
+  final name = db.uri.pathSegments.last;
+  final prefix = name.substring(0, name.lastIndexOf('.') + 1);
+  for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+    final f = File('$dbPath.migrating$suffix');
+    if (f.existsSync()) await f.delete();
+  }
+  final marker = File('$dbPath$migrationFailedSuffix');
+  if (marker.existsSync()) await marker.delete();
+  if (!db.parent.existsSync()) return;
+  await for (final e in db.parent.list()) {
+    final n = e.uri.pathSegments.last;
+    if (e is File && n.startsWith(prefix) && n.contains('.orphan-')) {
+      await e.delete();
+    }
+  }
+}
+
 /// The journaled article archive's persistence: a kernel-locked file with
 /// an append-only log beside it (ADR-002).
 ObservedArticlePersistence createArchivePersistence(

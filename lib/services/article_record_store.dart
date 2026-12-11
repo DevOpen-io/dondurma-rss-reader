@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:hive_ce/hive.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../models/feed_item.dart';
 import 'archive_journal.dart';
@@ -12,6 +14,12 @@ import 'observed_article_persistence.dart';
 import 'observed_article_persistence_stub.dart'
     if (dart.library.io) 'observed_article_persistence_io.dart'
     as persistence_factory;
+
+/// Whether the article archive can serve requests (Phase 5 B):
+/// [migrating] — the indexed archive is still being built from the
+/// journal; [unavailable] — it cannot be opened (busy, damaged, a schema
+/// this build does not know). Neither means "empty".
+enum ArchiveAvailability { ready, migrating, unavailable }
 
 /// [gone] marks a permanently failed piece (404/410, non-image payload,
 /// oversize) — durable, never retried automatically.
@@ -306,10 +314,12 @@ class ArticleRecordStore {
     ObservedArticlePersistence? legacy,
     Iterable<FeedItem> Function()? knownInstances,
     int? compactAfterLogBytes,
+    Future<void> Function()? wipeLeftovers,
   }) : _previous = previous,
        _legacy = legacy,
        _knownInstances = knownInstances,
        _compactAfterLogBytes = compactAfterLogBytes,
+       _wipeLeftovers = wipeLeftovers,
        _indexed = null,
        _migrateIndexed = null,
        _wipeOlder = null;
@@ -330,43 +340,108 @@ class ArticleRecordStore {
        _legacy = null,
        _knownInstances = null,
        _compactAfterLogBytes = null,
+       _wipeLeftovers = null,
        _indexed = archive,
        _migrateIndexed = migrate,
        _wipeOlder = wipeOlder;
 
   final IndexedArchiveApi? _indexed;
+
+  /// Journal-backed builds: removes, on [wipeAll], what an earlier indexed
+  /// build left behind (Phase 5 C).
+  final Future<void> Function()? _wipeLeftovers;
   final Future<void> Function()? _migrateIndexed;
   final Future<bool> Function()? _wipeOlder;
   Future<void>? _indexedReady;
 
-  /// Completes once the indexed archive is migrated; throws (and is retried
-  /// by the next call) when migration failed.
+  /// Completes once the indexed archive is migrated; throws when it is
+  /// not. A transient failure (busy, no space yet) is retried by the next
+  /// call; a permanent one (a database this build must not touch, a
+  /// damaged source) stays failed for the process — no retry storm, and
+  /// operations keep failing closed (Phase 5 B).
   Future<void> _ready() {
     final migrate = _migrateIndexed;
     if (migrate == null) return Future.value();
     return _indexedReady ??= migrate().catchError((Object e) {
-      _indexedReady = null;
+      if (!(e is IndexedArchiveException && e.permanent)) _indexedReady = null;
       throw e;
     });
+  }
+
+  /// Which archive this store uses: `indexed` or `journal`.
+  String get backend => _indexed != null ? 'indexed' : 'journal';
+
+  /// Whether the archive can serve requests now — so a caller can tell an
+  /// archive that is migrating or unavailable from an empty one (Phase 5
+  /// B). The journal is always [ArchiveAvailability.ready] (its own read
+  /// errors fail closed per call).
+  Future<ArchiveAvailability> availability() async {
+    if (_migrateIndexed == null) return ArchiveAvailability.ready;
+    final pending = _indexedReady;
+    if (pending == null) return ArchiveAvailability.migrating;
+    try {
+      await pending.timeout(Duration.zero);
+      return ArchiveAvailability.ready;
+    } on TimeoutException {
+      return ArchiveAvailability.migrating;
+    } catch (_) {
+      return ArchiveAvailability.unavailable;
+    }
   }
 
   /// The archive of the `feeds` [box]: the journal — or, in a build with
   /// `--dart-define=DONDURMA_INDEXED_STORAGE=true` (Phase 4 candidate, not a
   /// production setting), the indexed archive, migrated from the journal on
   /// first use.
+  ///
+  /// The backend is decided by what is on disk, not by the flag alone
+  /// (Phase 5 A, STORAGE-ACTIVATION-POLICY.md): see [selecting].
   factory ArticleRecordStore.forBox(Box box) {
-    if (indexedStorage) {
-      final archive = persistence_factory.createIndexedArchive(box);
-      final base = box.path;
-      if (archive != null && base != null) {
-        return ArticleRecordStore.migratingTo(
-          archive,
-          journal: ArticleRecordStore._journalFor(box),
-          journalBase: '$base.article-archive.v3.json',
-        );
-      }
+    final archive = persistence_factory.createIndexedArchive(box);
+    final base = box.path;
+    if (archive == null || base == null) {
+      return ArticleRecordStore._journalFor(box);
     }
-    return ArticleRecordStore._journalFor(box);
+    final dbPath = '$base${persistence_factory.indexedArchiveSuffix}';
+    return ArticleRecordStore.selecting(
+      archive,
+      journal: ({wipeLeftovers}) =>
+          ArticleRecordStore._journalFor(box, wipeLeftovers: wipeLeftovers),
+      journalBase: '$base.article-archive.v3.json',
+      probe: persistence_factory.probeIndexedArchive(dbPath),
+      wipeLeftovers: () => persistence_factory.deleteIndexedLeftovers(dbPath),
+      migrationAllowed: indexedStorage,
+    );
+  }
+
+  /// The authoritative backend (Phase 5 A):
+  /// - a database present ([probe]) → the indexed archive, whatever
+  ///   [migrationAllowed] says; it is never created or replaced here, only
+  ///   opened once verified active — anything else fails closed;
+  /// - no database, migration allowed (the build flag) and not recorded as
+  ///   failed for good → migrate the journal into a new database;
+  /// - otherwise → the journal.
+  @visibleForTesting
+  factory ArticleRecordStore.selecting(
+    IndexedArchiveApi archive, {
+    required ArticleRecordStore Function({
+      Future<void> Function()? wipeLeftovers,
+    })
+    journal,
+    required String journalBase,
+    required ({bool present, bool migrationBlocked}) probe,
+    required Future<void> Function() wipeLeftovers,
+    required bool migrationAllowed,
+  }) {
+    if (probe.present || (migrationAllowed && !probe.migrationBlocked)) {
+      return ArticleRecordStore.migratingTo(
+        archive,
+        journal: journal(),
+        journalBase: journalBase,
+        create: !probe.present,
+      );
+    }
+    return journal(wipeLeftovers: wipeLeftovers);
   }
 
   /// The indexed archive [archive], migrated on first use from [journal]
@@ -374,18 +449,28 @@ class ArticleRecordStore {
   /// become v3 through the journal's own verified migration, then v3
   /// becomes the database (IndexedArchiveApi.migrateFrom). A reset clears
   /// the journal's files too.
+  ///
+  /// Without [create] no database is built: only an active one is opened
+  /// (a journal beside it is retired as [IndexedArchiveApi.migrateFrom]
+  /// says), and the journal is never touched otherwise.
   factory ArticleRecordStore.migratingTo(
     IndexedArchiveApi archive, {
     required ArticleRecordStore journal,
     required String journalBase,
+    bool create = true,
   }) => ArticleRecordStore.indexed(
     archive,
     migrate: () async {
-      if (!await archive.isActive()) await journal.currentEpoch();
+      // v1/v2 become v3 first — only when a database is to be built: next
+      // to any existing database the journal is left as it is.
+      if (create && await archive.state() == ArchiveDbState.absent) {
+        await journal.currentEpoch();
+      }
       await archive.migrateFrom(
         snapshotPath: journalBase,
         logPath: '$journalBase.log',
         lockPath: '$journalBase.flock',
+        create: create,
       );
     },
     wipeOlder: journal.wipeAll,
@@ -396,8 +481,10 @@ class ArticleRecordStore {
     'DONDURMA_INDEXED_STORAGE',
   );
 
-  ArticleRecordStore._journalFor(Box box)
-    : this(
+  ArticleRecordStore._journalFor(
+    Box box, {
+    Future<void> Function()? wipeLeftovers,
+  }) : this(
         persistence_factory.createArchivePersistence(
           box,
           fileSuffix: '.article-archive.v3.json',
@@ -411,6 +498,7 @@ class ArticleRecordStore {
           fileSuffix: '.article-archive.json',
         ),
         knownInstances: () => _knownInstancesFor(box),
+        wipeLeftovers: wipeLeftovers,
       );
 
   static final _shared = Expando<ArticleRecordStore>();
@@ -1587,10 +1675,15 @@ class ArticleRecordStore {
       final older = await _wipeOlder?.call() ?? true;
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
-          await _ready();
+          // Not through [_ready]: a reset must also clear a database that
+          // cannot be opened (corrupt, unsupported, a failed migration) —
+          // the archive replaces it with an empty one (Phase 5 C).
           // A timestamp beats any fence captured before, as below.
           final current = await indexed.epoch().catchError((_) => 0);
-          await indexed.wipe(_nextEpoch(current));
+          await indexed.reset(_nextEpoch(current));
+          // The archive is empty and active now: let operations resume
+          // (a permanent failure latched before no longer holds).
+          _indexedReady = null;
           return older;
         } catch (_) {}
       }
@@ -1658,7 +1751,11 @@ class ArticleRecordStore {
           }
           return true;
         });
-        if (result.acquired) return result.value ?? false;
+        if (result.acquired) {
+          if (result.value != true) return false;
+          await _wipeLeftovers?.call();
+          return true;
+        }
       } catch (_) {
         _invalidate();
         // Retry once below; a second failure reports honestly.

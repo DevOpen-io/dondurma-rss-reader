@@ -56,6 +56,10 @@ class IndexedArchive implements IndexedArchiveApi {
 
   static const int schemaVersion = 1;
 
+  /// Bumped when the migration code changes: a failure recorded by an
+  /// older migration (`migrationFailedSuffix`) is then retried once.
+  static const int migrationCode = 1;
+
   _Worker? _worker;
   Future<_Worker>? _starting;
   final _queue = Queue<_Request>();
@@ -179,13 +183,22 @@ class IndexedArchive implements IndexedArchiveApi {
     required String snapshotPath,
     required String logPath,
     required String lockPath,
+    bool create = true,
   }) async =>
       (await _call('migrate', [
             snapshotPath,
             logPath,
             lockPath,
+            create,
           ], maintenance: true))
           as String;
+
+  @override
+  Future<String> state() async =>
+      (await _call('state', const [], maintenance: true)) as String;
+
+  @override
+  Future<void> reset(int epoch) => _call('reset', [epoch]);
 
   @override
   Future<void> close() async {
@@ -312,10 +325,17 @@ class _Worker {
       if (ok) {
         done.complete(value);
       } else {
-        final [kind as String, text as String] = value as List<Object?>;
+        final [kind as String, text as String, ...rest] =
+            value as List<Object?>;
         done.completeError(switch (kind) {
           'unknown' => const IndexedCommitUnknown(),
           'busy' => IndexedArchiveException(text, busy: true),
+          'state' => IndexedArchiveException(
+            text,
+            state: rest[0] as String?,
+            migrationFailed: rest[1] as bool,
+            busy: rest[0] == ArchiveDbState.unavailable,
+          ),
           _ => IndexedArchiveException(text),
         });
       }
@@ -414,6 +434,12 @@ class _Worker {
           false,
           ['unknown', '$e'],
         ]);
+      } on _StateError catch (e) {
+        replies.send([
+          id,
+          false,
+          ['state', '$e', e.state, e.migrationFailed],
+        ]);
       } on SqliteException catch (e) {
         final busy = e.resultCode == 5 || e.resultCode == 6; // BUSY, LOCKED
         replies.send([
@@ -431,6 +457,17 @@ class _Worker {
     });
     replies.send(commands.sendPort);
   }
+}
+
+/// A request refused because of the database's [ArchiveDbState], or a
+/// migration that failed for good ([migrationFailed]).
+class _StateError implements Exception {
+  const _StateError(this.state, this.message, {this.migrationFailed = false});
+  final String? state;
+  final String message;
+  final bool migrationFailed;
+  @override
+  String toString() => 'archive ${state ?? 'migration'}: $message';
 }
 
 class _CommitUnknown implements Exception {
@@ -571,12 +608,17 @@ class _Engine {
         db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
         return null;
       case 'active':
-        return _db != null || _isActive(path);
+        return _db != null || _classify(path) == ArchiveDbState.active;
+      case 'state':
+        return _db != null ? ArchiveDbState.active : _classify(path);
+      case 'reset':
+        return _reset(params[0] as int);
       case 'migrate':
         return _migrate(
           params[0] as String,
           params[1] as String,
           params[2] as String,
+          create: params[3] as bool,
         );
       case 'close':
         abandon();
@@ -758,11 +800,18 @@ class _Engine {
 
   // ------------------------------------------------------------ migration
 
-  /// Whether [path] is an activated archive. Another connection may hold a
-  /// lock at this moment (WAL set-up, recovery, a checkpoint): waited for
-  /// and retried like [_openRetrying], never reported as a failure at once.
-  bool _isActive(String path) {
-    if (!File(path).existsSync()) return false;
+  /// What is at [path] (Phase 5 A/B), without changing it. Another
+  /// connection may hold a lock at this moment (WAL set-up, recovery, a
+  /// checkpoint): waited for up to the busy timeout, then `unavailable` —
+  /// never `absent`. Only a missing or empty file without WAL data, or a
+  /// database without a single table, is `absent`.
+  String _classify(String path) {
+    final file = File(path);
+    final wal = File('$path-wal');
+    final walData = wal.existsSync() && wal.lengthSync() > 0;
+    if (!file.existsSync() || file.lengthSync() == 0) {
+      return walData ? ArchiveDbState.unknown : ArchiveDbState.absent;
+    }
     final deadline = DateTime.now().add(Duration(milliseconds: busyTimeoutMs));
     while (true) {
       try {
@@ -770,18 +819,114 @@ class _Engine {
         try {
           d.execute('PRAGMA busy_timeout=$busyTimeoutMs');
           final version = d.select('PRAGMA user_version').first.values.first;
-          if (version != IndexedArchive.schemaVersion) return false;
+          final tables = {
+            for (final r in d.select(
+              "SELECT name FROM sqlite_master WHERE type = 'table'",
+            ))
+              r['name'] as String,
+          };
+          if (version == 0) {
+            return tables.isEmpty
+                ? ArchiveDbState.absent
+                : ArchiveDbState.unknown;
+          }
+          if (version != IndexedArchive.schemaVersion) {
+            return ArchiveDbState.unsupported;
+          }
+          if (!tables.containsAll(_tables)) return ArchiveDbState.unknown;
           final rows = d.select("SELECT v FROM meta WHERE k = 'activated'");
-          return rows.isNotEmpty && rows.first['v'] == '1';
+          return rows.isNotEmpty && rows.first['v'] == '1'
+              ? ArchiveDbState.active
+              : ArchiveDbState.candidate;
         } finally {
           d.close();
         }
       } on SqliteException catch (e) {
-        final busy = e.resultCode == 5 || e.resultCode == 6;
-        if (!busy || DateTime.now().isAfter(deadline)) rethrow;
-        sleep(const Duration(milliseconds: 5));
+        switch (e.resultCode & 0xff) {
+          case 5 || 6: // BUSY, LOCKED
+            if (DateTime.now().isAfter(deadline)) {
+              return ArchiveDbState.unavailable;
+            }
+            sleep(const Duration(milliseconds: 5));
+          case 11 || 26: // CORRUPT, NOTADB
+            return ArchiveDbState.corrupt;
+          case 3 || 10 || 14 || 23: // PERM, IOERR, CANTOPEN, AUTH
+            return ArchiveDbState.unavailable;
+          default:
+            return ArchiveDbState.unknown;
+        }
+      } on FileSystemException {
+        return ArchiveDbState.unavailable;
       }
     }
+  }
+
+  static const _tables = {'meta', 'records', 'bodies', 'seen', 'quarantine'};
+
+  /// Throws unless a migration may go on from [state]: `absent` with
+  /// [create], or `active` (nothing to build).
+  static void _require(String state, {required bool create}) {
+    if (state == ArchiveDbState.active) return;
+    if (state == ArchiveDbState.absent) {
+      if (create) return;
+      throw const _StateError(
+        ArchiveDbState.absent,
+        'no archive, and this build may not create one',
+      );
+    }
+    throw _StateError(state, 'refusing to replace the database at its path');
+  }
+
+  /// What identifies the journal a database was built from: sizes and
+  /// modification times of its snapshot and log (unchanged while the
+  /// migration holds the journal's lock).
+  static String _fingerprint(File snapshot, File log) {
+    String of(File f) => f.existsSync()
+        ? '${f.lengthSync()}@${f.lastModifiedSync().microsecondsSinceEpoch}'
+        : '-';
+    return '${of(snapshot)}|${of(log)}';
+  }
+
+  /// Whether the journal holds nothing — no record, stamp or quarantined
+  /// record, no committed frame (what a reset leaves). Anything not
+  /// provably empty is not.
+  static bool _journalEmpty(File snapshot, File log) {
+    try {
+      if (!snapshot.existsSync()) {
+        return !log.existsSync() || log.lengthSync() == 0;
+      }
+      if (snapshot.lengthSync() > 64 * 1024) return false;
+      final scanner = ArchiveSnapshotScanner(snapshot);
+      var entries = 0;
+      scanner.scan((_, _, _) => entries++);
+      if (entries > 0 || scanner.scalars['schema'] != 2) return false;
+      final generation = scanner.scalars['gen'];
+      return _frames(log, generation is int ? generation : 0).isEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A journal beside the active database. The exact source it was built
+  /// from (a death between activation and source removal), or an empty
+  /// one, goes. Anything else may hold writes the database never saw —
+  /// e.g. an older app that cannot read the database — and is kept aside
+  /// (`.orphan-<ms>`), never deleted; a factory reset removes it.
+  void _retireSource(File snapshot, File log, LifecycleMutexBindings b) {
+    if (!snapshot.existsSync() && !log.existsSync()) return;
+    final rows = db.select("SELECT v FROM meta WHERE k = 'source'");
+    final built = rows.isEmpty ? null : rows.first['v'] as String;
+    if (built == _fingerprint(snapshot, log) || _journalEmpty(snapshot, log)) {
+      for (final f in [snapshot, log]) {
+        if (f.existsSync()) f.deleteSync();
+      }
+    } else {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      for (final f in [snapshot, log]) {
+        if (f.existsSync()) f.renameSync('${f.path}.orphan-$stamp');
+      }
+    }
+    b.syncDirectory(File(path).parent.path);
   }
 
   static void _deleteDb(String path) {
@@ -791,10 +936,18 @@ class _Engine {
     }
   }
 
-  String _migrate(String snapshotPath, String logPath, String lockPath) {
-    final snapshotLeft =
-        File(snapshotPath).existsSync() || File(logPath).existsSync();
-    if ((_db != null || _isActive(path)) && !snapshotLeft) return 'active';
+  String _migrate(
+    String snapshotPath,
+    String logPath,
+    String lockPath, {
+    required bool create,
+  }) {
+    final snapshot = File(snapshotPath);
+    final log = File(logPath);
+    bool sourceLeft() => snapshot.existsSync() || log.existsSync();
+    var state = _db != null ? ArchiveDbState.active : _classify(path);
+    if (state == ArchiveDbState.active && !sourceLeft()) return 'active';
+    _require(state, create: create);
     final bindings = LifecycleMutexBindings();
     // The journal writers' gate then lock (their order): no journal write
     // can run while the source is read, built from and removed.
@@ -810,26 +963,21 @@ class _Engine {
           sleep(const Duration(milliseconds: 5));
         }
       }
-      final directory0 = File(path).parent.path;
-      if (_isActive(path)) {
-        // Activated, but the process died before the source went: it is a
-        // stale copy now (the database may have newer writes).
-        for (final f in [File(snapshotPath), File(logPath)]) {
-          if (f.existsSync()) f.deleteSync();
-        }
-        bindings.syncDirectory(directory0);
+      // Again under the lock: another migration may have finished.
+      state = _db != null ? ArchiveDbState.active : _classify(path);
+      if (state == ArchiveDbState.active) {
+        _retireSource(snapshot, log, bindings);
         return 'active';
       }
+      _require(state, create: create);
       final temp = '$path.migrating';
       // An earlier attempt died part way: its database is not trusted.
       _deleteDb(temp);
-      final snapshot = File(snapshotPath);
-      final log = File(logPath);
       final directory = File(path).parent.path;
       if (!snapshot.existsSync()) {
         if (log.existsSync() && log.lengthSync() > 0) {
           // Frames without a snapshot: damage, never an empty archive.
-          throw StateError('journal log without a snapshot');
+          _failMigration('journal log without a snapshot');
         }
         _build(temp, (_) {});
         _activate(temp, directory);
@@ -845,8 +993,22 @@ class _Engine {
       } on FileSystemException {
         // Free space unknown (Apple): the build fails safely if full.
       }
-      final expected = _build(temp, (db) => _copy(db, snapshot, log));
-      _verify(temp, snapshot, log, expected);
+      final source = _fingerprint(snapshot, log);
+      final ({int records, int seen, int quarantine, int epoch}) expected;
+      try {
+        expected = _build(
+          temp,
+          (db) => _copy(db, snapshot, log),
+          source: source,
+        );
+        _verify(temp, snapshot, log, expected);
+      } on FormatException catch (e) {
+        _deleteDb(temp);
+        _failMigration('damaged source: ${e.message}');
+      } on StateError catch (e) {
+        _deleteDb(temp);
+        _failMigration(e.message);
+      }
       _activate(temp, directory);
       // The verified database is active: the source goes (no hidden copy
       // of the user's articles stays behind), the rename made durable first.
@@ -861,8 +1023,62 @@ class _Engine {
     }
   }
 
+  /// Records that the migration failed for good — the source is damaged
+  /// or the built copy did not verify — so later launches leave the
+  /// journal authoritative instead of retrying (Phase 5 B), then throws.
+  Never _failMigration(String why) {
+    try {
+      File('$path$migrationFailedSuffix').writeAsStringSync(
+        jsonEncode({'code': IndexedArchive.migrationCode, 'reason': why}),
+        flush: true,
+      );
+    } catch (_) {}
+    throw _StateError(null, why, migrationFailed: true);
+  }
+
+  /// Factory reset (Phase 5 C): a healthy database is emptied in place
+  /// (other isolates keep their handles); any other database is replaced
+  /// by an empty activated one, its WAL and SHM removed first so none of
+  /// it is replayed into the new file. Busy or unavailable: throws.
+  Object? _reset(int epoch) {
+    final state = _db != null ? ArchiveDbState.active : _classify(path);
+    if (state == ArchiveDbState.active) return _wipe(epoch);
+    if (state == ArchiveDbState.unavailable) {
+      throw _StateError(state, 'cannot reset an unavailable archive');
+    }
+    for (final suffix in const ['-wal', '-shm', '-journal']) {
+      final f = File('$path$suffix');
+      if (f.existsSync()) f.deleteSync();
+    }
+    final temp = '$path.migrating';
+    _deleteDb(temp);
+    _build(
+      temp,
+      (d) => d.execute("UPDATE meta SET v = ? WHERE k = 'epoch'", ['$epoch']),
+    );
+    _activate(temp, File(path).parent.path);
+    _removeResetLeftovers();
+    return null;
+  }
+
+  /// What a reset must not leave beside the archive: journals kept aside
+  /// (`.orphan-<ms>`) and a recorded migration failure.
+  void _removeResetLeftovers() {
+    final marker = File('$path$migrationFailedSuffix');
+    if (marker.existsSync()) marker.deleteSync();
+    final file = File(path);
+    final name = file.uri.pathSegments.last;
+    final prefix = name.substring(0, name.lastIndexOf('.') + 1);
+    for (final e in file.parent.listSync()) {
+      final n = e.uri.pathSegments.last;
+      if (e is File && n.startsWith(prefix) && n.contains('.orphan-')) {
+        e.deleteSync();
+      }
+    }
+  }
+
   /// Creates [temp], runs [fill] on it, returns what fill returned.
-  T _build<T>(String temp, T Function(Database db) fill) {
+  T _build<T>(String temp, T Function(Database db) fill, {String? source}) {
     final d = sqlite3.open(temp);
     try {
       d.execute('PRAGMA journal_mode=WAL');
@@ -870,6 +1086,9 @@ class _Engine {
       d.execute('PRAGMA foreign_keys=ON');
       _createSchema(d);
       final result = fill(d);
+      if (source != null) {
+        d.execute("INSERT OR REPLACE INTO meta VALUES('source', ?)", [source]);
+      }
       d.execute("INSERT OR REPLACE INTO meta VALUES('activated', '1')");
       d.execute('PRAGMA wal_checkpoint(TRUNCATE)');
       return result;
@@ -1122,6 +1341,8 @@ class _Engine {
         DELETE FROM quarantine;
       ''');
       db.execute("UPDATE meta SET v = ? WHERE k = 'epoch'", ['$epoch']);
+      // A reset's result is an active (empty) archive by definition.
+      db.execute("INSERT OR REPLACE INTO meta VALUES('activated', '1')");
       db.execute('COMMIT');
     } catch (_) {
       if (!db.autocommit) db.execute('ROLLBACK');
@@ -1132,6 +1353,7 @@ class _Engine {
     db.execute('VACUUM');
     db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
     _deleteDb('$path.migrating');
+    _removeResetLeftovers();
     return null;
   }
 
