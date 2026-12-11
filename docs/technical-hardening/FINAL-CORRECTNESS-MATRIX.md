@@ -52,6 +52,7 @@ Durum: **FIXED** düzeltildi ve testle kanıtlandı · **FIXED (CI)** düzeltild
 | Apple'da sistem SQLite | FIXED (CI) | `deba4df` | iOS ve macOS CI derlemesi | — |
 | Drift prototipi CI analizini bozuyordu | FIXED | `039b2b3` | `analysis_options.yaml` dışlaması | — |
 | FTS5 değerlendirmesi | Değerlendirme (özellik yok) | `becabe4` | Dart'ta küçük harfe çevrilmiş metin + trigram: karşılaştırılabilen 15/15 sorguda birebir aynı sonuç, 1 sorgu (2 karakter) kapsam dışı | tek koşu |
+| CI: iki isolate aynı anda göç ederken ikincisi boş liste gördü (`087b7cd`, bir kez) | Bir yolu FIXED; CI yolu kanıtlanmadı | `bc46d80` | Etkinlik kontrolü meşgul veritabanında beklemeden başarısız oluyordu; yeni test önce başarısız. CI hatası yerelde üretilemedi | `indexed_migration_test` 20/20 |
 | Bayrak | Kapalı | — | `DONDURMA_INDEXED_STORAGE` varsayılan `false` | — |
 
 Belgeler: [ADR-003](ADR-003-indexed-storage.md), [karşılaştırma](INDEXED-STORAGE-COMPARISON.md), [göç doğrulaması](STORAGE-MIGRATION-VERIFICATION.md) yalnız `feat/indexed-storage` dalında.

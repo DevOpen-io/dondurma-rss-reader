@@ -77,3 +77,11 @@ Host JIT, bu makine; tek koşu. Ham: `benchmarks/phase4/migration_{1000,10000,50
 **Göç sırasında arşiv beklemededir.** Liste ekranı Hive'daki anlık görüntüden gelir ve etkilenmez; çevrimdışı gövdeler ve kayıt yazımları göç bitene kadar bekler. 50k'lık bir arşivde bu ~30 sn demektir ve telefonda daha uzun olabilir. Bu süre ölçülmedi.
 
 **Tepe disk:** v3 kaynağı + yeni veritabanı (~2,1×), etkinleştirmeye kadar.
+
+## CI'da görülen eşzamanlı göç hatası (`087b7cd`)
+
+Linux CI'da tam suite içinde "two isolates migrating at once end with one verified database" bir kez başarısız oldu: ikinci isolate 200 yerine 0 kayıt gördü. Başarısız bir göç adımı `listRecords`'ta boş liste olarak döner (fail closed), yani ikinci isolate'in göç adımı bir istisna aldı. Yerelde tek çekirdekte 20/20 geçti; üretilemedi.
+
+Kodda bulunan bir yol: etkinlik kontrolü (`_isActive`) veritabanını meşgul zaman aşımı olmadan açıyordu. Başka bir bağlantı o anda kilit tutuyorsa (WAL kurulumu, kurtarma, checkpoint) adım anında başarısız oluyordu; diğer bütün açılışlar 2 sn bekler. Yeni test ("an active database briefly locked by another connection still opens") bunu yeniden üretti ve düzeltmeden önce başarısız oldu. `bc46d80` ile kontrol de bekliyor ve yeniden deniyor.
+
+**CI'daki hatanın bu yol olduğu kanıtlanmadı.**

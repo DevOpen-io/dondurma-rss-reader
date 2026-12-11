@@ -160,7 +160,9 @@ Ayrı ortamlar:
 | hardening `9c5b555` | PASS (Android yeniden denemede) | PASS |
 | hardening `faa5b78` | PASS | PASS (Windows adillik düzeltmesi dahil) |
 | hardening `26d4cc9` | PASS | 1. deneme FAIL (analyze-test: adillik testi), yeniden çalıştırma PASS |
-| indexed `cdbacb7` sonrası, iki dalın son başlıkları | Bu rapor commit'lendikten sonra koşar; sonuçlar teslim mesajında | |
+| hardening `787d162` | PASS | PASS |
+| indexed `087b7cd` | PASS | FAIL: analyze-test, "two isolates migrating at once" → `bc46d80` (bir yol düzeltildi, CI yolu kanıtlanmadı) |
+| indexed son başlık | Bu commit'ten sonra koşar; sonuç teslim mesajında | |
 | indexed `8b967b9` | PASS | FAIL: analyze, Drift prototipi → `039b2b3` ile düzeltildi |
 | indexed `cdbacb7` | PASS | PASS |
 
