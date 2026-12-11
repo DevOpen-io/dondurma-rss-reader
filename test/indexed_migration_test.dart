@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ice_cream_rss_reader/models/feed_item.dart';
 import 'package:ice_cream_rss_reader/services/archive_journal.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
@@ -30,9 +31,13 @@ void main() {
     ),
   );
 
-  ArticleRecordStore indexed({int? freeBytes}) =>
+  ArticleRecordStore indexed({int? freeBytes, String? fault}) =>
       ArticleRecordStore.migratingTo(
-        IndexedArchive(path: db().path, debugFreeBytes: freeBytes),
+        IndexedArchive(
+          path: db().path,
+          debugFreeBytes: freeBytes,
+          debugFault: fault,
+        ),
         journal: journal(),
         journalBase: v3().path,
       );
@@ -273,5 +278,123 @@ void main() {
     expect(await fresh.listRecords(), isEmpty);
     expect(v3().existsSync() && v3().lengthSync() > 200, isFalse);
     expect(File('${db().path}.migrating').existsSync(), isFalse);
+  });
+
+  test('v1 to SQLite end to end: the re-keyed record and the quarantined '
+      'one both arrive; the epoch carries over', () async {
+    File('${base()}.article-archive.json').writeAsStringSync(
+      jsonEncode({
+        'schema': 1,
+        'records': {
+          for (final id in ['solo', 'shared'])
+            id: {
+              'id': id,
+              'feedUrl': feed,
+              'body': '<p>$id</p>',
+              'owners': ['bookmark'],
+              'generation': 1,
+            },
+        },
+        'seen': <String, Object?>{},
+        'epoch': 42,
+      }),
+    );
+    FeedItem item(String id, String feedUrl) => FeedItem(
+      id: id,
+      siteName: 'Site',
+      title: id,
+      description: '',
+      link: '$feedUrl/$id',
+      feedUrl: feedUrl,
+    );
+    final known = [
+      item('solo', feed),
+      item('shared', feed),
+      item('shared', 'https://other.test/feed'),
+    ];
+    final s = ArticleRecordStore.migratingTo(
+      IndexedArchive(path: db().path),
+      journal: ArticleRecordStore(
+        KernelLockedArchivePersistence(stateFile: v3()),
+        previous: FileObservedArticlePersistence(stateFile: v2()),
+        legacy: FileObservedArticlePersistence(
+          stateFile: File('${base()}.article-archive.json'),
+        ),
+        knownInstances: () => known,
+      ),
+      journalBase: v3().path,
+    );
+    expect((await s.read(ref('solo')))!.body, '<p>solo</p>');
+    expect(await s.read(ref('shared')), isNull);
+    final gc = await s.listRecordsForGc();
+    expect(gc.clean, isTrue);
+    expect(gc.quarantine.map((r) => r.id), ['shared']);
+    expect(await s.currentEpoch(), greaterThanOrEqualTo(42));
+    expect(db().existsSync(), isTrue);
+    expect(v3().existsSync(), isFalse);
+  });
+
+  group('Phase 5 B: a failure at each migration step', () {
+    Future<void> failsBeforeActivation(String fault) async {
+      final before = await seedV3(40);
+      final s = indexed(fault: fault);
+      expect(await s.write(record(500)), StoreWriteResult.failed);
+      expect(db().existsSync(), isFalse, reason: 'nothing activated');
+      expect(await contents(journal()), before, reason: 'source untouched');
+      final again = indexed();
+      expect(await contents(again), before);
+      expect(File('${db().path}.migrating').existsSync(), isFalse);
+      expect(File('${db().path}$migrationFailedSuffix').existsSync(), isFalse);
+    }
+
+    test('disk full part way through the copy', () async {
+      await failsBeforeActivation('copy');
+    });
+
+    test('the checkpoint fails', () async {
+      await failsBeforeActivation('checkpoint');
+    });
+
+    test('the activation rename fails', () async {
+      await failsBeforeActivation('rename');
+    });
+
+    Future<void> failsAfterActivation(String fault) async {
+      final before = await seedV3(40);
+      final s = indexed(fault: fault);
+      // The step after the rename failed: this call fails …
+      expect(await s.write(record(500)), StoreWriteResult.failed);
+      expect(db().existsSync(), isTrue, reason: 'the rename happened');
+      // … the next one finds the active database and retires the source,
+      // which is exactly what it was built from.
+      expect(await contents(s), before);
+      expect(v3().existsSync(), isFalse);
+      expect(v3log().existsSync(), isFalse);
+      expect(
+        dir.listSync().where((e) => e.path.contains('.orphan-')),
+        isEmpty,
+      );
+      expect(await contents(indexed()), before);
+    }
+
+    test('the directory sync after the rename fails', () async {
+      await failsAfterActivation('syncdir');
+    });
+
+    test('removing the source fails', () async {
+      await failsAfterActivation('removeSource');
+    });
+
+    test('repeated activation: ten opens, one database, same contents',
+        () async {
+      final before = await seedV3(25);
+      for (var i = 0; i < 10; i++) {
+        expect(await contents(indexed()), before);
+      }
+      expect(
+        dir.listSync().where((e) => e.path.contains('.orphan-')),
+        isEmpty,
+      );
+    });
   });
 }

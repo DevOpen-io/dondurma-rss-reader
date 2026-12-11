@@ -40,10 +40,16 @@ class IndexedArchive implements IndexedArchiveApi {
     this.busyTimeout = const Duration(seconds: 2),
     this.transactionTimeout = const Duration(seconds: 10),
     @visibleForTesting this.debugFreeBytes,
+    @visibleForTesting this.debugFault,
   });
 
   /// Test seam: the free space the migration sees.
   final int? debugFreeBytes;
+
+  /// Test seam: the migration step that fails (Phase 5 B) — `copy` (a
+  /// disk-full error part way through the copy), `checkpoint`, `rename`
+  /// (activation), `syncdir` (after the rename), `removeSource`.
+  final String? debugFault;
 
   /// The database file.
   final String path;
@@ -266,6 +272,7 @@ class IndexedArchive implements IndexedArchiveApi {
               busyTimeoutMs: busyTimeout.inMilliseconds,
               transactionTimeoutMs: transactionTimeout.inMilliseconds,
               debugFreeBytes: debugFreeBytes,
+              debugFault: debugFault,
             ));
       _worker = worker;
       _starting = null;
@@ -307,6 +314,7 @@ class _Worker {
     required int busyTimeoutMs,
     required int transactionTimeoutMs,
     int? debugFreeBytes,
+    String? debugFault,
   }) async {
     final replies = ReceivePort();
     final exits = ReceivePort();
@@ -356,6 +364,7 @@ class _Worker {
         busyTimeoutMs,
         transactionTimeoutMs,
         debugFreeBytes,
+        debugFault,
       ),
       debugName: 'indexed-archive',
       onExit: exits.sendPort,
@@ -405,11 +414,17 @@ class _Worker {
 
   // ------------------------------------------------------------- isolate
 
-  static void _main((SendPort, String, int, int, int?) args) {
-    final (replies, path, busyTimeoutMs, transactionTimeoutMs, freeBytes) =
-        args;
+  static void _main((SendPort, String, int, int, int?, String?) args) {
+    final (
+      replies,
+      path,
+      busyTimeoutMs,
+      transactionTimeoutMs,
+      freeBytes,
+      fault,
+    ) = args;
     final commands = ReceivePort();
-    final engine = _Engine(path, busyTimeoutMs, freeBytes);
+    final engine = _Engine(path, busyTimeoutMs, freeBytes, fault);
     Timer? txnTimer;
     commands.listen((message) {
       final [id as int, op as String, params as List] =
@@ -479,7 +494,22 @@ class _CommitUnknown implements Exception {
 
 /// The database side, on the worker isolate.
 class _Engine {
-  _Engine(this.path, this.busyTimeoutMs, this.debugFreeBytes);
+  _Engine(this.path, this.busyTimeoutMs, this.debugFreeBytes, this.debugFault);
+
+  /// Test seam: see [IndexedArchive.debugFault].
+  final String? debugFault;
+
+  /// Fails here when the test seam names [point].
+  void _fault(String point) {
+    if (debugFault != point) return;
+    if (point == 'copy' || point == 'checkpoint') {
+      throw SqliteException(
+        extendedResultCode: point == 'copy' ? 13 : 10, // FULL, IOERR
+        message: 'injected $point failure',
+      );
+    }
+    throw FileSystemException('injected $point failure', path);
+  }
   final String path;
   final int busyTimeoutMs;
 
@@ -1008,10 +1038,15 @@ class _Engine {
       } on StateError catch (e) {
         _deleteDb(temp);
         _failMigration(e.message);
+      } catch (_) {
+        // Disk full, I/O: worth another attempt — no half copy kept.
+        _deleteDb(temp);
+        rethrow;
       }
       _activate(temp, directory);
       // The verified database is active: the source goes (no hidden copy
       // of the user's articles stays behind), the rename made durable first.
+      _fault('removeSource');
       for (final f in [snapshot, log]) {
         if (f.existsSync()) f.deleteSync();
       }
@@ -1090,6 +1125,7 @@ class _Engine {
         d.execute("INSERT OR REPLACE INTO meta VALUES('source', ?)", [source]);
       }
       d.execute("INSERT OR REPLACE INTO meta VALUES('activated', '1')");
+      _fault('checkpoint');
       d.execute('PRAGMA wal_checkpoint(TRUNCATE)');
       return result;
     } finally {
@@ -1100,11 +1136,13 @@ class _Engine {
   void _activate(String temp, String directory) {
     // The WAL was checkpointed and the connection closed: the database is
     // one complete file. The rename is the activation point.
+    _fault('rename');
     File(temp).renameSync(path);
     for (final suffix in const ['-wal', '-shm']) {
       final f = File('$temp$suffix');
       if (f.existsSync()) f.deleteSync();
     }
+    _fault('syncdir');
     LifecycleMutexBindings().syncDirectory(directory);
   }
 
@@ -1134,6 +1172,7 @@ class _Engine {
               jsonEncode(value),
             ]);
         }
+        if (inBatch == 10) _fault('copy');
         if (++inBatch >= 1000) {
           d.execute('COMMIT');
           d.execute('BEGIN');
