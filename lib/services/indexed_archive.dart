@@ -49,7 +49,9 @@ class IndexedArchive implements IndexedArchiveApi {
 
   /// Test seam: the migration step that fails (Phase 5 B) — `copy` (a
   /// disk-full error part way through the copy), `checkpoint`, `rename`
-  /// (activation), `syncdir` (after the rename), `removeSource`.
+  /// (activation), `syncdir` (after the rename), `removeSource`; `commit`
+  /// (the COMMIT fails: outcome unknown), `exitAfterCommit` (the worker
+  /// dies after a durable commit, before acknowledging it).
   final String? debugFault;
 
   /// The database file.
@@ -249,14 +251,26 @@ class IndexedArchive implements IndexedArchiveApi {
     return request.done.future;
   }
 
+  /// Interactive requests run since the last maintenance one.
+  int _interactiveStreak = 0;
+
+  /// Interactive requests go first, but after this many in a row a waiting
+  /// maintenance request (checkpoint, migration) runs: a steady stream of
+  /// reads cannot starve it (Phase 5 G).
+  static const _maxInteractiveStreak = 8;
+
   void _pump() {
     if (_running != null || _closed) return;
-    final next = _queue.isNotEmpty
-        ? _queue.removeFirst()
-        : _maintenance.isNotEmpty
+    final maintenanceTurn =
+        _maintenance.isNotEmpty &&
+        (_queue.isEmpty || _interactiveStreak >= _maxInteractiveStreak);
+    final next = maintenanceTurn
         ? _maintenance.removeFirst()
+        : _queue.isNotEmpty
+        ? _queue.removeFirst()
         : null;
     if (next == null) return;
+    _interactiveStreak = maintenanceTurn ? 0 : _interactiveStreak + 1;
     if (_room.isNotEmpty && _pending < maxQueued) {
       _room.removeFirst().complete();
     }
@@ -266,6 +280,9 @@ class IndexedArchive implements IndexedArchiveApi {
 
   Future<void> _run(_Request request) async {
     try {
+      // A worker that died (crash, Isolate.exit) is replaced, never waited
+      // on: its requests already failed (or became unknown, below).
+      if (_worker?._dead ?? false) _worker = null;
       final worker = await (_worker != null
           ? Future.value(_worker!)
           : _starting ??= _Worker.spawn(
@@ -280,7 +297,10 @@ class IndexedArchive implements IndexedArchiveApi {
       request.done.complete(await worker.call(request.op, request.args));
     } catch (error) {
       _starting = null;
-      if (error is IndexedArchiveException) {
+      // An unknown commit outcome keeps its meaning: wrapping it as an
+      // IndexedArchiveException ("nothing was committed") reported a commit
+      // that may have happened as a plain failure (Phase 5 G).
+      if (error is IndexedArchiveException || error is IndexedCommitUnknown) {
         request.done.completeError(error);
       } else {
         request.done.completeError(IndexedArchiveException('$error'));
@@ -307,6 +327,10 @@ class _Worker {
   final ReceivePort _replies;
   final ReceivePort _exits;
   final _pending = <int, Completer<Object?>>{};
+
+  /// The operation of each pending request: a commit cut off by the
+  /// worker's death may have been durable.
+  final _ops = <int, String>{};
   int _next = 0;
   bool _dead = false;
 
@@ -329,6 +353,7 @@ class _Worker {
       }
       if (!started) return;
       final [id as int, ok as bool, value] = message as List<Object?>;
+      worker._ops.remove(id);
       final done = worker._pending.remove(id);
       if (done == null) return;
       if (ok) {
@@ -390,16 +415,23 @@ class _Worker {
     final id = _next++;
     final done = Completer<Object?>();
     _pending[id] = done;
+    _ops[id] = op;
     _commands.send([id, op, args]);
     return done.future;
   }
 
   void _fail(String why) {
     _dead = true;
-    for (final c in _pending.values) {
-      c.completeError(IndexedArchiveException(why));
+    for (final MapEntry(key: id, value: c) in _pending.entries) {
+      // The commit may have reached the disk before the worker died.
+      c.completeError(
+        _ops[id] == 'commit'
+            ? const IndexedCommitUnknown()
+            : IndexedArchiveException(why),
+      );
     }
     _pending.clear();
+    _ops.clear();
     _replies.close();
     _exits.close();
   }
@@ -745,7 +777,12 @@ class _Engine {
       rethrow;
     }
     try {
+      if (debugFault == 'commit') {
+        throw SqliteException(extendedResultCode: 10, message: 'injected');
+      }
       db.execute('COMMIT');
+      // The commit is durable; the worker dies before it can say so.
+      if (debugFault == 'exitAfterCommit') Isolate.exit();
     } catch (e) {
       // SQLite may have rolled back or not: the outcome is not known here.
       _txn = null;
