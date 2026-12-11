@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:sqlite3/sqlite3.dart';
@@ -1013,8 +1014,10 @@ class _Engine {
         _activate(temp, directory);
         return 'empty';
       }
-      final needed =
-          snapshot.lengthSync() + (log.existsSync() ? log.lengthSync() : 0);
+      // The database (about the source's size) and the verification's
+      // scratch file (at most the records the log touched: <= the log).
+      final logBytes = log.existsSync() ? log.lengthSync() : 0;
+      final needed = snapshot.lengthSync() + 2 * logBytes;
       try {
         final free = debugFreeBytes ?? bindings.freeBytes(directory);
         if (free < needed + 8 * 1024 * 1024) {
@@ -1208,28 +1211,63 @@ class _Engine {
     }
   }
 
-  /// The log's committed frames for [generation], one at a time. A stale
-  /// log (one generation behind: its frames are in the snapshot) or none
-  /// gives nothing; a torn tail ends it; anything else that does not verify
-  /// fails the migration (fail closed, source kept).
+  /// The log's committed frames for [generation], read from the file one
+  /// frame at a time — memory is bounded by the largest frame, not the log
+  /// (Phase 5 B). A stale log (one generation behind: its frames are in
+  /// the snapshot) or none gives nothing; a torn tail ends it; anything
+  /// else that does not verify fails the migration (fail closed, source
+  /// kept) — the rules of readJournalFrames.
   static Iterable<Map> _frames(File log, int generation) sync* {
     if (!log.existsSync() || log.lengthSync() == 0) return;
-    final bytes = log.readAsBytesSync();
-    final header = readJournalHeader(bytes);
-    if (header == null) throw const FormatException('damaged journal header');
-    if (header.generation == generation - 1) return;
-    if (header.generation != generation) {
-      throw const FormatException('journal of another generation');
+    final file = log.openSync();
+    try {
+      final length = file.lengthSync();
+      final header = readJournalHeader(
+        file.readSync(length < journalHeadBytes ? length : journalHeadBytes),
+      );
+      if (header == null) throw const FormatException('damaged journal header');
+      if (header.generation == generation - 1) return;
+      if (header.generation != generation) {
+        throw const FormatException('journal of another generation');
+      }
+      var at = header.length;
+      while (at < length) {
+        file.setPositionSync(at);
+        // Fewer bytes than a frame header: an append cut short.
+        if (length - at < journalFrameOverhead) return;
+        final head = file.readSync(journalFrameOverhead);
+        // The file grew but nothing of the append reached the disk.
+        if (head.every((b) => b == 0) && _zeroFrom(file, at, length)) return;
+        final next =
+            at + journalFrameOverhead + ByteData.sublistView(head).getUint32(0);
+        if (next > length) return; // a final frame never completely written
+        file.setPositionSync(at);
+        final frame = file.readSync(next - at);
+        Object? payload;
+        final read = readJournalFrames(frame, 0, (p) => payload = p);
+        if (read.tail != JournalTail.clean) {
+          // Only the file's final frame, its payload never written, is torn.
+          if (read.tail == JournalTail.torn && next == length) return;
+          throw const FormatException('corrupt journal frame');
+        }
+        if (payload is! Map) throw const FormatException('journal delta');
+        yield payload as Map;
+        at = next;
+      }
+    } finally {
+      file.closeSync();
     }
-    final deltas = <Map>[];
-    final read = readJournalFrames(bytes, header.length, (payload) {
-      if (payload is! Map) throw const FormatException('journal delta');
-      deltas.add(payload);
-    });
-    if (read.tail == JournalTail.corrupt) {
-      throw const FormatException('corrupt journal frame');
+  }
+
+  /// Whether [file] holds only zero bytes from [at] to [length].
+  static bool _zeroFrom(RandomAccessFile file, int at, int length) {
+    file.setPositionSync(at);
+    while (file.positionSync() < length) {
+      final chunk = file.readSync(1 << 16);
+      if (chunk.isEmpty) break;
+      if (chunk.any((b) => b != 0)) return false;
     }
-    yield* deltas;
+    return true;
   }
 
   /// Every record, stamp and quarantined record of the built database
@@ -1245,14 +1283,27 @@ class _Engine {
     final d = sqlite3.open(temp, mode: OpenMode.readOnly);
     final previous = _db;
     _db = d;
+    // The touched records' expected values are rebuilt in a scratch file,
+    // not in memory: a log that rewrote most of a large archive would
+    // otherwise hold all of it at once (Phase 5 B measured 3.6 GB at 50k).
+    // A throwaway, deleted below: no durability needed.
+    final scratchPath = '$temp.verify';
+    _deleteDb(scratchPath);
+    final x = sqlite3.open(scratchPath);
     try {
       final check = d.select('PRAGMA integrity_check');
       if (check.length != 1 || check.first.values.first != 'ok') {
         throw StateError('integrity check failed');
       }
+      x.execute('PRAGMA journal_mode=OFF');
+      x.execute('PRAGMA synchronous=OFF');
+      x.execute('''
+        CREATE TABLE r(key TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE s(key TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
+      ''');
       final scanner = ArchiveSnapshotScanner(snapshot);
-      // Pass 1 over the log: which keys it touches. The snapshot's
-      // generation is its first member.
+      // Pass 1 over the log: which keys it touches (keys only). The
+      // snapshot's generation is its first member.
       final head = snapshot.openSync();
       final gen = snapshotGenerationOf(
         String.fromCharCodes(head.readSync(journalHeadBytes)),
@@ -1260,8 +1311,7 @@ class _Engine {
       head.closeSync();
       final touchedRecords = <String>{};
       final touchedSeen = <String>{};
-      final deltas = _frames(log, gen ?? 0).toList();
-      for (final delta in deltas) {
+      for (final delta in _frames(log, gen ?? 0)) {
         for (final part in const ['r', 'p']) {
           touchedRecords.addAll(
             ((delta[part] as Map?) ?? const {}).keys.cast(),
@@ -1269,34 +1319,28 @@ class _Engine {
         }
         touchedSeen.addAll(((delta['s'] as Map?) ?? const {}).keys.cast());
       }
-      // Pass 2 over the snapshot: compare, and keep touched bases.
-      final partial = <String, dynamic>{
-        'schema': 2,
-        'records': <String, dynamic>{},
-        'seen': <String, dynamic>{},
-        'quarantine': <String, dynamic>{},
-        'epoch': 0,
-      };
+      // Pass 2 over the snapshot: compare untouched entries directly; the
+      // touched ones' bases go to the scratch file.
       var records = 0, seen = 0, quarantine = 0;
+      x.execute('BEGIN');
       scanner.scan((map, key, raw) {
-        final value = jsonDecode(raw);
         switch (map) {
           case 'records':
             if (touchedRecords.contains(key)) {
-              (partial['records'] as Map)[key] = value;
+              x.execute('INSERT OR REPLACE INTO r VALUES(?, ?)', [key, raw]);
             } else {
               records++;
-              if (!_same(_read(key), _record(value))) {
+              if (!_same(_read(key), _record(jsonDecode(raw)))) {
                 throw StateError('record differs after migration');
               }
             }
           case 'seen':
             if (touchedSeen.contains(key)) {
-              (partial['seen'] as Map)[key] = value;
+              x.execute('INSERT OR REPLACE INTO s VALUES(?, ?)', [key, raw]);
             } else {
               seen++;
               final rows = d.select('SELECT at FROM seen WHERE key = ?', [key]);
-              if (rows.isEmpty || rows.first['at'] != value) {
+              if (rows.isEmpty || rows.first['at'] != jsonDecode(raw)) {
                 throw StateError('first-seen stamp differs after migration');
               }
             }
@@ -1307,17 +1351,57 @@ class _Engine {
               [key],
             );
             if (rows.isEmpty ||
-                !_same(jsonDecode(rows.first['record'] as String), value)) {
+                !_same(
+                  jsonDecode(rows.first['record'] as String),
+                  jsonDecode(raw),
+                )) {
               throw StateError('quarantined record differs after migration');
             }
         }
       });
-      partial['epoch'] = scanner.scalars['epoch'] ?? 0;
-      for (final delta in deltas) {
-        applyJournalDelta(partial, delta);
+      // Pass 3 over the log: replay each delta on just the rows it names,
+      // with the journal's own applyJournalDelta (not this engine's copy).
+      var epoch = scanner.scalars['epoch'] ?? 0;
+      Object? load(String table, String key) {
+        final rows = x.select('SELECT v FROM $table WHERE key = ?', [key]);
+        return rows.isEmpty ? null : jsonDecode(rows.first['v'] as String);
       }
+
+      void store(String table, String key, Object? value) => value == null
+          ? x.execute('DELETE FROM $table WHERE key = ?', [key])
+          : x.execute('INSERT OR REPLACE INTO $table VALUES(?, ?)', [
+              key,
+              jsonEncode(value),
+            ]);
+
+      for (final delta in _frames(log, gen ?? 0)) {
+        final recordKeys = <String>{
+          for (final part in const ['r', 'p'])
+            ...((delta[part] as Map?) ?? const {}).keys.cast<String>(),
+        };
+        final seenKeys = ((delta['s'] as Map?) ?? const {}).keys
+            .cast<String>();
+        final state = <String, dynamic>{
+          'records': <String, dynamic>{
+            for (final key in recordKeys) key: ?load('r', key),
+          },
+          'seen': <String, dynamic>{},
+          'epoch': epoch,
+        };
+        applyJournalDelta(state, delta);
+        final after = state['records'] as Map;
+        for (final key in recordKeys) {
+          store('r', key, after[key]);
+        }
+        final stamps = state['seen'] as Map;
+        for (final key in seenKeys) {
+          store('s', key, stamps[key]);
+        }
+        epoch = state['epoch'];
+      }
+      x.execute('COMMIT');
       for (final key in touchedRecords) {
-        final want = (partial['records'] as Map)[key];
+        final want = load('r', key);
         final have = _read(key);
         if (want == null ? have != null : !_same(have, _record(want))) {
           throw StateError('replayed record differs after migration');
@@ -1325,7 +1409,7 @@ class _Engine {
         if (want != null) records++;
       }
       for (final key in touchedSeen) {
-        final want = (partial['seen'] as Map)[key];
+        final want = load('s', key);
         final rows = d.select('SELECT at FROM seen WHERE key = ?', [key]);
         if (want == null
             ? rows.isNotEmpty
@@ -1337,12 +1421,14 @@ class _Engine {
       if (records != built.records ||
           seen != built.seen ||
           quarantine != built.quarantine ||
-          partial['epoch'] != built.epoch) {
+          epoch != built.epoch) {
         throw StateError('migrated counts or epoch differ');
       }
     } finally {
       _db = previous;
       d.close();
+      x.close();
+      _deleteDb(scratchPath);
     }
   }
 

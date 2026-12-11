@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
@@ -395,6 +396,62 @@ void main() {
         dir.listSync().where((e) => e.path.contains('.orphan-')),
         isEmpty,
       );
+    });
+  });
+
+  group('Phase 5 B: the log is streamed frame by frame, same rules', () {
+    /// A seeded v3 archive: its contents and its log's bytes.
+    Future<Map<String, Object?>> seededLog() async {
+      final before = await seedV3(10);
+      return {'before': before, 'bytes': v3log().readAsBytesSync()};
+    }
+
+    test('a final frame cut short (torn) is ignored', () async {
+      final seeded = await seededLog();
+      final bytes = seeded['bytes'] as List<int>;
+      final epochBefore = await journal().currentEpoch();
+      v3log().writeAsBytesSync([
+        ...bytes,
+        ...encodeJournalFrame({'e': epochBefore + 5}).sublist(0, 11),
+      ]);
+      final s = indexed();
+      expect(await contents(s), seeded['before']);
+    });
+
+    test('a zero-filled tail (the append never reached the disk) is '
+        'ignored', () async {
+      final seeded = await seededLog();
+      v3log().writeAsBytesSync([
+        ...seeded['bytes'] as List<int>,
+        ...List.filled(5000, 0),
+      ]);
+      expect(await contents(indexed()), seeded['before']);
+    });
+
+    test('a complete final frame that fails its checksum fails closed',
+        () async {
+      final seeded = await seededLog();
+      final frame = encodeJournalFrame({'e': 99});
+      frame[frame.length - 2] ^= 0x01;
+      v3log().writeAsBytesSync([...seeded['bytes'] as List<int>, ...frame]);
+      final kept = v3log().readAsBytesSync();
+      final s = indexed();
+      expect(await s.write(record(900)), StoreWriteResult.failed);
+      expect(db().existsSync(), isFalse);
+      expect(v3log().readAsBytesSync(), kept);
+      expect(File('${db().path}$migrationFailedSuffix').existsSync(), isTrue);
+    });
+
+    test('a damaged frame in the middle fails closed', () async {
+      final seeded = await seededLog();
+      final bytes = List<int>.of(seeded['bytes'] as List<int>);
+      // The header frame is ~16 bytes; corrupt a byte well inside the first
+      // delta frame after it.
+      final header = readJournalHeader(Uint8List.fromList(bytes))!;
+      bytes[header.length + journalFrameOverhead + 3] ^= 0x20;
+      v3log().writeAsBytesSync(bytes);
+      expect(await indexed().write(record(900)), StoreWriteResult.failed);
+      expect(db().existsSync(), isFalse);
     });
   });
 }
