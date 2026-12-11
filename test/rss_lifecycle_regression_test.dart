@@ -125,6 +125,13 @@ Future<void> _waitForRefresh(FeedProvider feed) async {
   if (feed.isSyncing) await _waitUntil(() => !feed.isSyncing);
 }
 
+/// The start-up refresh of a fresh provider has finished: it has synced
+/// (online) and is not syncing. [_waitForRefresh] guesses with a 20 ms
+/// pause, which returns before a refresh that starts later than that —
+/// under load it did (Phase 5 E).
+Future<void> _waitForStartupRefresh(FeedProvider feed) =>
+    _waitUntil(() => feed.lastSyncTime != null && !feed.isSyncing);
+
 List<FeedItem> _persistedItems() {
   final raw = readListSnapshot(Hive.box('feeds'));
   if (raw == null) return [];
@@ -1473,7 +1480,7 @@ void main() {
     test('the cache limit trims offline members, then every feed '
         'answers 304', () async {
       final first = _providers();
-      await _waitForRefresh(first.feed);
+      await _waitForStartupRefresh(first.feed);
       expect(slowShown(first.feed), slowIds);
       await first.feed.idle;
       final records = ArticleRecordStore.forBox(Hive.box('feeds'));
@@ -1490,7 +1497,7 @@ void main() {
       first.feed.dispose();
 
       final restarted = _providers();
-      await _waitForRefresh(restarted.feed);
+      await _waitForStartupRefresh(restarted.feed);
       expect(server.counts['/slow-feed.xml'], 2, reason: 'one 304');
       expect(slowShown(restarted.feed), slowIds);
       restarted.feed.dispose();
@@ -1513,14 +1520,14 @@ void main() {
           }),
         );
         final providers = _providers();
-        await _waitForRefresh(providers.feed);
+        await _waitForStartupRefresh(providers.feed);
         expect(slowShown(providers.feed), slowIds);
         await providers.feed.idle;
         providers.feed.dispose();
 
         // Healed once: the next start may use 304s again.
         final restarted = _providers();
-        await _waitForRefresh(restarted.feed);
+        await _waitForStartupRefresh(restarted.feed);
         expect(slowShown(restarted.feed), slowIds);
         expect(server.counts['/slow-feed.xml'], 2);
         restarted.feed.dispose();
@@ -1533,7 +1540,7 @@ void main() {
       expect(ids, containsAll([...slowIds, ...fastIds]));
 
       final providers = _providers();
-      await _waitForRefresh(providers.feed);
+      await _waitForStartupRefresh(providers.feed);
       expect(server.counts['/slow-feed.xml'], 2, reason: 'one 304');
       expect(slowShown(providers.feed), slowIds);
       providers.feed.dispose();
