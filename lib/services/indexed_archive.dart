@@ -86,8 +86,14 @@ class IndexedArchive implements IndexedArchiveApi {
   /// keys of records holding a non-empty body.
   @override
   Future<({List<Map<String, Object?>> records, Set<String> withBody})>
-  listRecords({bool withBodies = false, bool quarantine = false}) async {
-    final r = (await _call('list', [withBodies, quarantine])) as List;
+  listRecords({
+    bool withBodies = false,
+    bool quarantine = false,
+    String? only,
+    String? title,
+  }) async {
+    final r =
+        (await _call('list', [withBodies, quarantine, only, title])) as List;
     return (
       records: (r[0] as List).cast<Map<String, Object?>>(),
       withBody: (r[1] as List).cast<String>().toSet(),
@@ -637,7 +643,12 @@ class _Engine {
       case 'read':
         return _read(params[0] as String);
       case 'list':
-        return _list(params[0] as bool, params[1] as bool);
+        return _list(
+          params[0] as bool,
+          params[1] as bool,
+          only: params[2] as String?,
+          title: params[3] as String?,
+        );
       case 'epoch':
         return _epoch();
       case 'allSeen':
@@ -709,7 +720,12 @@ class _Engine {
     return record.cast<String, Object?>();
   }
 
-  List<Object?> _list(bool withBodies, bool quarantine) {
+  List<Object?> _list(
+    bool withBodies,
+    bool quarantine, {
+    String? only,
+    String? title,
+  }) {
     if (quarantine) {
       return [
         [
@@ -726,9 +742,17 @@ class _Engine {
             'SELECT r.key, r.has_body, r.meta, b.body FROM records r '
             'LEFT JOIN bodies b USING(key)',
           )
-        : db.select('SELECT key, has_body, meta FROM records');
+        : db.select(
+            'SELECT key, has_body, meta FROM records'
+            '${only == null ? '' : ' WHERE tombstoned = 0'}',
+          );
     for (final r in rows) {
       final record = jsonDecode(r['meta'] as String) as Map;
+      if (only == RecordFilter.pendingWork &&
+          !RecordFilter.mayHavePendingWork(record)) {
+        continue;
+      }
+      if (only == RecordFilter.titled && record['title'] != title) continue;
       if (withBodies && r['body'] != null) record['body'] = r['body'];
       records.add(record);
       if (r['has_body'] == 1) withBody.add(r['key'] as String);

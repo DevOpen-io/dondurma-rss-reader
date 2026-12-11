@@ -1385,6 +1385,50 @@ class ArticleRecordStore {
     );
   }
 
+  /// Live, owned records that may have preparation work due: the body or a
+  /// media piece is not final ([RecordFilter.pendingWork]) — a superset of
+  /// the preparation sweep's own check, which keeps the retry times. The
+  /// indexed archive filters in its worker (Phase 5 F): records with
+  /// nothing to do never cross into this isolate. Fails closed (empty).
+  Future<List<ArticleRecord>> listRecordsWithPendingWork() => _listFiltered(
+    RecordFilter.pendingWork,
+    (r) =>
+        !r.tombstoned &&
+        r.owners.isNotEmpty &&
+        ((r.bodyState != MediaState.ready && r.link.isNotEmpty) ||
+            r.media.values.any(
+              (e) => e.state != MediaState.ready && e.state != MediaState.gone,
+            )),
+  );
+
+  /// Live records titled exactly [title] (worker-filtered, as above).
+  Future<List<ArticleRecord>> listRecordsTitled(String title) => _listFiltered(
+    RecordFilter.titled,
+    (r) => !r.tombstoned && r.title == title,
+    title: title,
+  );
+
+  Future<List<ArticleRecord>> _listFiltered(
+    String only,
+    bool Function(ArticleRecord record) keep, {
+    String? title,
+  }) async {
+    final indexed = _indexed;
+    if (indexed == null) return (await listRecords()).where(keep).toList();
+    try {
+      await _ready();
+      return [
+        for (final raw in (await indexed.listRecords(
+          only: only,
+          title: title,
+        )).records)
+          ?_decodeRaw(raw),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Every decodable live record. Corrupt entries are skipped — callers
   /// doing media GC must treat "absent here" as "unknown", not "safe to
   /// delete". Fails closed (returns empty) on storage errors. The indexed

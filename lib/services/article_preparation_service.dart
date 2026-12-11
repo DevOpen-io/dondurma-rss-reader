@@ -461,7 +461,7 @@ class ArticlePreparationService {
     final link = ArticleIdentity.normalizeArticleUrl(item.link);
     if (link == null || item.title.isEmpty) return null;
     final self = ArticleRef.of(item);
-    for (final record in await _records.listRecords()) {
+    for (final record in await _records.listRecordsTitled(item.title)) {
       if (record.tombstoned ||
           record.bodyState != MediaState.ready ||
           record.bodySource != 'extracted' ||
@@ -527,7 +527,9 @@ class ArticlePreparationService {
     // Fence before the snapshot: a reset during either read must reject
     // all old commits, never license stale content with the new epoch.
     final epoch = await _records.currentEpoch();
-    final records = await _records.listRecords();
+    // Only records that may have work: on the indexed archive the rest
+    // never leave its worker (Phase 5 F).
+    final records = await _records.listRecordsWithPendingWork();
     var attempted = 0;
     for (final record in records) {
       if (record.tombstoned || record.owners.isEmpty) continue;

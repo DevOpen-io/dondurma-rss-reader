@@ -7,9 +7,17 @@ abstract interface class IndexedArchiveApi {
 
   /// Every record's metadata (bodies left out unless [withBodies]) — or,
   /// with [quarantine], the quarantined records — and the keys of records
-  /// holding a non-empty body.
+  /// holding a non-empty body. With [only] the database worker filters
+  /// (Phase 5 F) and only matching records cross into the caller's
+  /// isolate: [RecordFilter.pendingWork], or [RecordFilter.titled] with
+  /// [title].
   Future<({List<Map<String, Object?>> records, Set<String> withBody})>
-  listRecords({bool withBodies = false, bool quarantine = false});
+  listRecords({
+    bool withBodies = false,
+    bool quarantine = false,
+    String? only,
+    String? title,
+  });
 
   Future<int> epoch();
 
@@ -84,6 +92,36 @@ abstract interface class IndexedArchiveApi {
   /// its WAL and SHM removed first so nothing of it is replayed. A busy or
   /// unavailable database throws (the reset stays pending).
   Future<void> reset(int epoch);
+}
+
+/// Worker-side record filters for [IndexedArchiveApi.listRecords].
+abstract final class RecordFilter {
+  /// Live (not tombstoned), owned records whose body or some media piece
+  /// is not final yet — a superset of what has preparation work due
+  /// (retry times are the caller's to check).
+  static const pendingWork = 'pendingWork';
+
+  /// Live records with exactly this title.
+  static const titled = 'titled';
+
+  /// [pendingWork] on a record's JSON (the archive's own representation).
+  static bool mayHavePendingWork(Map record) {
+    if (record['tombstoned'] == true) return false;
+    final owners = record['owners'];
+    if (owners is! List || owners.isEmpty) return false;
+    final link = record['link'];
+    if (record['bodyState'] != 'ready' && link is String && link.isNotEmpty) {
+      return true;
+    }
+    final media = record['media'];
+    if (media is Map) {
+      for (final entry in media.values) {
+        final state = entry is Map ? entry['state'] : null;
+        if (state != 'ready' && state != 'gone') return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// Beside the database: a migration that failed for good (Phase 5 B).
