@@ -11,8 +11,10 @@
 // not device numbers.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show FramePhase;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -146,6 +148,43 @@ Map<String, Object?> _summary(List<FrameTiming> frames) {
   };
 }
 
+/// Moments in the run (Timeline clock, µs) the longest frames are matched
+/// against (Phase 5 H): page loads, scroll passes.
+final _marks = <(int, String)>[];
+void _mark(String what) => _marks.add((Timeline.now, what));
+
+/// The [n] longest frames: durations, when they started (ms after [t0]) and
+/// the nearest mark before them.
+List<Map<String, Object?>> _worst(
+  List<FrameTiming> frames,
+  int t0, {
+  int n = 5,
+}) {
+  final top = List.of(frames)
+    ..sort((a, b) => b.totalSpan.compareTo(a.totalSpan));
+  return [
+    for (final f in top.take(n))
+      () {
+        final at = f.timestampInMicroseconds(FramePhase.vsyncStart);
+        (int, String)? before;
+        for (final m in _marks) {
+          if (m.$1 <= at + 1000) before = m;
+        }
+        return {
+          'total_us': f.totalSpan.inMicroseconds,
+          'build_us': f.buildDuration.inMicroseconds,
+          'raster_us': f.rasterDuration.inMicroseconds,
+          'vsync_overhead_us': f.vsyncOverhead.inMicroseconds,
+          'at_ms': (at - t0) ~/ 1000,
+          // Absolute (Timeline clock): matches VM service CPU samples.
+          'vsync_us': at,
+          'after_mark': before?.$2,
+          'mark_to_frame_ms': before == null ? null : (at - before.$1) ~/ 1000,
+        };
+      }(),
+  ];
+}
+
 /// The longest vertical scrollable on screen with content to scroll.
 ScrollableState? _feedList() {
   ScrollableState? best;
@@ -193,6 +232,17 @@ Future<void> _run(Stopwatch sinceMain) async {
   frames.clear();
   final position = list.position;
   result['list_extent_px'] = position.maxScrollExtent.round();
+  final scrollStart = Timeline.now;
+  _marks.clear();
+  var extent = position.maxScrollExtent;
+  void onScroll() {
+    if (position.maxScrollExtent != extent) {
+      extent = position.maxScrollExtent;
+      _mark('extent ${extent.round()}');
+    }
+  }
+
+  position.addListener(onScroll);
   // Sustained: to the end of the list over and over (each end loads the
   // next page), then back up.
   var scrolled = 0.0;
@@ -200,6 +250,7 @@ Future<void> _run(Stopwatch sinceMain) async {
     final from = position.pixels;
     final to = position.maxScrollExtent;
     if (to - from < 50) break;
+    _mark('pass $pass');
     await position.animateTo(
       to,
       duration: Duration(milliseconds: ((to - from) / 4).round()),
@@ -218,7 +269,9 @@ Future<void> _run(Stopwatch sinceMain) async {
   result['rss_after_scroll_bytes'] = ProcessInfo.currentRss;
   result['max_rss_bytes'] = ProcessInfo.maxRss;
   await Future<void>.delayed(const Duration(milliseconds: 500));
+  position.removeListener(onScroll);
   result['scroll_frames'] = _summary(frames);
+  result['scroll_worst_frames'] = _worst(frames, scrollStart);
 
   // Open an archived (offline) article: its body comes from the durable
   // archive, not from the feed list.
