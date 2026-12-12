@@ -1,0 +1,29 @@
+{
+ "records": 50000,
+ "pending": 500,
+ "old_list_all_then_filter_median_us": 636592,
+ "new_worker_filter_median_us": 159226,
+ "old_longest_ui_gap_median_us": 238075,
+ "new_longest_ui_gap_median_us": 4661,
+ "samples": {
+  "old_us": [
+   636190,
+   634477,
+   647158,
+   670043,
+   628727,
+   636592,
+   642743
+  ],
+  "new_us": [
+   159226,
+   163615,
+   148683,
+   167717,
+   155154,
+   158363,
+   167937
+  ]
+ },
+ "mode": "flutter test (host VM, JIT)"
+}

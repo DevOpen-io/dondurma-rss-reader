@@ -1,0 +1,22 @@
+# CRASH_BACKEND=sqlite tool/crash/run_kill_loop.sh 20 on feat/indexed-storage at c9abee1, 2026-12-12
+round 1: killed after 292 acks; VERIFY ok 292 acknowledged, 589 present
+round 2: killed after 1122 acks; VERIFY ok 1414 acknowledged, 2835 present
+round 3: killed after 879 acks; VERIFY ok 2293 acknowledged, 4595 present
+round 4: killed after 193 acks; VERIFY ok 2486 acknowledged, 4985 present
+round 5: killed after 880 acks; VERIFY ok 3366 acknowledged, 6749 present
+round 6: killed after 996 acks; VERIFY ok 4362 acknowledged, 8745 present
+round 7: killed after 504 acks; VERIFY ok 4866 acknowledged, 9757 present
+round 8: killed after 1157 acks; VERIFY ok 6023 acknowledged, 12075 present
+round 9: killed after 1297 acks; VERIFY ok 7320 acknowledged, 14673 present
+round 10: killed after 164 acks; VERIFY ok 7484 acknowledged, 15005 present
+round 11: killed after 1178 acks; VERIFY ok 8662 acknowledged, 17364 present
+round 12: killed after 548 acks; VERIFY ok 9210 acknowledged, 18465 present
+round 13: killed after 187 acks; VERIFY ok 9397 acknowledged, 18841 present
+round 14: killed after 1100 acks; VERIFY ok 10497 acknowledged, 21046 present
+round 15: killed after 1398 acks; VERIFY ok 11895 acknowledged, 23844 present
+round 16: killed after 830 acks; VERIFY ok 12725 acknowledged, 25507 present
+round 17: killed after 1016 acks; VERIFY ok 13741 acknowledged, 27543 present
+round 18: killed after 707 acks; VERIFY ok 14448 acknowledged, 28959 present
+round 19: killed after 597 acks; VERIFY ok 15045 acknowledged, 30157 present
+round 20: killed after 353 acks; VERIFY ok 15398 acknowledged, 30867 present
+passed 20/20
