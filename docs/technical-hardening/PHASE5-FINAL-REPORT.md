@@ -228,18 +228,20 @@ Ham turlar: `benchmarks/phase5/kill_loop_*`, `migration_kill_loop_*`.
 
 ## 18. Test artifact'ları
 
-| Dosya | Kaynak | Bayrak | Tür | Mimari | Boyut | SHA-256 | İmza | Ortam |
-|---|---|---|---|---|---:|---|---|---|
-| `dondurma-acceptance-journal-f1e3e60-release-arm64.apk` | `f1e3e60` | kapalı | release (R8) | arm64-v8a | 33.258.621 B | `36b29cda1a6df67e90a8e44ceec9b37e89d93b44dc751951881d42269befb58d` | Tek kullanımlık test anahtarı | Yerel derleme; cihazda denenmedi |
-| `dondurma-acceptance-sqlite-b9950fc-release-arm64.apk` | `b9950fc` | açık | release (R8) | arm64-v8a | 35.197.334 B | `7f53de8fdf112c3fd00c3f6dcc060d9be060cb191627f21da1d255d8c6cf059a` | Tek kullanımlık test anahtarı | Yerel derleme; `c9abee1`'deki x86_64 eşi emülatörde açıldı |
+Kalıcı dizin: `/home/alha/dondurma-acceptance/` (`SHA256SUMS`, `datasets/`, `test-signing-key/`). Geçici scratchpad kopyaları geçersizdir.
 
-Ortak özellikler: uygulama kimliği `io.devopen.dondurma.acceptance`, etiket "Dondurma (test)", sürüm 1.8.0 (23). Mevcut kurulumun yanına kurulur.
+| Dosya | Kaynak | Bayrak | Tür | Mimari | Boyut | SHA-256 |
+|---|---|---|---|---|---:|---|
+| `dondurma-acceptance-journal-f1e3e60-release-arm64.apk` | `f1e3e60` | kapalı | release (R8) | arm64-v8a | 33.258.621 B | `36b29cda1a6df67e90a8e44ceec9b37e89d93b44dc751951881d42269befb58d` |
+| `dondurma-acceptance-sqlite-7385fe4-release-arm64.apk` | `7385fe4` | `DONDURMA_INDEXED_STORAGE=true` | release (R8) | arm64-v8a | 35.197.334 B | `34e4f87b242cb54cb90c6aa2960fcbca48a40c5ef06cb7bb1b6c58034c32e6ee` |
+
+- **Ortak özellikler:** uygulama kimliği `io.devopen.dondurma.acceptance`, etiket "Dondurma (test)", sürüm 1.8.0 (23), Gradle `-Pacceptance=true`. Mevcut kurulumun yanına kurulur.
+- **İmza:** iki APK da `apksigner verify --print-certs` ile doğrulandı, aynı sertifika: `CN=Dondurma acceptance test key - NOT FOR RELEASE`, SHA-256 `626a71ff5bf64509f150b6076d47be3f647e83cec19cea090399eeb212f0c6be`, SHA-1 `d22fdf7d2db007aef8471899daf53e0bcd7c9ed8`. Bu yüzden `adb install -r` journal adayından SQLite adayına veri silmeden geçer.
+- **Yeniden derleme:** SQLite APK'sı kalıcılık düzeltmesinden (`7385fe4`) sonra yeniden derlendi. `b9950fc` APK'sı geçersizdir. `78c6cb5` yalnız test/araç ekler; `lib/`, `android/` ve `pubspec` farkı yok.
 
 Bilinen sınırlar:
 - widget'lar test kimliğinde güncellenmez;
 - iki aday aynı kimliği paylaşır, aynı anda kurulamaz.
-
-İmza sertifikası: `CN=Dondurma acceptance test key - NOT FOR RELEASE`, SHA-256 `626a71ff…c6be` (yalnız journal APK için yazdırıldı).
 
 **APK boyutu (release, arm64):** fark 1.938.713 bayt.
 - `libsqlite3.so`: 1.731.512 bayt;
@@ -250,7 +252,28 @@ Phase 4'teki 3,4 MB'lık açıklanamayan fark profil derlemesinde ölçülmüşt
 
 ## 19. Cihaz kabul listesi
 
-[REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md): 15 senaryo (temiz kurulum, yükseltme, göç, çevrimdışı, yer imi, okundu, yenileme, arka plan, kaydırma, arama, yeniden başlatma, zorla durdurma, önbellek, yedek/geri yükleme, yalnız sentetik veriyle fabrika ayarı) ve `am start`, `gfxinfo`, `meminfo`, `logcat`, Perfetto komutları.
+[REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md), dört bölüm:
+- **A:** temiz kurulum performans karşılaştırması (aynı veri seti, aynı ekran, aynı kaydırma betiği);
+- **B:** journal → SQLite yerinde göç;
+- **C:** göç sonrası veri bütünlüğü;
+- **D:** yedek, geri yükleme, önbellek temizleme, fabrika ayarı.
+
+Sentetik veri seti release derlemede yedekten geri yükleme ile içe aktarılır (`tool/acceptance/synthetic_backup.dart`). Büyük ham arşiv tohumlaması profil derlemesi gerektirir; sebebi listede.
+
+## Kabul teslimi: yayının kalıcılığı
+
+`_retireSource`, etkin bulunan bir veritabanının kaynağını dizini senkronize etmeden önce siliyordu. Rename'den sonraki senkronizasyon başarısız olup sonraki deneme kaynağı silerse, yayının kalıcılığı kanıtlanmadan tek kalıcı kopya gidiyordu.
+
+`7385fe4` ile iki yol da (`_activate` ve `_retireSource`) önce `_syncPublished` çağırıyor. Senkronizasyon başarısızsa kaynak kalır.
+
+Regresyon testi düzeltmeden önce başarısızdı. Doğrulama:
+
+| Suite | Commit | Sonuç |
+|---|---|---|
+| Tam suite, bayrak kapalı | `7385fe4` | 1.354 geçti |
+| Tam suite, bayrak açık | `78c6cb5` | 1.355 geçti |
+
+Üretimde geri alma politikası: [STORAGE-ACTIVATION-POLICY](STORAGE-ACTIVATION-POLICY.md#üretimde-geri-alma).
 
 ## 20. Kalan yayın engelleri
 

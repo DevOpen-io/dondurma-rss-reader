@@ -96,7 +96,7 @@ flutter build apk --profile --target-platform android-x64 \
   [--dart-define=DONDURMA_INDEXED_STORAGE=true]
 adb install -r build/app/outputs/flutter-apk/app-profile.apk
 adb shell pm clear io.devopen.dondurma && adb logcat -c
-adb shell am start -W -n io.devopen.dondurma/.MainActivity
+adb shell am start -W -n $(adb shell cmd package resolve-activity --brief io.devopen.dondurma | tail -1 | tr -d "\r")
 # "FRAME_SMOKE done" görünene kadar bekleyin
 adb logcat -d | grep -o 'FRAME_SMOKE_KV .*'
 ```

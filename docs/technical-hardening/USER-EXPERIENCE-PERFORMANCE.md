@@ -79,6 +79,6 @@ flutter run --profile -t tool/device_smoke/frame_smoke.dart -d emulator-5554 \
   --dart-define=FRAME_SMOKE_ARCHIVE=5000 \
   [--dart-define=DONDURMA_INDEXED_STORAGE=true]   # yalnız feat/indexed-storage
 adb shell am force-stop io.devopen.dondurma
-adb shell am start -W -n io.devopen.dondurma/.MainActivity
+adb shell am start -W -n $(adb shell cmd package resolve-activity --brief io.devopen.dondurma | tail -1 | tr -d "\r")
 adb logcat -d | grep FRAME_SMOKE_KV
 ```
