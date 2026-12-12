@@ -20,6 +20,8 @@ import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
+import '../tool/acceptance/synthetic_backup.dart';
+
 FeedItem _article(String id, String feedUrl) => FeedItem(
   id: id,
   siteName: 'Site',
@@ -267,6 +269,62 @@ void main() {
     expect(saved.every((r) => r.owners.contains('bookmark')), isTrue);
     expect(requests, isEmpty);
     expect(extractions, 0);
+    bookmarks.dispose();
+    prep.dispose();
+    await wipe(app);
+  });
+
+  test('the synthetic acceptance backup: deterministic, every bookmark '
+      'gets a ready RSS body, no request', () async {
+    expect(syntheticBackup(300), syntheticBackup(300));
+    final requests = <Uri>[];
+    final records = ArticleRecordStore(
+      FileObservedArticlePersistence(
+        stateFile: File('${root.path}/archive.json'),
+      ),
+    );
+    final prep = ArticlePreparationService(
+      recordStore: records,
+      mediaStore: ArticleMediaStore(root: Directory('${root.path}/media')),
+      client: MockClient((request) async {
+        requests.add(request.url);
+        return http.Response('', 404);
+      }),
+      extractFullText: (_) async => const FullTextResult.failed(),
+      minHostGap: Duration.zero,
+    );
+    final app = await start();
+    final bookmarks = BookmarkProvider(
+      preparation: prep,
+      fullTextFor: (_) => app.settings.autoFullText,
+    );
+    final doc = jsonDecode(syntheticBackup(300)) as Map<String, dynamic>;
+    final settings = doc['settings'] as Map<String, dynamic>;
+    expect(settings, {
+      'autoFullText': false,
+      'syncBackground': false,
+      'notificationsEnabled': false,
+    });
+    // These two call WorkManager / notification plugins the test host
+    // does not have; the device applies them.
+    settings
+      ..remove('syncBackground')
+      ..remove('notificationsEnabled');
+    final summary = await restoreAppBackup(
+      jsonEncode(doc),
+      settings: app.settings,
+      subscriptions: app.subscriptions,
+      bookmarks: bookmarks,
+      feed: app.feed,
+    );
+    await bookmarks.idle;
+
+    expect(summary, (feeds: 0, bookmarks: 300));
+    final saved = await records.listRecords();
+    expect(saved, hasLength(300));
+    expect(saved.every((r) => r.bodyState == MediaState.ready), isTrue);
+    expect(saved.every((r) => (r.body?.length ?? 0) > 2000), isTrue);
+    expect(requests, isEmpty);
     bookmarks.dispose();
     prep.dispose();
     await wipe(app);
