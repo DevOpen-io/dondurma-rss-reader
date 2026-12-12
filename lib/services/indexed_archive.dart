@@ -767,9 +767,63 @@ class _Engine {
     return [records, withBody];
   }
 
+  /// Announced by a connection waiting for the write lock; the holder
+  /// yields briefly after its commit while it is fresh.
+  File get _waitingMarker => File('$path.writer-waiting');
+
+  /// BEGIN IMMEDIATE within the busy timeout, fairly across connections
+  /// (Phase 5): SQLite's busy handler sleeps between retries, and another
+  /// connection committing back to back re-took the lock each time — two
+  /// isolates' interleaved writes failed with busy under load (CI, and 4
+  /// of 10 local runs on one loaded core). The waiter polls and announces
+  /// itself; the holder yields after its commit ([_yieldToWaiter]). The
+  /// wait is still bounded by the same busy timeout.
+  void _beginImmediate() {
+    final deadline = DateTime.now().add(Duration(milliseconds: busyTimeoutMs));
+    var waiting = false;
+    db.execute('PRAGMA busy_timeout=0');
+    try {
+      while (true) {
+        try {
+          db.execute('BEGIN IMMEDIATE');
+          return;
+        } on SqliteException catch (e) {
+          final busy = (e.resultCode & 0xff) == 5 || (e.resultCode & 0xff) == 6;
+          if (!busy || DateTime.now().isAfter(deadline)) rethrow;
+          try {
+            _waitingMarker.writeAsStringSync('');
+          } catch (_) {}
+          waiting = true;
+          sleep(const Duration(milliseconds: 2));
+        }
+      }
+    } finally {
+      db.execute('PRAGMA busy_timeout=$busyTimeoutMs');
+      if (waiting) {
+        try {
+          _waitingMarker.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// After a write: another connection announced itself within the last
+  /// 100 ms — leave it the lock for a moment before this worker's next
+  /// transaction.
+  void _yieldToWaiter() {
+    try {
+      final stat = _waitingMarker.statSync();
+      if (stat.type != FileSystemEntityType.notFound &&
+          DateTime.now().difference(stat.modified) <
+              const Duration(milliseconds: 100)) {
+        sleep(const Duration(milliseconds: 5));
+      }
+    } catch (_) {}
+  }
+
   List<Object?> _begin(List<String> recordKeys, List<String> seenKeys) {
     if (_txn != null) throw StateError('a transaction is already open');
-    db.execute('BEGIN IMMEDIATE');
+    _beginImmediate();
     _txn = ++_txnCounter;
     try {
       final records = <String, Object?>{};
@@ -823,6 +877,7 @@ class _Engine {
       throw _CommitUnknown(e);
     }
     _txn = null;
+    _yieldToWaiter();
     return null;
   }
 
@@ -831,6 +886,7 @@ class _Engine {
     try {
       if (!db.autocommit) db.execute('ROLLBACK');
     } catch (_) {}
+    _yieldToWaiter();
   }
 
   void abandon() {
