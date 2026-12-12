@@ -9,22 +9,26 @@ Durum: `[ ]` yapılmadı · `[~]` sürüyor · `[x]` bitti · `[!]` engellendi /
 Başlangıç: `feat/technical-hardening` `787d162`, `feat/indexed-storage` `482d7f6` (2026-12-12 yeniden doğrulandı: yerel = uzak, main'in 75 / 92 commit önünde, indexed hardening'i içeriyor).
 
 1. [x] İki dalı yeniden doğrula
-2. [ ] Arka uç kimliği ve desteklenmeyen şema koruması (A, B)
-3. [ ] Göç ve fabrika ayarı doğrulaması (B, C)
-4. [ ] Kalan altı yaşam döngüsü incelemesi (D)
-5. [ ] Çözülmemiş kararsız testler (E)
-6. [ ] Hedefli indeksli sorgular (F)
-7. [ ] Veritabanı worker güvenilirliği (G)
-8. [ ] Kullanıcıya görünen takılmaların profili (H)
-9. [ ] SQLite açık CI (J)
-10. [ ] Yalıtılmış release eşdeğeri test derlemeleri (I, K)
-11. [ ] Son kalite kapıları (L)
-12. [ ] İki dalı push et
-13. [ ] Son kabul raporu
+2. [x] Arka uç kimliği ve desteklenmeyen şema koruması (A, B): `0e0b539`, `52988f0`
+3. [x] Göç ve fabrika ayarı doğrulaması (B, C): `fdd6127`, `82f625f`, `084ab40`; TH-027 `7a641bf`
+4. [x] Kalan altı yaşam döngüsü incelemesi (D): `fa42988`, `6b4d70c`, `8191929`, `bfbae47`, `8257b18`, `b373190`
+5. [x] Çözülmemiş kararsız testler (E): `613c00d`, `3942f4d`; adillik testi kök sebebi belgelendi (deneysel güncellik)
+6. [x] Hedefli indeksli sorgular (F): `102c057`
+7. [x] Veritabanı worker güvenilirliği (G): `c4b13da`, `b4a5f04`
+8. [x] Kullanıcıya görünen takılmaların profili (H): `f1e3e60` (emülatör)
+9. [x] SQLite açık CI (J): `1e0ed70`, `eadad6c`; `48900012900` 7/7
+10. [x] Yalıtılmış release eşdeğeri test derlemeleri (I, K): `db67787`; APK'lar yerelde, SHA-256 raporda
+11. [x] Son kalite kapıları (L): tam suite iki dal, bayrak açık suite, kapsam, öldürme döngüleri 3 × 20/20, 20× tekrarlar
+12. [x] İki dalı push et
+13. [x] Son kabul raporu: `feat/indexed-storage` dalında `PHASE5-FINAL-REPORT.md`
 
 Yetki sınırları (özet; tam metin aşağıda): iki özellik dalına commit ve push serbest. main'e merge yok, force push yok, tag yok, release yok, sürüm artırma yok, store gönderimi yok. Üretimde SQLite'ı açmak, main merge ve yayın sahibin açık onayına bağlı.
 
 ## İlerleme notları
+
+- Fiziksel cihaz yok: Android kabulü sahibe bırakıldı (`REAL-DEVICE-TEST-CHECKLIST.md`).
+- Emülatör bir kez GPU hatasıyla çöktü; `swiftshader_indirect` ile sürdürüldü.
+- Kendi gerilemem (`8257b18`) tam suite'i 20 dakika asılı tuttu; `b373190` ile düzeltildi.
 
 ## Görev metni (birebir)
 
