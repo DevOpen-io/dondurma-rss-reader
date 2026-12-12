@@ -20,7 +20,61 @@ class _KeptAliveRowState extends State<_KeptAliveRow>
   }
 }
 
+/// Counts the rows whose state is created (a row built from scratch).
+class _CountedRow extends StatefulWidget {
+  const _CountedRow(this.index, this.created);
+  final int index;
+  final List<int> created;
+  @override
+  State<_CountedRow> createState() => _CountedRowState();
+}
+
+class _CountedRowState extends State<_CountedRow> {
+  @override
+  void initState() {
+    super.initState();
+    widget.created.add(widget.index);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(height: 120, child: Text('row ${widget.index}'));
+}
+
 void main() {
+  // Phase 5 H: the longest frame of a page load on the emulator came from
+  // re-centering on the visible row: every child's index moved and the
+  // sliver rebuilt a screenful of far rows (here 82–91) only to drop them.
+  testWidgets('appending a page keeps the view and builds only the rows '
+      'that come into range', (tester) async {
+    final controller = ScrollController();
+    final created = <int>[];
+    Widget list(int n) => MaterialApp(
+      home: Scaffold(
+        body: AnchoredFeedList(
+          controller: controller,
+          rowIds: [for (var i = 0; i < n; i++) 'r$i'],
+          itemBuilder: (_, i) => _CountedRow(i, created),
+        ),
+      ),
+    );
+    List<int> onScreen() => [
+      for (var i = 0; i < 100; i++)
+        if (find.text('row $i').hitTestable().evaluate().isNotEmpty) i,
+    ];
+    await tester.pumpWidget(list(50));
+    controller.jumpTo(controller.position.maxScrollExtent - 300);
+    await tester.pump();
+    final before = onScreen();
+    created.clear();
+    await tester.pumpWidget(list(100));
+    await tester.pump();
+    expect(onScreen(), before);
+    expect(created, everyElement(greaterThanOrEqualTo(50)));
+    expect(created.length, lessThanOrEqualTo(3));
+  });
+
+
   for (final width in [390.0, 1440.0]) {
     testWidgets(
       'visible row stays fixed across inserts/reorders at width $width',
