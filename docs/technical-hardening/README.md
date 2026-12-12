@@ -6,6 +6,9 @@
 
 | Belge | İçerik |
 |---|---|
+| [PHASE5-TASK.md](PHASE5-TASK.md) | Phase 5 görev metni (birebir) ve kontrol listesi. Phase 5 son raporu ve SQLite belgeleri `feat/indexed-storage` dalında |
+| [LIFECYCLE-ACCEPTANCE.md](LIFECYCLE-ACCEPTANCE.md) | Phase 5 yaşam döngüsü maddeleri |
+| [REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md) | Fiziksel cihaz kabul listesi ve kabul derlemeleri |
 | [PHASE4-FINAL-REPORT.md](PHASE4-FINAL-REPORT.md) | **Güncel:** Phase 4 sonuçları, kararlar, karşılaştırma tablosu, test ve CI durumu |
 | [PHASE4-TASK.md](PHASE4-TASK.md) | Phase 4 görev metni (birebir) ve kontrol listesi |
 | [FINAL-CORRECTNESS-MATRIX.md](FINAL-CORRECTNESS-MATRIX.md) | Her sorun için durum, commit, kanıt ve tekrar sonucu |
