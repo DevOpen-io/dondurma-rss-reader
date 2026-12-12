@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
+import 'package:ice_cream_rss_reader/services/indexed_archive.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 
 const feed = 'https://crash.example/feed';
@@ -21,13 +22,20 @@ void main() {
       Platform.environment['CRASH_ACKS']!,
     ).openSync(mode: FileMode.append);
     void ack(String ids) => acks.writeStringSync('ACK $ids\n');
-    final store = ArticleRecordStore(
-      KernelLockedArchivePersistence(
-        stateFile: File('$dir/feeds.hive.article-archive.v3.json'),
-      ),
-      // Small threshold: compactions happen often, so kills land in them.
-      compactAfterLogBytes: 64 * 1024,
-    );
+    // CRASH_BACKEND=sqlite (Phase 5 L): the same writes on the indexed
+    // archive, ordinary mutation paths (not the migration).
+    final store = Platform.environment['CRASH_BACKEND'] == 'sqlite'
+        ? ArticleRecordStore.indexed(
+            IndexedArchive(path: '$dir/feeds.hive.article-archive.db'),
+          )
+        : ArticleRecordStore(
+            KernelLockedArchivePersistence(
+              stateFile: File('$dir/feeds.hive.article-archive.v3.json'),
+            ),
+            // Small threshold: compactions happen often, so kills land in
+            // them.
+            compactAfterLogBytes: 64 * 1024,
+          );
     for (var i = start; ; i++) {
       final StoreWriteResult r;
       if (i % 5 == 0) {

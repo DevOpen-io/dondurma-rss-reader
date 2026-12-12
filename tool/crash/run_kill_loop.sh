@@ -4,6 +4,7 @@
 # moment, then verify that every acknowledged write survived and the
 # archive opens. Usage: tool/crash/run_kill_loop.sh <rounds> <out-file>
 # Uses .dart_tool/crash (disk-backed, gitignored). Synthetic data only.
+# CRASH_BACKEND=sqlite runs the same loop on the indexed archive.
 set -u
 rounds=${1:-20}
 out=${2:-/dev/stdout}

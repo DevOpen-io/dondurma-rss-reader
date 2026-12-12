@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
+import 'package:ice_cream_rss_reader/services/indexed_archive.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 
 void main() {
@@ -16,11 +17,15 @@ void main() {
         .where((l) => l.startsWith('ACK '))
         .expand((l) => l.substring(4).trim().split(' '))
         .toSet();
-    final store = ArticleRecordStore(
-      KernelLockedArchivePersistence(
-        stateFile: File('$dir/feeds.hive.article-archive.v3.json'),
-      ),
-    );
+    final store = Platform.environment['CRASH_BACKEND'] == 'sqlite'
+        ? ArticleRecordStore.indexed(
+            IndexedArchive(path: '$dir/feeds.hive.article-archive.db'),
+          )
+        : ArticleRecordStore(
+            KernelLockedArchivePersistence(
+              stateFile: File('$dir/feeds.hive.article-archive.v3.json'),
+            ),
+          );
     final gc = await store.listRecordsForGc();
     if (!gc.clean) {
       stdout.writeln('VERIFY FAIL archive failed closed');
