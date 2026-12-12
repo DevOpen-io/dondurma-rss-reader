@@ -378,8 +378,23 @@ void main() {
       expect(await contents(indexed()), before);
     }
 
-    test('the directory sync after the rename fails', () async {
-      await failsAfterActivation('syncdir');
+    test('the directory sync after the rename fails, on every retry too: '
+        'the source stays until a sync succeeds', () async {
+      final before = await seedV3(40);
+      final s = indexed(fault: 'syncdir');
+      expect(await s.write(record(500)), StoreWriteResult.failed);
+      expect(db().existsSync(), isTrue, reason: 'the rename happened');
+      // The database is found active again, but its publication still
+      // cannot be synced: the only proven-durable copy must stay.
+      for (var i = 0; i < 3; i++) {
+        await s.write(record(501 + i));
+        expect(v3().existsSync(), isTrue, reason: 'retry $i kept the source');
+      }
+      expect(dir.listSync().where((e) => e.path.contains('.orphan-')), isEmpty);
+      final healthy = indexed();
+      expect(await contents(healthy), before);
+      expect(v3().existsSync(), isFalse);
+      expect(v3log().existsSync(), isFalse);
     });
 
     test('removing the source fails', () async {

@@ -53,6 +53,20 @@ Phase 4 kodu ikinci durumu da kalıntı sayıp sessizce siliyordu.
 - Eski sürümün fabrika ayarlarına dönüşü veritabanını silmez. Tekrar SQLite sürümüne geçildiğinde o veriler geri görünür.
 - Sonuç: geri dönüş kayıpsız değildir ve kayıpsız olduğu iddia edilmez. Üretimde SQLite'ı açmadan önce bu, sürüm notunda ve mağaza politikasında (geri alma yok) karşılanmalıdır.
 
+### Üretimde geri alma
+
+SQLite etkinleştirildikten sonra üretimde geri alma, **SQLite'ı tanıyan ve ileriye uyumlu bir uygulama derlemesiyle** yapılmalıdır: göçü kapatan (bayrak kapalı) ama veritabanını açabilen, aynı ya da daha yüksek `versionCode`'lu bir derleme. Yukarıdaki kurala göre böyle bir derleme etkin veritabanını açar, verileri görünür kalır.
+
+Eski, yalnız journal bilen bir ikili (bugünkü `main` ya da `feat/technical-hardening`) geri alma aracı **değildir**: arşivi boş görür ve yeni yazımları sonradan içeri alınmayan bir journal'a koyar. Mağazalar zaten daha düşük `versionCode`'a geri dönüşe izin vermez; yan yükleme (`adb install -d`) ile yapılırsa yukarıdaki kayıp geçerlidir.
+
+Bu politika kayıpsız eski sürüme dönüş ya da fiziksel güvenli silme vaat etmez.
+
+## Yayının kalıcılığı (Phase 5 kabul)
+
+Kaynak journal yalnız veritabanının yeni yerine taşınması (`rename`) dizin senkronizasyonuyla kalıcı hale geldikten sonra silinir ya da kenara alınır. Bu hem ilk göç yolunda (`_activate`) hem de veritabanını zaten etkin bulan sonraki denemelerde (`_retireSource`, kurtarma ve yeniden deneme yolu) geçerlidir: ikisi de önce `_syncPublished` çağırır. Senkronizasyon başarısızsa çağrı hata verir ve kaynak olduğu gibi kalır; senkronizasyonun başarılı olduğu ilk denemede emekliye ayrılır.
+
+Önceden `_retireSource` dizini kaynağı sildikten sonra senkronize ediyordu. Rename'den sonraki senkronizasyon başarısız olup bir sonraki deneme kaynağı silerse, ikisi arasındaki bir güç kaybında rename'in kalıcı olduğu kanıtlanmamıştı. Test: `indexed_migration_test.dart`, "the directory sync after the rename fails, on every retry too" (düzeltmeden önce başarısız).
+
 ## Kalıcı göç hatası
 
 - Göç kaynağı hasarlıysa (anlık görüntüsüz log, bozuk kare, desteklenmeyen biçim) ya da kurulan kopya doğrulanamıyorsa, kaynak olduğu gibi kalır.

@@ -1077,8 +1077,15 @@ class _Engine {
   /// one, goes. Anything else may hold writes the database never saw —
   /// e.g. an older app that cannot read the database — and is kept aside
   /// (`.orphan-<ms>`), never deleted; a factory reset removes it.
-  void _retireSource(File snapshot, File log, LifecycleMutexBindings b) {
+  ///
+  /// The database's publication is synced first: an earlier attempt may
+  /// have renamed it into place and died (or failed) before its directory
+  /// sync, and the source is the only copy proven durable until then.
+  /// Sync fails: throws, the source stays.
+  void _retireSource(File snapshot, File log) {
     if (!snapshot.existsSync() && !log.existsSync()) return;
+    final directory = File(path).parent.path;
+    _syncPublished(directory);
     final rows = db.select("SELECT v FROM meta WHERE k = 'source'");
     final built = rows.isEmpty ? null : rows.first['v'] as String;
     if (built == _fingerprint(snapshot, log) || _journalEmpty(snapshot, log)) {
@@ -1091,7 +1098,7 @@ class _Engine {
         if (f.existsSync()) f.renameSync('${f.path}.orphan-$stamp');
       }
     }
-    b.syncDirectory(File(path).parent.path);
+    LifecycleMutexBindings().syncDirectory(directory);
   }
 
   static void _deleteDb(String path) {
@@ -1131,7 +1138,7 @@ class _Engine {
       // Again under the lock: another migration may have finished.
       state = _db != null ? ArchiveDbState.active : _classify(path);
       if (state == ArchiveDbState.active) {
-        _retireSource(snapshot, log, bindings);
+        _retireSource(snapshot, log);
         return 'active';
       }
       _require(state, create: create);
@@ -1279,6 +1286,12 @@ class _Engine {
       final f = File('$temp$suffix');
       if (f.existsSync()) f.deleteSync();
     }
+    _syncPublished(directory);
+  }
+
+  /// Makes the database's rename into [path] durable. Everything that
+  /// deletes the source runs after this returned.
+  void _syncPublished(String directory) {
     _fault('syncdir');
     LifecycleMutexBindings().syncDirectory(directory);
   }
