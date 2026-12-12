@@ -88,6 +88,8 @@ SQLite işlemi yalnız veritabanını kapsar. Hive kutuları ve medya dosyaları
 - **Bağımlılık:** `sqlite3` 3.9.3. `pubspec.lock`'a başka değişiklik girmedi.
 - **İkili:** Paketin derleme kancası hazır SQLite ikilisini indirir ve paket içinde sabitlenmiş SHA-256 özetiyle doğrular. Linux x64 `libsqlite3.so` 1,82 MB.
 - **APK etkisi:** arm64 profile APK'da +1,73 MB `libsqlite3.so`. Bayrak kapalıyken Dart kodu ağaçtan atılıyor (`libapp.so` aynı boyutta). APK dosya boyutu farkı 5,15 MB; bunun 3,4 MB'ı içerikle açıklanamadı, incelenmedi. Ham: [apk_size_arm64_profile.txt](benchmarks/phase4/android/apk_size_arm64_profile.txt).
+  - **Phase 5 güncellemesi:** "bayrak kapalıyken Dart kodu ağaçtan atılıyor" artık geçerli değil. Arka uç diskten seçildiği için ([STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md)) indexed kod her derlemede bulunur.
+  - Release arm64 karşılaştırmasında (hardening'e göre) fark 1.938.713 bayt: `libsqlite3.so` 1.731.512 + `libapp.so` 196.608 + ~10 KB zip meta verisi. Fark tamamen açıklanıyor. Phase 4'teki açıklanamayan kısım profil derlemesine aitti ([PHASE5-FINAL-REPORT.md](PHASE5-FINAL-REPORT.md) §18).
 - **Apple:** SQLite ikilisinin gizlilik bildirimi gereksinimi [APPLE-PRIVACY-AUDIT.md](APPLE-PRIVACY-AUDIT.md) içinde.
 
 ## Gelecekte arama (Phase 4 I, yalnız değerlendirme)

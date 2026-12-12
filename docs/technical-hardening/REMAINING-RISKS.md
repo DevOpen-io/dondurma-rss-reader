@@ -2,6 +2,37 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Bulgular](FINDINGS.md) · [Phase 2 raporu](PHASE2-FINAL-REPORT.md)
 
+## Phase 5 sonrası (2026-12-12, güncel)
+
+Öncelik sırasıyla. Ayrıntı: [PHASE5-FINAL-REPORT.md](PHASE5-FINAL-REPORT.md).
+
+1. **Yayın BLOCKED (TH-041).** Store secret'ları ve üretim imzalı artifact yok. Değişmedi.
+2. **Fiziksel cihaz kabulü yok.** Bütün Android ölçümleri emülatörde. Kabul derlemeleri ve liste hazır: [REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md).
+3. **SQLite'ı üretimde açmak sahibin kararı.** Teknik engel bulunmadı, ama:
+   - eski sürüme dönüş kayıpsız değil ([STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md));
+   - göç cihazda büyük arşivlerde dakikalar sürebilir (host'ta 50k kayıt 30–92 s);
+   - Windows ve macOS'ta SQLite yalnız CI testleri ve derlemeyle doğrulandı, uygulama çalıştırılmadı.
+4. **Okur güncelliği garanti değil.** Bayatlamış görünümlü bir okur kilidi en fazla 50 ms bekler, alamazsa son commit edilmiş görünümünü döndürür. CPU açlığında (tek çekirdek + 3 meşgul döngü) adillik testi 20 koşunun 1'inde bu yüzden başarısız; CI'da bir kez görülen hata da bu imzayı taşıyor. Doğruluk etkilenmez: commit edilmemiş veri görülmez, okur bloklanmaz.
+5. **Eşzamanlı göç CI hatasının kök sebebi kanıtlanmadı** (`087b7cd`). İlgili yollar daraltıldı, hata yeniden üretilemedi.
+6. **Masaüstünde görünmez açılış hatası** (`runApp` öncesi): değişmedi.
+7. **Ana ekran widget'ları kabul derlemesinin test kimliğinde güncellenmeyebilir;** mağaza kimliğinde ayrıca denenmeli.
+8. **`_waitForRefresh` yardımcısı** hâlâ 20 ms'lik bir tahmine dayanıyor. Yük altında düşen 304 grubu düzeltildi; aynı yardımcıyı kullanan diğer testler yük altında aynı sebeple düşebilir.
+9. **Yer imi kaldırma ile medya yazımı arasındaki mikro pencere:** kayıt okuma ile dosya yazımı arasında, kodla kapatılmadı. Yetim dosya sonraki temizlik taramasında silinir.
+
+Phase 5'te kapananlar:
+- TH-025, TH-026, TH-027;
+- eşzamanlı Hive yazarlarının kapı penceresi;
+- arka uç kimliği;
+- desteklenmeyen veritabanının üstüne yazılması;
+- göç belleği;
+- worker'da bilinmeyen commit sonucunun kaybolması;
+- bakım açlığı;
+- sayfa yüklemedeki uzun kare;
+- iki zamanlamaya bağlı test;
+- restore testlerinin geç işlemi.
+
+## Phase 2 listesi (tarihsel)
+
 Phase 2 adayına göre güncel liste, öncelik sırasıyla. Phase 1'de burada olup Phase 2'de kapanan maddeler (TH-002 CI doğrulaması, TH-005 transaction, TH-012 atlanan testler, TH-021 polinom regex, TH-022, TH-023, TH-024 kilit düzeyi) çıkarıldı. Ayrıntıları [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) §6–7'de.
 
 1. **Yayın BLOCKED (TH-041).** 7 store secret'ı eksik, üretim imzalı artifact yok. Giderme: [CI-RELEASE-ANALYSIS.md](CI-RELEASE-ANALYSIS.md).

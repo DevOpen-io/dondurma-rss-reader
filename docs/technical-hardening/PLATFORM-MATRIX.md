@@ -2,9 +2,28 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Masaüstü uyumluluğu](../development/desktop-compatibility.md) · [Ham denetim](appendix/lifecycle-platform-raw.md)
 
+## Phase 5 durumu (2026-12-12)
+
+Bu bölüm günceldir; Phase 4 bölümü ve aşağıdaki Phase 1 tablosu tarihsel kayıttır. Son CI kimlikleri [PHASE5-FINAL-REPORT.md](PHASE5-FINAL-REPORT.md) §14'te.
+
+| Platform | Varsayılan derleme (journal) | SQLite derlemesi (`DONDURMA_INDEXED_STORAGE=true`) | Çalışma zamanı | Karar |
+|---|---|---|---|---|
+| Linux | CI: analyze, tam suite, release | CI: tam suite bayrak açık; SQLite platform testi (3.54.1); release; paketteki `libsqlite3.so` | CI: derlenen release uygulaması xvfb'de 40 s ayakta kaldı, etkin SQLite arşivi oluşturdu (`user_version 1`, `activated 1`), journal yok. Yerelde masaüstü penceresi açılmadı (kural) | READY WITH LIMITATIONS (görsel etkileşim yok) |
+| Windows | CI: journal/kilit testleri, release | CI: SQLite platform (3.54.1), sözleşme, göç, arka uç kimliği testleri (61/61); release; `sqlite3.dll` paketlendi | Çalıştırılmadı | CHANGED, NOT VERIFIED (çalışma zamanı) |
+| macOS | CI: journal/kilit testleri, release, gizlilik bildirimi | CI: sistem SQLite 3.51.0 ile platform, sözleşme, göç, kimlik testleri (61/61); release; pakette kendi SQLite'ımız yok; gizlilik bildirimi pakette | Çalıştırılmadı | NOT VERIFIED (çalışma zamanı) |
+| Android | CI: release APK/AAB (geçici anahtar), JDK 17 lint | CI: aynısı bayrak açık; üç ABI'de `libsqlite3.so` (~1,7 MB); emülatörde profil derlemesi | Emülatör (x86_64, Android 17): kare, bellek, açılış ölçümleri; fiziksel cihaz yok | READY WITH LIMITATIONS (yalnız emülatör) |
+| iOS | CI: unsigned derleme, gizlilik bildirimi | CI: unsigned derleme bayrak açık; kendi SQLite'ımız yok | Çalıştırılmadı | NOT VERIFIED |
+| Web | — | CI: bayrak açıkken de derleniyor (SQLite yok, Hive arka ucu) | Çalıştırılmadı | NOT VERIFIED (çalışma zamanı) |
+
+Phase 5'te native runner'larda bulunan iki hata:
+- **Windows:** açık kalan journal log tutamağı, kenara alma `rename`'ini engelliyordu.
+- **macOS:** sistem SQLite'ı `-shm`'siz WAL veritabanını salt okunur açamıyordu.
+
+İkisi de düzeltildi ve sonraki CI koşusunda yeşil. Ayrıntı: [FINAL-MIGRATION-VERIFICATION.md](FINAL-MIGRATION-VERIFICATION.md).
+
 ## Phase 4 durumu (2026-12-11)
 
-Bu bölüm günceldir; aşağıdaki Phase 1 tablosu tarihsel kayıttır.
+Tarihsel kayıt.
 
 CI koşuları `workflow_dispatch` ile, dalın tam commit'inde. Hiçbir iş yayın yapmaz (imza ve store adımları secret'a bağlı ve dallarda koşmaz).
 

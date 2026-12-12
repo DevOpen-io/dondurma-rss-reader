@@ -1,0 +1,254 @@
+# Phase 5 son raporu: üretim kabulü ve SQLite etkinleştirme hazırlığı
+
+[Teknik sağlamlaştırma dizini](README.md) · [Görev ve kontrol listesi](PHASE5-TASK.md) · [Etkinleştirme politikası](STORAGE-ACTIVATION-POLICY.md) · [Göç doğrulaması](FINAL-MIGRATION-VERIFICATION.md) · [Yaşam döngüsü](LIFECYCLE-ACCEPTANCE.md) · [Performans](PERFORMANCE-ACCEPTANCE.md) · [Cihaz listesi](REAL-DEVICE-TEST-CHECKLIST.md) · [Platformlar](PLATFORM-MATRIX.md) · [Kalan riskler](REMAINING-RISKS.md)
+
+Tarih: 2026-12-12. Bu rapor `feat/indexed-storage` dalındadır. Hardening dalında görev dosyası, yaşam döngüsü kabulü ve cihaz listesi var; SQLite'a özgü belgeler ve bu rapor yalnız indexed dalında.
+
+`main`'e merge, force push, tag, release, sürüm artırma ve mağaza gönderimi yapılmadı. Üretim imza anahtarları kullanılmadı. Kabul derlemeleri tek kullanımlık bir test anahtarıyla imzalandı.
+
+## Kararlar
+
+| Konu | Karar | Gerekçe |
+|---|---|---|
+| Hardening doğruluğu | **READY WITH LIMITATIONS** | Phase 5 yaşam döngüsü hataları yeniden üretilip düzeltildi; tam suite ve CI yeşil. Fiziksel cihaz ve Windows/macOS çalışma zamanı yok; okur güncelliği deneysel (§9) |
+| SQLite doğruluğu | **READY WITH LIMITATIONS** | Kimlik, sınıflandırma, worker sonuç anlamları düzeltildi. Bayrak açık tam suite, yerel Windows/macOS testleri, gerçek süreç öldürme 20/20 (15.398 onaylı yazım, kayıp yok). Cihazda çalıştırılmadı |
+| Göç güvenliği | **READY WITH LIMITATIONS** | Üzerine yazma yolları kapatıldı; adım başına hata enjeksiyonu; göç öldürme 20/20; bellek sınırlı. Geri dönüş kayıpsız değil (belgelendi); cihazda büyük arşiv göç süresi ölçülmedi |
+| Yaşam döngüsü doğruluğu | **READY WITH LIMITATIONS** | Altı madde incelendi; üçü yeniden üretilip düzeltildi, ikisinde hata yok, biri yeniden üretilemedi. Restore testlerinin geç işlemi kökünden çözüldü |
+| Kullanıcı deneyimi | **READY WITH LIMITATIONS** | Sayfa yüklemedeki en uzun kare 647 → 69 ms (emülatör). Fiziksel cihaz, release AOT, yüksek yenileme hızı ölçülmedi |
+| Fiziksel cihaz kabulü | **BLOCKED** | Ajanda cihaz yok. Kabul APK'ları, liste ve komutlar hazır; sahibin denemesini bekliyor |
+| Merge hazırlığı | **PARTIALLY COMPLETE** | İki dal da CI'da yeşil ve teknik olarak merge edilebilir. Kalanlar: fiziksel cihaz kabulü ve sahibin SQLite etkinleştirme kararı |
+| Üretim yayını | **BLOCKED** | Mağaza secret'ları ve üretim imzası yok (TH-041); cihaz kabulü yok |
+
+## 1. Son dal ve commit'ler
+
+| Dal | Başlangıç | Son | Main'in önünde |
+|---|---|---|---|
+| `feat/technical-hardening` | `787d162` | `f1e3e60` | (bkz. §14) |
+| `feat/indexed-storage` | `482d7f6` | (bkz. §14) | |
+
+İndexed dalı hardening'in bütün commit'lerini içerir (son birleştirme `c9abee1`).
+
+## 2. Yeniden üretilen sorunlar
+
+Her biri için düzeltmeden önce başarısız olan bir test ya da ölçüm var.
+
+| # | Sorun | Nasıl üretildi |
+|---|---|---|
+| 1 | Daha yeni şemalı / etkinleştirilmemiş / yalnız WAL'da verisi olan veritabanının üstüne boş veritabanı yazılması | 3 test eski kodda başarısız (yazım `applied`) |
+| 2 | Log ağırlıklı journal'da göç belleği: 50k kayıtta 3,6 GB | Ayrı süreçte ölçüm |
+| 3 | Kullanılamayan arşivin yer imli makalede "Kaydedilemedi" görünmesi | Provider testi |
+| 4 | TH-026: meşgul uygulamanın yanında arka plan geçişi | UI isolate'i onay süresinden uzun meşgul edildi |
+| 5 | Arka plan yazımının kapıyı bekledikten sonra uygulamayı yeniden kontrol etmemesi | Test, içteki kontrol olmadan başarısız |
+| 6 | Restore testlerinden sonra kilit isteyen geç işler | `runExclusive` izi, her koşuda |
+| 7 | `app_backup_test` sabit 300 ms bekleme | Phase 4: 2 çekirdekte 3 tam suite'te 2 başarısızlık |
+| 8 | `rss_lifecycle` 304 grubu | Tek çekirdek + 3 meşgul döngü: 10 koşuda 2 başarısız |
+| 9 | Okur/yazar adillik testi (CI'da bir kez) | Aynı yükle 20 koşuda 1, CI ile aynı imza |
+| 10 | Worker: başarısız COMMIT'in `failed` raporlanması (`unknown` olmalı) | Test |
+| 11 | Worker: commit'ten sonra ölen worker'ın `failed` raporlanması; sonraki isteklerin de başarısız olması | Test (yazım taze bağlantıdan okundu) |
+| 12 | Bakım açlığı: 400 okuma kuyruktayken checkpoint en sona kalıyordu | Test |
+| 13 | İşlem başına iptal edilmeyen 10 s zamanlayıcı | Bayrak açık suite'te widget testi |
+| 14 | Kenara alınacak journal'ın log tutamağının açık kalması (Windows `rename` hatası) | Windows CI; Linux'ta `/proc/self/fd` testi |
+| 15 | macOS sistem SQLite'ının `-shm`'siz WAL veritabanını salt okunur açamaması | macOS CI |
+| 16 | Sayfa yüklemede uzak satırların kurulup atılması (en uzun kare) | Emülatör profili + host widget testi (10 uzak satır) |
+| 17 | Durum yenilemesinin kapanmış sağlayıcıda yuvada takılı kalması (kendi gerilemem, `8257b18`) | Tam suite 20 dakika %100 CPU'da asıldı |
+
+## 3. Uygulanan düzeltmeler
+
+| Commit | Dal | Ne |
+|---|---|---|
+| `0e0b539` | indexed | Kalıcı arka uç kimliği, sınıflandırıcı, kalıcı hata kaydı, her durumda sıfırlama |
+| `52988f0` | indexed | Makale ekranında "arşiv güncelleniyor / açılamıyor" (en, tr, es) |
+| `fdd6127` | indexed | Adım başına göç hatası testleri, v1 → SQLite uçtan uca |
+| `82f625f` | indexed | Akışlı log, geçici dosyayla doğrulama (göç belleği) |
+| `c4b13da` | indexed | Worker: `unknown` korunur, ölen worker değiştirilir, bakım sırası |
+| `102c057` | indexed | Hazırlama ve bağışçı aramasında worker tarafı filtre |
+| `b4a5f04` | indexed | İşlem zamanlayıcısının iptali |
+| `084ab40` | indexed | Log tutamağı sızıntısı; okuma-yazma sınıflandırma |
+| `1e0ed70`, `eadad6c` | indexed | SQLite açık CI iş akışı |
+| `fa42988` | hardening | TH-025, TH-026 |
+| `7a641bf` / `4218eaa` | iki dal | TH-027: fabrika ayarı görsel önbellekleri boşaltır |
+| `6b4d70c` | hardening | Kapı sonrası uygulama kontrolü |
+| `8257b18`, `b373190` | hardening | Takip edilmeyen işler `idle`'a girdi; kendi gerilemesi düzeltildi |
+| `613c00d`, `3942f4d` | hardening | İki zamanlamaya bağlı testin açık senkronizasyonu |
+| `db67787` | hardening | Yalıtılmış kabul derlemesi (`-Pacceptance=true`) |
+| `f1e3e60` | hardening | Sayfa yüklemede merkezin korunması |
+
+## 4. Arka uç etkinleştirme politikası
+
+Ayrıntı: [STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md). Yetkili arka uç diskte olandır, derleme bayrağı değil:
+- Veritabanı varsa SQLite seçilir. Yalnız etkin olarak açılır; desteklenmeyen, bozuk, etkinleştirilmemiş ya da bilinmeyen durumda kapalı kalır, asla üstüne yazılmaz.
+- Bayrak yalnız göçü başlatma iznidir.
+- Etkin veritabanının yanında bir journal varsa: yalnız göç kaynağının kalıntısı ya da boş journal silinir; eski sürümün yazdıkları `.orphan-` olarak kenara alınır.
+- Gerçekten eski sürüme dönüş kayıpsız değildir ve bu belgelenmiştir.
+
+## 5. Göç ve geri dönüş
+
+Ayrıntı: [FINAL-MIGRATION-VERIFICATION.md](FINAL-MIGRATION-VERIFICATION.md).
+
+- **Göç adımları:** kopyalama sırasında disk dolu, checkpoint, `rename`, dizin senkronizasyonu ve kaynak silme hatalarının her biri test edildi. `rename`'den önceki hatalar hiçbir şeyi etkinleştirmez; sonrakiler bir sonraki çağrıda toparlanır.
+- **Bellek:** 50k kayıt / 50k değişiklikte 3.649 MB → 432 MB.
+- **Kalıcı hatalar:** işlem başına bir kez denenir. Kaynak hasarlıysa kaydedilir ve journal yetkili kalır.
+- **Geri dönüş:** veritabanı eski sürümde görünmez. Eski sürümün yazdıkları sonra içeri alınmaz, `.orphan-` olarak saklanır.
+
+## 6. Fabrika ayarı doğrulaması
+
+Sıfırlama, testlerde şu durumların hepsinde temizler: etkin, desteklenmeyen, WAL'lı bozuk veritabanı; bayrak kapalıyken etkinleştirme sonrası (yetim journal dahil); kalıcı göç hatası (journal derlemesinde).
+
+Silinenler:
+- SQLite verisi, WAL, SHM, yarım kopya, `.migration-failed`, `.orphan-*`;
+- v1, v2 ve v3 içerikleri;
+- liste anlık görüntüsü;
+- kurtarma kayıtları (feeds kutusunda);
+- çevrimdışı medya;
+- görsel önbellekler.
+
+Sözleşme mantıksal silmedir; flash bellekte fiziksel silme iddia edilmez. Arka plan yenilemesi ve hazırlama sürerken sıfırlama, yaşam döngüsü epoch'u ve kapıyla korunuyor. Mevcut testler bayrak açık suite'te SQLite üzerinde de geçti.
+
+## 7. Yaşam döngüsü maddeleri
+
+Ayrıntı: [LIFECYCLE-ACCEPTANCE.md](LIFECYCLE-ACCEPTANCE.md).
+
+| Madde | Durum |
+|---|---|
+| TH-025 | Düzeltildi |
+| TH-026 | Yeniden üretildi, düzeltildi |
+| Eşzamanlı Hive yazarları | Yeniden üretildi, düzeltildi |
+| Medya indirilirken yer imi kaldırma | Yeniden üretilemedi; korumalar testle sabitlendi |
+| Bekleyen sıfırlamayla açılan kapı | Hata yok |
+| Fabrika ayarı kurtarması | Hata yok; TH-027 düzeltildi |
+
+## 8. Veritabanı worker doğrulaması
+
+- **Doğrulandı:**
+  - başlatma zaman aşımı (10 s);
+  - beklenmedik çıkış (bekleyen istekler sonuçlanır; commit `unknown` olur);
+  - sonraki istekte yeni worker;
+  - kuyruk sınırı ve yer bekleyenler;
+  - `close()` bütün bekleyenleri ve yer bekleyenleri sonuçlandırır;
+  - işlem zaman aşımı ve zamanlayıcı iptali;
+  - bakımın 8 etkileşimli istekten sonra sıra alması.
+- **Sonuç anlamları:** bilinmeyen commit sonucu hiçbir zaman kesin başarısızlık olarak raporlanmaz.
+- **Bağlantılar:** her arşiv nesnesi tek bağlantılı worker kullanır. Çoklu bağlantı (iki isolate) SQLite kilitleriyle ve busy timeout'la; eşzamanlı göç ve kilitli veritabanı testleri var.
+
+## 9. Kararsız test incelemesi
+
+| Test | Kök sebep | Sonuç |
+|---|---|---|
+| `app_backup_test` restore yer imleri | Restore'un beklemediği kayıtlara sabit 300 ms | `BookmarkProvider.idle`; 2 çekirdekte 10/10 |
+| `rss_lifecycle` 304 grubu | `_waitForRefresh`'in 20 ms tahmini | `lastSyncTime` sinyali; yük altında 8/10 → 10/10 |
+| Restore teardown geç işi | Takip edilmeyen üç iş | Kökünden çözüldü; yeniden deneme kaldırıldı; 20/20 |
+| Journal adillik testi | Bayatlamış okurun 50 ms'lik kilit bütçesi CPU açlığında iş yapılamadan doluyor; okur son commit edilmiş görünümü döndürüyor | Yük altında 20'de 1, CI imzasıyla aynı. Doğrulama gevşetilmedi. Güncellik garanti değil, deneysel |
+| Eşzamanlı göç CI hatası (`087b7cd`) | Kanıtlanmadı | Olası yollar daraltıldı; yeniden üretilemedi |
+
+**Kanıtlanmış sınırlar:**
+- okur hiçbir zaman commit edilmemiş veri görmez;
+- sıcak okur en fazla ~50 ms (+ zamanlama) bekler;
+- yazar kuyruğu bekleyen okurlara en fazla 50 ms yol verir.
+
+**Deneysel:** bayat okurun yazım akışı sürerken güncel görünüme yetişmesi.
+
+## 10–13. Uygulama performansı
+
+Ayrıntı ve ham veri: [PERFORMANCE-ACCEPTANCE.md](PERFORMANCE-ACCEPTANCE.md). Hepsi emülatör (x86_64, Android 17), profil derlemesi.
+
+- **Açılış (`am start` TotalTime, ilk açılış):**
+
+  | Arşiv | Journal | SQLite (göç dahil) |
+  |---|---:|---:|
+  | 1K | 1.604 ms | 1.179 ms |
+  | 5K | 1.954 ms | 1.665 ms |
+  | 10K | 2.478 ms | 2.553 ms |
+
+  Ölçüm aracı arşivi açılışta yazdığı için ilk kare ve "liste kullanılabilir" süreleri uygulamanın kendi maliyeti değildir. Sıcak açılış ölçülmedi.
+- **Kareler:**
+  - kaydırma P50 ~12–13 ms, build P99 2,6–4,3 ms, bütçeyi aşan build %0,33–0,63;
+  - sayfa yüklemesindeki en uzun kare 647 → 69 ms (§2 #16).
+- **Çevrimdışı makale ilk kare:** 10–13 ms.
+- **RAM (tepe):**
+
+  | Arşiv | Journal | SQLite (ilk açılış, göç dahil) |
+  |---|---:|---:|
+  | 1K | 503 MB | 527 MB |
+  | 5K | 571 MB | 603 MB |
+  | 10K | 822 MB | 855 MB |
+- **CPU:** yalnız örnek dağılımı ölçüldü; CPU yüzdesi ve batarya ölçülmedi.
+- **Hizmetler** (host): hazırlama taraması 50k kayıtta 637 → 159 ms, UI boşluğu 238 → 4,7 ms.
+
+## 14. SQLite açık CI
+
+`sqlite-verify.yml`, her şey `--dart-define=DONDURMA_INDEXED_STORAGE=true` ile:
+- tam suite;
+- Android APK/AAB + JDK 17 lint + üç ABI'de `libsqlite3.so`;
+- Linux release + başsız çalıştırma (etkin veritabanı oluştu, journal yok);
+- Windows ve macOS'ta SQLite testleri + release;
+- iOS unsigned;
+- web.
+
+| Koşu | Commit | Sonuç |
+|---|---|---|
+| SQLite build verification `48898679246` | `ad75e53` | Linux (kontrol kalıbı), Windows (tutamak sızıntısı), macOS (salt okunur açma) başarısız → düzeltildi |
+| SQLite build verification `48900012900` | `eadad6c` | 7/7 başarılı |
+
+Son commit'lerin CI sonuçları aşağıdaki tabloda (rapor commit'inden sonra güncellenir).
+
+## 15. Platform çalışma zamanı
+
+Ayrıntı: [PLATFORM-MATRIX.md](PLATFORM-MATRIX.md).
+- **Linux:** release uygulaması CI'da başsız çalıştırıldı ve SQLite arşivini etkinleştirdi.
+- **Android:** emülatörde profil ve release (kabul derlemesi açıldı, çökme yok).
+- **Windows, macOS, iOS, web:** çalıştırılmadı. Derleme ve test, çalışma zamanı kabulü değildir.
+
+## 16. Test sayıları ve kapsam
+
+| Dal | Tam suite | Bayrak açık | Satır kapsamı |
+|---|---|---|---|
+| hardening `f1e3e60` | 1.285 geçti | — | %78,4 (12.591 / 16.060) |
+| indexed `c9abee1` | 1.354 geçti | 1.353 geçti (`b4a5f04`'te) | %79,1 (13.527 / 17.102) |
+
+20× tekrarlar: §18 tablosu.
+
+## 17. Süreç öldürme
+
+| Döngü | Commit | Sonuç |
+|---|---|---|
+| Journal yazarı (SIGKILL) | `c9abee1` | 20/20; 5.376 onaylı yazım, kayıp 0 |
+| SQLite olağan yazımlar (SIGKILL, `CRASH_BACKEND=sqlite`) | `c9abee1` | 20/20; 15.398 onaylı yazım, kayıp 0 |
+| SQLite göçü (SIGKILL) | `c9abee1` | 20/20; 4 turda kurulum sırasında, 16 turda etkinleştirmeden sonra öldürüldü; hepsi doğrulandı |
+
+Ham turlar: `benchmarks/phase5/kill_loop_*`, `migration_kill_loop_*`.
+
+## 18. Test artifact'ları
+
+| Dosya | Kaynak | Bayrak | Tür | Mimari | Boyut | SHA-256 | İmza | Ortam |
+|---|---|---|---|---|---:|---|---|---|
+| `dondurma-acceptance-journal-f1e3e60-release-arm64.apk` | `f1e3e60` | kapalı | release (R8) | arm64-v8a | 33.258.621 B | `36b29cda1a6df67e90a8e44ceec9b37e89d93b44dc751951881d42269befb58d` | Tek kullanımlık test anahtarı | Yerel derleme; cihazda denenmedi |
+| `dondurma-acceptance-sqlite-c9abee1-release-arm64.apk` | `c9abee1` | açık | release (R8) | arm64-v8a | 35.197.334 B | `aea7949086828f988825e4a6e924af172b00ac4369589943cd8b25236e334460` | Tek kullanımlık test anahtarı | Yerel derleme; x86_64 eşi emülatörde açıldı |
+
+Ortak özellikler: uygulama kimliği `io.devopen.dondurma.acceptance`, etiket "Dondurma (test)", sürüm 1.8.0 (23). Mevcut kurulumun yanına kurulur.
+
+Bilinen sınırlar:
+- widget'lar test kimliğinde güncellenmez;
+- iki aday aynı kimliği paylaşır, aynı anda kurulamaz.
+
+İmza sertifikası: `CN=Dondurma acceptance test key - NOT FOR RELEASE`, SHA-256 `626a71ff…c6be` (yalnız journal APK için yazdırıldı).
+
+**APK boyutu (release, arm64):** fark 1.938.713 bayt.
+- `libsqlite3.so`: 1.731.512 bayt;
+- `libapp.so`: +196.608 bayt;
+- kalan ~10 KB zip meta verisi.
+
+Phase 4'teki 3,4 MB'lık açıklanamayan fark profil derlemesinde ölçülmüştü; release derlemede fark tamamen açıklanıyor.
+
+## 19. Cihaz kabul listesi
+
+[REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md): 15 senaryo (temiz kurulum, yükseltme, göç, çevrimdışı, yer imi, okundu, yenileme, arka plan, kaydırma, arama, yeniden başlatma, zorla durdurma, önbellek, yedek/geri yükleme, yalnız sentetik veriyle fabrika ayarı) ve `am start`, `gfxinfo`, `meminfo`, `logcat`, Perfetto komutları.
+
+## 20. Kalan yayın engelleri
+
+1. Mağaza secret'ları ve üretim imzası (TH-041).
+2. Fiziksel Android kabulü (liste hazır).
+3. SQLite'ı üretimde açma kararı (sahip). Ön koşul: geri dönüş politikasının kabulü.
+4. Windows, macOS ve iOS'ta çalışma zamanı denemesi.
+5. Okur güncelliğinin yalnız deneysel olması ve eşzamanlı göç CI hatasının kanıtlanmamış kökü (doğruluk engeli değil, izlenecek risk).
+
+Tam liste: [REMAINING-RISKS.md](REMAINING-RISKS.md).

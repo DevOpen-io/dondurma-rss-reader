@@ -6,10 +6,14 @@
 
 | Belge | İçerik |
 |---|---|
-| [PHASE5-TASK.md](PHASE5-TASK.md) | Phase 5 görev metni (birebir) ve kontrol listesi. Phase 5 son raporu ve SQLite belgeleri `feat/indexed-storage` dalında |
+| [PHASE5-FINAL-REPORT.md](PHASE5-FINAL-REPORT.md) | **Güncel:** Phase 5 kabul raporu, kararlar, CI, artifact'lar |
+| [PHASE5-TASK.md](PHASE5-TASK.md) | Phase 5 görev metni (birebir) ve kontrol listesi |
+| [STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md) | Yalnız bu dalda: yetkili arka uç, veritabanı durumları, geri dönüş, sıfırlama |
+| [FINAL-MIGRATION-VERIFICATION.md](FINAL-MIGRATION-VERIFICATION.md) | Yalnız bu dalda: Phase 5 göç hataları, hata enjeksiyonu, bellek |
+| [PERFORMANCE-ACCEPTANCE.md](PERFORMANCE-ACCEPTANCE.md) | Emülatör kare/bellek ölçümleri, en uzun karenin kaynağı |
 | [LIFECYCLE-ACCEPTANCE.md](LIFECYCLE-ACCEPTANCE.md) | Phase 5 yaşam döngüsü maddeleri |
 | [REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md) | Fiziksel cihaz kabul listesi ve kabul derlemeleri |
-| [PHASE4-FINAL-REPORT.md](PHASE4-FINAL-REPORT.md) | **Güncel:** Phase 4 sonuçları, kararlar, karşılaştırma tablosu, test ve CI durumu |
+| [PHASE4-FINAL-REPORT.md](PHASE4-FINAL-REPORT.md) | Phase 4 sonuçları, kararlar, karşılaştırma tablosu, test ve CI durumu |
 | [PHASE4-TASK.md](PHASE4-TASK.md) | Phase 4 görev metni (birebir) ve kontrol listesi |
 | [FINAL-CORRECTNESS-MATRIX.md](FINAL-CORRECTNESS-MATRIX.md) | Her sorun için durum, commit, kanıt ve tekrar sonucu |
 | [ADR-003-indexed-storage.md](ADR-003-indexed-storage.md) | Yalnız bu dalda: dizinli (SQLite) arşiv kararı, şema, dayanıklılık, gelecekte arama (FTS5) |
