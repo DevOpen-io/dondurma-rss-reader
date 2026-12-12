@@ -24,7 +24,7 @@ Tarih: 2026-12-12. Bu rapor `feat/indexed-storage` dalındadır. Hardening dalı
 | Dal | Başlangıç | Son | Main'in önünde |
 |---|---|---|---|
 | `feat/technical-hardening` | `787d162` | `fbd0ab6` (son işlevsel: `f1e3e60`) | 89 commit |
-| `feat/indexed-storage` | `482d7f6` | son işlevsel `b9950fc`; bu rapor commit'i ondan sonra, yalnız belge | 128 commit |
+| `feat/indexed-storage` | `482d7f6` | son işlevsel `7385fe4` (kabul teslimi; ondan önce `b9950fc`); sonraki commit'ler test/araç ve belge | 130'dan fazla |
 
 İndexed dalı hardening'in bütün commit'lerini içerir (son birleştirme `c9abee1`).
 
@@ -87,7 +87,7 @@ Ayrıntı: [STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md). Yetkili
 
 Ayrıntı: [FINAL-MIGRATION-VERIFICATION.md](FINAL-MIGRATION-VERIFICATION.md).
 
-- **Göç adımları:** kopyalama sırasında disk dolu, checkpoint, `rename`, dizin senkronizasyonu ve kaynak silme hatalarının her biri test edildi. `rename`'den önceki hatalar hiçbir şeyi etkinleştirmez; sonrakiler bir sonraki çağrıda toparlanır.
+- **Göç adımları:** kopyalama sırasında disk dolu, checkpoint, `rename`, dizin senkronizasyonu ve kaynak silme hatalarının her biri test edildi. `rename`'den önceki hatalar hiçbir şeyi etkinleştirmez; sonrakiler bir sonraki çağrıda toparlanır. Dizin senkronizasyonu başarısızsa kaynak, bir senkronizasyon başarılı olana kadar silinmez (`7385fe4`).
 - **Bellek:** 50k kayıt / 50k değişiklikte 3.649 MB → 432 MB.
 - **Kalıcı hatalar:** işlem başına bir kez denenir. Kaynak hasarlıysa kaydedilir ve journal yetkili kalır.
 - **Geri dönüş:** veritabanı eski sürümde görünmez. Eski sürümün yazdıkları sonra içeri alınmaz, `.orphan-` olarak saklanır.
@@ -197,7 +197,7 @@ Son işlevsel commit'lerin CI sonuçları (hepsi `workflow_dispatch` ya da push,
 |---|---|---|---|
 | hardening `fbd0ab6` | `48904544254` başarılı | `48904543164` başarılı | — |
 | indexed `2b250ff` | `48904550605` başarılı | `48904546962` **başarısız**: §2 #18 | `48904538986` başarılı |
-| indexed `b9950fc` | `48908657858` başarılı | `48908653760` başarılı | `48908655156` başarılı (7/7) |
+| indexed `b9950fc` (kalıcılık düzeltmesinden önce) | `48908657858` başarılı | `48908653760` başarılı | `48908655156` başarılı (7/7) |
 
 ## 15. Platform çalışma zamanı
 
@@ -212,6 +212,7 @@ Ayrıntı: [PLATFORM-MATRIX.md](PLATFORM-MATRIX.md).
 |---|---|---|---|
 | hardening `f1e3e60` | 1.285 geçti | — | %78,4 (12.591 / 16.060) |
 | indexed `b9950fc` | 1.354 geçti | 1.354 geçti | %79,1 (13.527 / 17.102, `c9abee1`'de) |
+| indexed `7385fe4` / `78c6cb5` | 1.354 geçti (`7385fe4`) | 1.355 geçti (`78c6cb5`) | ölçülmedi |
 
 20× tekrarlar (`c9abee1`, [ham](benchmarks/phase5/repeat_20x_c9abee1.txt)): `indexed_backend_identity`, `indexed_migration`, `indexed_worker_reliability`, `storage_contract`, `restore_transaction`, `journal_visibility`, `journal_recovery`, `storage_owner`, `background_publish_owner`, `anchored_feed_list` hepsi 20/20. `storage_contract` `b9950fc`'de yeniden 20/20.
 
@@ -228,12 +229,12 @@ Ham turlar: `benchmarks/phase5/kill_loop_*`, `migration_kill_loop_*`.
 
 ## 18. Test artifact'ları
 
-Kalıcı dizin: `/home/alha/dondurma-acceptance/` (`SHA256SUMS`, `datasets/`, `test-signing-key/`). Geçici scratchpad kopyaları geçersizdir.
+Kalıcı dizin: `$HOME/dondurma-acceptance/` (`SHA256SUMS`, `datasets/`, `test-signing-key/`). Geçici scratchpad kopyaları geçersizdir.
 
 | Dosya | Kaynak | Bayrak | Tür | Mimari | Boyut | SHA-256 |
 |---|---|---|---|---|---:|---|
 | `dondurma-acceptance-journal-f1e3e60-release-arm64.apk` | `f1e3e60` | kapalı | release (R8) | arm64-v8a | 33.258.621 B | `36b29cda1a6df67e90a8e44ceec9b37e89d93b44dc751951881d42269befb58d` |
-| `dondurma-acceptance-sqlite-7385fe4-release-arm64.apk` | `7385fe4` | `DONDURMA_INDEXED_STORAGE=true` | release (R8) | arm64-v8a | 35.197.334 B | `34e4f87b242cb54cb90c6aa2960fcbca48a40c5ef06cb7bb1b6c58034c32e6ee` |
+| `dondurma-acceptance-sqlite-7385fe4-release-arm64.apk` | ağaç `78c6cb5`, işlevsel kod `7385fe4` | `DONDURMA_INDEXED_STORAGE=true` | release (R8) | arm64-v8a | 35.197.334 B | `34e4f87b242cb54cb90c6aa2960fcbca48a40c5ef06cb7bb1b6c58034c32e6ee` |
 
 - **Ortak özellikler:** uygulama kimliği `io.devopen.dondurma.acceptance`, etiket "Dondurma (test)", sürüm 1.8.0 (23), Gradle `-Pacceptance=true`. Mevcut kurulumun yanına kurulur.
 - **İmza:** iki APK da `apksigner verify --print-certs` ile doğrulandı, aynı sertifika: `CN=Dondurma acceptance test key - NOT FOR RELEASE`, SHA-256 `626a71ff5bf64509f150b6076d47be3f647e83cec19cea090399eeb212f0c6be`, SHA-1 `d22fdf7d2db007aef8471899daf53e0bcd7c9ed8`. Bu yüzden `adb install -r` journal adayından SQLite adayına veri silmeden geçer.
@@ -252,11 +253,12 @@ Phase 4'teki 3,4 MB'lık açıklanamayan fark profil derlemesinde ölçülmüşt
 
 ## 19. Cihaz kabul listesi
 
-[REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md), dört bölüm:
+[REAL-DEVICE-TEST-CHECKLIST.md](REAL-DEVICE-TEST-CHECKLIST.md), beş bölüm:
 - **A:** temiz kurulum performans karşılaştırması (aynı veri seti, aynı ekran, aynı kaydırma betiği);
 - **B:** journal → SQLite yerinde göç;
 - **C:** göç sonrası veri bütünlüğü;
 - **D:** yedek, geri yükleme, önbellek temizleme, fabrika ayarı.
+- **E:** gerçek akışlarla işlevsel kontroller (yenileme, arka plan, Türkçe arama, yenileme sırasında zorla durdurma, okundu işaretleri). Yalnız geçti/kaldı, karşılaştırma yok.
 
 Sentetik veri seti release derlemede yedekten geri yükleme ile içe aktarılır (`tool/acceptance/synthetic_backup.dart`). Büyük ham arşiv tohumlaması profil derlemesi gerektirir; sebebi listede.
 
@@ -268,10 +270,15 @@ Sentetik veri seti release derlemede yedekten geri yükleme ile içe aktarılır
 
 Regresyon testi düzeltmeden önce başarısızdı. Doğrulama:
 
+Adillik ve eşzamanlı göç sınırları ([REMAINING-RISKS](REMAINING-RISKS.md) madde 4–5) açık kalır; yeşil CI onları çözmüş saymaz.
+
+
 | Suite | Commit | Sonuç |
 |---|---|---|
 | Tam suite, bayrak kapalı | `7385fe4` | 1.354 geçti |
 | Tam suite, bayrak açık | `78c6cb5` | 1.355 geçti |
+| `indexed_migration_test` ×10 | `78c6cb5` | 10/10 |
+| Göç kill loop (SIGKILL, [ham](benchmarks/phase5/migration_kill_loop_20_rounds_78c6cb5.txt)) | `78c6cb5` | 20/20 (16 etkin, 3 kurulurken, 1 başlamadan öldürüldü) |
 
 Üretimde geri alma politikası: [STORAGE-ACTIVATION-POLICY](STORAGE-ACTIVATION-POLICY.md#üretimde-geri-alma).
 

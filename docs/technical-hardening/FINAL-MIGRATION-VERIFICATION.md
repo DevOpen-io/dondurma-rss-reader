@@ -24,7 +24,7 @@ Test kancası `IndexedArchive.debugFault`, worker isolate'inde gerçek SQLite ve
 | Kopyalama sırasında disk dolu (`SQLITE_FULL`, 10. kayıttan sonra) | Hiçbir şey etkinleşmez, kaynak aynen kalır, yarım kopya silinir, sonraki deneme başarılı | Geçti |
 | Checkpoint başarısız | Aynı | Geçti |
 | Etkinleştirme `rename`'i başarısız | Aynı (yarım kopya sonraki denemede silinir) | Geçti |
-| `rename`'den sonra dizin senkronizasyonu başarısız | Bu çağrı başarısız; sonraki çağrı etkin veritabanını bulur, kaynağı parmak izinden tanıyıp siler, yetim dosya kalmaz | Geçti |
+| `rename`'den sonra dizin senkronizasyonu başarısız | Bu çağrı başarısız. Sonraki çağrılar etkin veritabanını bulur ama kaynağı silmeden önce dizini senkronize eder; senkronizasyon başarısız oldukça kaynak kalır. Senkronizasyonun başarılı olduğu ilk çağrı kaynağı parmak izinden tanıyıp siler, yetim dosya kalmaz (`7385fe4`; düzeltmeden önce sonraki çağrı senkronizasyondan önce siliyordu) | Geçti |
 | Kaynak silme başarısız | Aynı | Geçti |
 | Tekrarlı etkinleştirme (10 açılış) | Tek veritabanı, aynı içerik, yetim yok | Geçti |
 | v1 → v2 → v3 → SQLite uçtan uca | Yeniden anahtarlanan kayıt gelir, paylaşılan GUID karantinaya gider, epoch korunur | Geçti |
