@@ -23,8 +23,8 @@ Tarih: 2026-12-12. Bu rapor `feat/indexed-storage` dalındadır. Hardening dalı
 
 | Dal | Başlangıç | Son | Main'in önünde |
 |---|---|---|---|
-| `feat/technical-hardening` | `787d162` | `f1e3e60` | (bkz. §14) |
-| `feat/indexed-storage` | `482d7f6` | (bkz. §14) | |
+| `feat/technical-hardening` | `787d162` | `fbd0ab6` (son işlevsel: `f1e3e60`) | 89 commit |
+| `feat/indexed-storage` | `482d7f6` | son işlevsel `b9950fc`; bu rapor commit'i ondan sonra, yalnız belge | 128 commit |
 
 İndexed dalı hardening'in bütün commit'lerini içerir (son birleştirme `c9abee1`).
 
@@ -51,6 +51,7 @@ Her biri için düzeltmeden önce başarısız olan bir test ya da ölçüm var.
 | 15 | macOS sistem SQLite'ının `-shm`'siz WAL veritabanını salt okunur açamaması | macOS CI |
 | 16 | Sayfa yüklemede uzak satırların kurulup atılması (en uzun kare) | Emülatör profili + host widget testi (10 uzak satır) |
 | 17 | Durum yenilemesinin kapanmış sağlayıcıda yuvada takılı kalması (kendi gerilemem, `8257b18`) | Tam suite 20 dakika %100 CPU'da asıldı |
+| 18 | İki SQLite bağlantısının yük altında birbirini aç bırakması: yazımlar busy timeout ile `failed` (onaylı kayıp yok) | Desktop CI `2b250ff` (40 yazımdan 28'i); tek çekirdek + yükte 10 koşuda 4 |
 
 ## 3. Uygulanan düzeltmeler
 
@@ -72,6 +73,7 @@ Her biri için düzeltmeden önce başarısız olan bir test ya da ölçüm var.
 | `613c00d`, `3942f4d` | hardening | İki zamanlamaya bağlı testin açık senkronizasyonu |
 | `db67787` | hardening | Yalıtılmış kabul derlemesi (`-Pacceptance=true`) |
 | `f1e3e60` | hardening | Sayfa yüklemede merkezin korunması |
+| `b9950fc` | indexed | Bağlantılar arası adil yazma kilidi devri (yükte 6/10 → 10/10) |
 
 ## 4. Arka uç etkinleştirme politikası
 
@@ -189,7 +191,13 @@ Ayrıntı ve ham veri: [PERFORMANCE-ACCEPTANCE.md](PERFORMANCE-ACCEPTANCE.md). H
 | SQLite build verification `48898679246` | `ad75e53` | Linux (kontrol kalıbı), Windows (tutamak sızıntısı), macOS (salt okunur açma) başarısız → düzeltildi |
 | SQLite build verification `48900012900` | `eadad6c` | 7/7 başarılı |
 
-Son commit'lerin CI sonuçları aşağıdaki tabloda (rapor commit'inden sonra güncellenir).
+Son işlevsel commit'lerin CI sonuçları (hepsi `workflow_dispatch` ya da push, yayınsız):
+
+| Dal / commit | Branch verification (Android release + lint, iOS unsigned) | Desktop builds (analyze, tam suite, Linux/Windows/macOS) | SQLite build verification |
+|---|---|---|---|
+| hardening `fbd0ab6` | `48904544254` başarılı | `48904543164` başarılı | — |
+| indexed `2b250ff` | `48904550605` başarılı | `48904546962` **başarısız**: §2 #18 | `48904538986` başarılı |
+| indexed `b9950fc` | `48908657858` başarılı | `48908653760` başarılı | `48908655156` başarılı (7/7) |
 
 ## 15. Platform çalışma zamanı
 
@@ -203,9 +211,9 @@ Ayrıntı: [PLATFORM-MATRIX.md](PLATFORM-MATRIX.md).
 | Dal | Tam suite | Bayrak açık | Satır kapsamı |
 |---|---|---|---|
 | hardening `f1e3e60` | 1.285 geçti | — | %78,4 (12.591 / 16.060) |
-| indexed `c9abee1` | 1.354 geçti | 1.353 geçti (`b4a5f04`'te) | %79,1 (13.527 / 17.102) |
+| indexed `b9950fc` | 1.354 geçti | 1.354 geçti | %79,1 (13.527 / 17.102, `c9abee1`'de) |
 
-20× tekrarlar: §18 tablosu.
+20× tekrarlar (`c9abee1`, [ham](benchmarks/phase5/repeat_20x_c9abee1.txt)): `indexed_backend_identity`, `indexed_migration`, `indexed_worker_reliability`, `storage_contract`, `restore_transaction`, `journal_visibility`, `journal_recovery`, `storage_owner`, `background_publish_owner`, `anchored_feed_list` hepsi 20/20. `storage_contract` `b9950fc`'de yeniden 20/20.
 
 ## 17. Süreç öldürme
 
@@ -213,6 +221,7 @@ Ayrıntı: [PLATFORM-MATRIX.md](PLATFORM-MATRIX.md).
 |---|---|---|
 | Journal yazarı (SIGKILL) | `c9abee1` | 20/20; 5.376 onaylı yazım, kayıp 0 |
 | SQLite olağan yazımlar (SIGKILL, `CRASH_BACKEND=sqlite`) | `c9abee1` | 20/20; 15.398 onaylı yazım, kayıp 0 |
+| Aynısı, adil kilit devrinden sonra | `b9950fc` | 20/20; 15.144 onaylı yazım, kayıp 0 |
 | SQLite göçü (SIGKILL) | `c9abee1` | 20/20; 4 turda kurulum sırasında, 16 turda etkinleştirmeden sonra öldürüldü; hepsi doğrulandı |
 
 Ham turlar: `benchmarks/phase5/kill_loop_*`, `migration_kill_loop_*`.
@@ -222,7 +231,7 @@ Ham turlar: `benchmarks/phase5/kill_loop_*`, `migration_kill_loop_*`.
 | Dosya | Kaynak | Bayrak | Tür | Mimari | Boyut | SHA-256 | İmza | Ortam |
 |---|---|---|---|---|---:|---|---|---|
 | `dondurma-acceptance-journal-f1e3e60-release-arm64.apk` | `f1e3e60` | kapalı | release (R8) | arm64-v8a | 33.258.621 B | `36b29cda1a6df67e90a8e44ceec9b37e89d93b44dc751951881d42269befb58d` | Tek kullanımlık test anahtarı | Yerel derleme; cihazda denenmedi |
-| `dondurma-acceptance-sqlite-c9abee1-release-arm64.apk` | `c9abee1` | açık | release (R8) | arm64-v8a | 35.197.334 B | `aea7949086828f988825e4a6e924af172b00ac4369589943cd8b25236e334460` | Tek kullanımlık test anahtarı | Yerel derleme; x86_64 eşi emülatörde açıldı |
+| `dondurma-acceptance-sqlite-b9950fc-release-arm64.apk` | `b9950fc` | açık | release (R8) | arm64-v8a | 35.197.334 B | `7f53de8fdf112c3fd00c3f6dcc060d9be060cb191627f21da1d255d8c6cf059a` | Tek kullanımlık test anahtarı | Yerel derleme; `c9abee1`'deki x86_64 eşi emülatörde açıldı |
 
 Ortak özellikler: uygulama kimliği `io.devopen.dondurma.acceptance`, etiket "Dondurma (test)", sürüm 1.8.0 (23). Mevcut kurulumun yanına kurulur.
 
