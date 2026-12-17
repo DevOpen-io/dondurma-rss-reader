@@ -1,0 +1,39 @@
+# Yayın kontrol listesi (taslak)
+
+Sahibin onayı olmadan hiçbir adım uygulanmaz. Yayın akışı: [docs/operations/releases.md](../operations/releases.md).
+
+## Merge öncesi
+
+- [ ] [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md) ve [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) sahibe okundu ve onaylandı.
+- [ ] macOS ve iOS çalışma zamanı sonucu kabul edildi ya da açık risk olarak yazıldı.
+- [ ] `branch-verify.yml` ve `sqlite-verify.yml` tetikleyicileri için karar verildi (main sonrası feature dal tetikleyicileri çalışmaz).
+- [ ] Tek PR: `feat/indexed-storage` → `main`, merge commit. PR CI yeşil.
+- [ ] D-6 (iOS ilk açılışta bildirim izni bekleme) için karar verildi: düzelt ya da kabul et.
+
+## Yayın öncesi (TH-041)
+
+- [ ] 7 store secret'ı GitHub'a eklendi (değerler repo dışında):
+  - [ ] `PLAY_SERVICE_ACCOUNT_JSON`
+  - [ ] `APPLE_CERTIFICATE_BASE64`
+  - [ ] `APPLE_CERTIFICATE_PASSWORD`
+  - [ ] `APPLE_PROFILE_BASE64`
+  - [ ] `ASC_ISSUER_ID`
+  - [ ] `ASC_KEY_BASE64`
+  - [ ] `ASC_KEY_ID`
+- [ ] Android imza secret'ları (mevcut) üretim anahtarına işaret ediyor. Kabul test anahtarı (`626a71ff…`) asla kullanılmıyor.
+- [ ] "Validate without submitting" adımı ([releases.md](../operations/releases.md)) yeşil.
+- [ ] `version:` artışı (`1.8.0+23` → yeni) yalnız sahibin onayıyla, ayrı bir commit'te.
+- [ ] Sürüm notları ([RELEASE-NOTES-DRAFT.md](RELEASE-NOTES-DRAFT.md)) üç dilde (en/tr/es) Play ve App Store metinlerine işlendi.
+
+## SQLite'ı üretimde açmadan önce (ayrı karar)
+
+- [ ] Bayrağı açan derleme önce iç test kanalında (Play internal, TestFlight).
+- [ ] Apple: macOS ve iOS'ta gerçek release çalışma zamanı kabulü (migrasyon 1K/5K, yedekten geri yükleme, yeniden başlatma).
+- [ ] Geri dönüş planı: bir sonraki yayın da veritabanını açabilmeli. Daha eski bir Journal ikilisine dönüş yok ([STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md)).
+- [ ] Sürüm notunda veri taşıma ve geri dönüş uyarısı.
+
+## Yayın günü
+
+- [ ] Tag yalnız `vMAJOR.MINOR.PATCH` ve yalnız sahip tarafından atılır.
+- [ ] Mağaza gönderimleri sırayla ilerler. Aktif bir yayın varken yeni tag atılmaz.
+- [ ] Yayın sonrası: Android vitals, çökme ve ANR, ilk 48 saatte geri bildirim.
