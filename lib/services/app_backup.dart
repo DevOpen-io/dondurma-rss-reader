@@ -4,7 +4,8 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show Uint8List, debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -26,9 +27,15 @@ import 'restore_journal.dart';
 abstract final class AppBackup {
   static const format = 'dondurma-backup';
   static const version = 1;
+
+  /// A picked file larger than this is refused before it is decoded. Far
+  /// above real backups (5000 bookmarks with 4 KB bodies are ~23 MB).
+  static const maxBytes = 128 << 20;
 }
 
-enum BackupProblem { notABackup, tooNew }
+/// [unreadable] and [tooLarge]: the file could not be read whole, so
+/// nothing can be said about its content (D-2).
+enum BackupProblem { notABackup, tooNew, unreadable, tooLarge }
 
 class BackupException implements Exception {
   const BackupException(this.problem);
@@ -347,10 +354,25 @@ Future<bool?> saveBackupFile(
 /// Lets the user pick a backup file and returns its text, or null when they
 /// cancel.
 Future<String?> pickBackupFile() async {
-  final file = await openFile(acceptedTypeGroups: [_backupTypeGroup]);
-  // Not `readAsString`: for the bytes the Android picker returns it decodes
-  // Latin-1 whatever encoding it is given.
-  return file == null ? null : utf8.decode(await file.readAsBytes());
+  final Uint8List? bytes;
+  try {
+    bytes = await DeviceFiles.pick(
+      _backupTypeGroup,
+      maxBytes: AppBackup.maxBytes,
+    );
+  } on DeviceFileException catch (e) {
+    throw BackupException(switch (e.problem) {
+      DeviceFileProblem.tooLarge => BackupProblem.tooLarge,
+      DeviceFileProblem.unreadable => BackupProblem.unreadable,
+    });
+  }
+  if (bytes == null) return null;
+  // Not `readAsString`-style Latin-1: backups are UTF-8.
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    throw const BackupException(BackupProblem.notABackup);
+  }
 }
 
 // Messengers and mail apps often label a saved .json as plain text or

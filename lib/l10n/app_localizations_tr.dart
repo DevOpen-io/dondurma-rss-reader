@@ -417,6 +417,13 @@ class AppLocalizationsTr extends AppLocalizations {
       'Bu yedek uygulamanın daha yeni bir sürümünden. Önce uygulamayı güncelleyin.';
 
   @override
+  String get backupUnreadable => 'Dosya okunamadı. Yeniden seçmeyi deneyin.';
+
+  @override
+  String get backupTooLarge =>
+      'Bu dosya bir Dondurma yedeği olamayacak kadar büyük.';
+
+  @override
   String get restoreFailed =>
       'Yedek geri yüklenemedi. Bir kısmı uygulanmış olabilir.';
 

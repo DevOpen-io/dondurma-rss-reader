@@ -129,6 +129,8 @@
   "backupRestored": "Yedek geri yüklendi · eklenen kaynak: {feeds}, yer imi: {bookmarks}",
   "backupInvalid": "Bu dosya bir Dondurma yedeği değil.",
   "backupTooNew": "Bu yedek uygulamanın daha yeni bir sürümünden. Önce uygulamayı güncelleyin.",
+  "backupUnreadable": "Dosya okunamadı. Yeniden seçmeyi deneyin.",
+  "backupTooLarge": "Bu dosya bir Dondurma yedeği olamayacak kadar büyük.",
   "restoreFailed": "Yedek geri yüklenemedi. Bir kısmı uygulanmış olabilir.",
   "noFeedsFoundOrCancelled": "Kaynak bulunamadı veya içe aktarma iptal edildi.",
   "importedFeeds": "{count} yeni kaynak içe aktarıldı.",

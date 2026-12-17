@@ -4,6 +4,8 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
+import 'owner_bound_isolate.dart';
+
 /// Matches keyword-rule patterns that could backtrack for a long time off
 /// the calling isolate, with a time budget per match.
 ///
@@ -452,7 +454,7 @@ class _Worker {
           await (spawn?.call(results.sendPort) ??
               Isolate.spawn(
                 _main,
-                results.sendPort,
+                (results.sendPort, Isolate.current.controlPort),
                 debugName: 'keyword-regex',
                 errorsAreFatal: true,
                 onExit: exits.sendPort,
@@ -482,8 +484,12 @@ class _Worker {
     _exits.close();
   }
 
-  static void _main(SendPort results) {
+  static void _main((SendPort, SendPort) args) {
+    final (results, owner) = args;
     final commands = ReceivePort();
+    // Ends with the isolate that spawned it (an engine torn down with its
+    // Activity), instead of keeping that isolate group alive (D-1).
+    OwnerBoundIsolate.watch(owner, commands.close);
     results.send(commands.sendPort);
     final compiled = <String, RegExp>{};
     commands.listen((message) {
