@@ -206,6 +206,96 @@ void main() {
     expect(matches('москва', 'Новости: Москва сегодня'), isTrue);
   });
 
+  // D-4, policy in docs/technical-hardening/D4-D5-RESOLUTION-REPORT.md:
+  // dotted `i`/`İ` and dotless `ı` are different letters; ASCII `I` is
+  // ambiguous (English capital of `i`, Turkish capital of `ı`) and matches
+  // both. `/regex/` rules keep the engine's own case folding.
+  test('Turkish dotted and dotless I match by the policy (D-4)', () {
+    for (final (rule, text) in [
+      ('istanbul', 'İSTANBUL'),
+      ('istanbul', 'İstanbul'),
+      ('istanbul', 'ISTANBUL'),
+      ('İstanbul', 'istanbul'),
+      ('İstanbul', 'İSTANBUL'),
+      ('İstanbul', 'ISTANBUL haberleri'),
+      ('İSTANBUL', 'istanbul'),
+      ('izmir', 'İZMİR'),
+      ('İZMİR', 'izmir'),
+      ('ılık', 'ILIK'),
+      ('ılık', 'Ilık hava'),
+      ('ılık', '(ILIK).'),
+      ('ILIK', 'ılık'),
+      ('ILIK', 'ilik'),
+      ('IĞDIR', 'Iğdır'),
+      ('ığdır', 'IĞDIR'),
+      ('sınır', 'SINIR'),
+      ('info', 'INFO'),
+      ('INFO', 'info'),
+      ('información', 'INFORMACIÓN'),
+      ('río', 'RÍO'),
+    ]) {
+      expect(matches(rule, text), isTrue, reason: '$rule ~ $text');
+      expect(matches(rule, 'x', 'y $text z'), isTrue, reason: '$rule in body');
+    }
+    for (final (rule, text) in [
+      ('ılık', 'ilik'),
+      ('ilik', 'ılık'),
+      ('sınır', 'sinir'),
+      ('sinir', 'sınır'),
+      ('info', 'ınfo'),
+      ('İzmir', 'ızmır'),
+      ('istanbul', 'İstanbullu'),
+      ('ilik', 'kemik iliği'),
+      ('ılık', 'xILIK'),
+      ('ılık', 'ILIKI'),
+      ('ılık', 'İILIK'),
+    ]) {
+      expect(matches(rule, text), isFalse, reason: '$rule !~ $text');
+    }
+  });
+
+  test('D-4 keeps title-only rules, the scan and regex meaning', () {
+    expect(matches('title: istanbul', 'İSTANBUL'), isTrue);
+    expect(matches('title: istanbul', 'x', 'İSTANBUL'), isFalse);
+    expect(KeywordRule.tryParse('info')!.debugScanned, isTrue);
+    expect(KeywordRule.tryParse('ILIK')!.debugScanned, isTrue);
+    // A regex keeps the engine's folding; it says `[iİ]` to mean both.
+    expect(matches('/istanbul/', 'İSTANBUL'), isFalse);
+    expect(matches('/[iİ]stanbul/', 'İSTANBUL'), isTrue);
+  });
+
+  test('D-4 applies to global, per-feed and "only show" rules', () {
+    final items = [
+      _item('1', 'İZMİR haberleri'),
+      _item('2', 'Ankara haberleri'),
+      _item('3', 'Bugün ILIK bir gün', feed: 'b'),
+      _item('4', 'Yağmurlu gün', feed: 'b'),
+    ];
+    expect(_ids(_filter(items, global: ['izmir'])), ['2', '3', '4']);
+    expect(
+      _ids(
+        _filter(
+          items,
+          feed: {
+            'https://b.test/feed': ['ılık'],
+          },
+        ),
+      ),
+      ['1', '2', '4'],
+    );
+    expect(
+      _ids(
+        _filter(
+          items,
+          only: {
+            'https://a.test/feed': ['İzmir'],
+          },
+        ),
+      ),
+      ['1', '3', '4'],
+    );
+  });
+
   test('typed input splits at commas but keeps a pattern whole', () {
     expect(KeywordRule.split('crypto, nft'), ['crypto', 'nft']);
     expect(KeywordRule.split('/a{1,3}b/, word'), ['/a{1,3}b/', 'word']);
