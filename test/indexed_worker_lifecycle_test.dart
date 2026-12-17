@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/indexed_archive.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 // D-1: the database worker's lifetime. Every worker has an owner (the
 // IndexedArchive, and the isolate that created it); it ends with an
@@ -22,14 +23,29 @@ ArticleRecord _record(String id) => ArticleRecord(
   generation: 1,
 );
 
-/// SQLite removes the WAL when the last connection closes: its absence
-/// shows no worker still holds the database open.
+/// Whether no connection holds [db] open. SQLite removes the WAL when the
+/// last connection closes, but Apple's system SQLite keeps it (persistent
+/// WAL), so a present WAL is settled by leaving WAL mode: SQLite allows
+/// that only to the sole connection to the database.
+bool _noConnection(String db) {
+  if (!File('$db-wal').existsSync()) return true;
+  final probe = sqlite3.open(db);
+  try {
+    probe.execute('PRAGMA busy_timeout=0');
+    final mode = probe.select('PRAGMA journal_mode=DELETE').first.values.first;
+    return mode == 'delete';
+  } on SqliteException {
+    return false;
+  } finally {
+    probe.close();
+  }
+}
+
 Future<void> _untilClosed(String db) async {
-  final wal = File('$db-wal');
   final until = DateTime.now().add(const Duration(seconds: 10));
-  while (wal.existsSync()) {
+  while (!_noConnection(db)) {
     if (DateTime.now().isAfter(until)) {
-      fail('a connection to $db is still open (WAL present)');
+      fail('a connection to $db is still open');
     }
     await Future<void>.delayed(const Duration(milliseconds: 50));
   }
@@ -95,6 +111,19 @@ void main() {
       'closed',
     ),
   );
+
+  // The probe itself: it must see a connection that is still open, with a
+  // WAL whether or not this SQLite deletes it on the last close.
+  test('the closed-connection probe sees an open connection', () async {
+    final open = sqlite3.open(db)
+      ..execute('PRAGMA journal_mode=WAL')
+      ..execute('CREATE TABLE t(x)')
+      ..execute('INSERT INTO t VALUES(1)');
+    expect(File('$db-wal').existsSync(), isTrue);
+    expect(_noConnection(db), isFalse);
+    open.close();
+    await _untilClosed(db);
+  });
 
   test('a worker starts and closes; its connection is closed', () async {
     final archive = IndexedArchive(path: db);
