@@ -2,6 +2,17 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Bulgular](FINDINGS.md) · [Phase 2 raporu](PHASE2-FINAL-REPORT.md)
 
+## Fiziksel cihaz hata düzeltme sprinti sonrası (2026-12-17, güncel)
+
+Ayrıntı: [DEFECT-RESOLUTION-TASK.md](DEFECT-RESOLUTION-TASK.md). D-1 ve D-2 kapandı (gerçek cihazda doğrulandı).
+
+1. **Yayın BLOCKED (TH-041).** Değişmedi: store secret'ları ve üretim imzalı artifact yok.
+2. **D-4 (P3, açık):** anahtar kelime kurallarında Türkçe `İ`/`I` büyük-küçük harf eşleşmesi. `İstanbul`, `istanbul` ve hatta `İSTANBUL` kuralı `İSTANBUL …` başlığını gizlemiyor; `ILIK` kuralı `ılık`'ı eşleştirmiyor. Neden: kural `toLowerCase()` ile küçültülüp `caseSensitive: false` RegExp'e veriliyor; `İ` küçültülünce `i̇` (iki kod noktası) oluyor ve Dart'ın basit katlaması `İ`/`ı`'yı `i`/`I` ile eşlemiyor. Host oracle'ı ve cihaz aynı sonucu veriyor. Düzeltme Türkçe'ye özgü katlama kararı ister (yerel ayara göre mi, her zaman mı).
+3. **D-5 (P3, UX, açık):** arama alanı açıkken sistem BACK tuşu aramayı kapatmak yerine uygulamadan çıkıyor (Activity yok edilir; uygulama verisi etkilenmez).
+4. **D-3 (P3, yalnız kabul kimliği):** `.acceptance` son ekli test paketinde ana ekran widget'ları güncellenmiyor (`ClassNotFoundException`); mağaza kimliğinde ayrıca denenmeli.
+5. **Fiziksel cihaz kapsamı tek cihaz:** Xiaomi Android 14 / HyperOS. Diğer üreticiler ve Android sürümleri denenmedi. Kesinti testleri force-stop ile yapıldı; güç kaybıyla eşdeğer değildir.
+6. **Soğuk başlangıç** iki düzeltilmiş adayda da ilk kampanyadan ~50–75 ms (%4–6) yavaş ölçüldü; aynı yönde ve uzun ömürlü worker'ı olmayan Journal'da da görüldüğü için düzeltmeye bağlanmadı, nedeni kanıtlanmadı.
+
 Phase 2 adayına göre güncel liste, öncelik sırasıyla. Phase 1'de burada olup Phase 2'de kapanan maddeler (TH-002 CI doğrulaması, TH-005 transaction, TH-012 atlanan testler, TH-021 polinom regex, TH-022, TH-023, TH-024 kilit düzeyi) çıkarıldı. Ayrıntıları [PHASE2-FINAL-REPORT.md](PHASE2-FINAL-REPORT.md) §6–7'de.
 
 1. **Yayın BLOCKED (TH-041).** 7 store secret'ı eksik, üretim imzalı artifact yok. Giderme: [CI-RELEASE-ANALYSIS.md](CI-RELEASE-ANALYSIS.md).

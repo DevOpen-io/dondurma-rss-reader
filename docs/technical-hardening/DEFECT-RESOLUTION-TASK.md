@@ -15,15 +15,27 @@ Başlangıç: `feat/technical-hardening` `fbd0ab6` (Journal işlevsel `f1e3e60`)
 - [x] Orijinal APK'lar, `SHA256SUMS` ve raporlar salt okunur yapıldı; SHA doğrulandı.
 - [x] D-1 yeniden üretildi (profil tanı derlemesi + VM service): her yeniden oluşturmada yalnız `indexed-archive` içeren yetim bir isolate grubu kalıyor.
 - [x] D-2 yeniden üretildi: `file_selector_android` `OpenableColumns.SIZE=0` ile 0 bayt okuyor; eklentinin kendi kopyası tam boyutta.
-- [ ] D-2 düzeltmesi + testler (`feat/technical-hardening`).
-- [ ] Sahibi ölünce kapanan worker (ortak yardımcı) + anahtar kelime regex worker'ı + testler (`feat/technical-hardening`).
-- [ ] Hardening dalı → indexed dalına merge; SQLite worker'ına aynı sahiplik + testler.
-- [ ] Host kalite kapıları (analyze, tam test, bayrak açık/kapalı, kritik testler ×20, kill loop'lar).
-- [ ] Düzeltilmiş release kabul APK'ları (test anahtarı), kimlik kaydı.
-- [ ] Cihaz: D-1 bellek kabulü (1K/5K ≥20 döngü, 3 oturum, kontroller, 30 dk karma).
-- [ ] Cihaz: D-2 gerçek seçici round-trip (1K ×5, 5K ×3, ek durumlar).
-- [ ] Cihaz: daha önce test edilmeyen işlevler (çoklu feed, kategori, sıralama/filtre, anahtar kelime/regex, yalnız göster, arka plan yenileme).
-- [ ] Cihaz: hedefli migrasyon yeniden kabulü (1K, 5K, 5 kesinti).
-- [ ] Cihaz: performans karşılaştırması.
-- [ ] CI (varsayılan, masaüstü, SQLite açık).
-- [ ] Raporlar ve REMAINING-RISKS güncellemesi; dalların push edilmesi.
+- [x] D-2 düzeltmesi + testler (`feat/technical-hardening`).
+- [x] Sahibi ölünce kapanan worker (ortak yardımcı) + anahtar kelime regex worker'ı + testler (`feat/technical-hardening`).
+- [x] Hardening dalı → indexed dalına merge; SQLite worker'ına aynı sahiplik + testler.
+- [x] Host kalite kapıları (analyze, tam test, bayrak açık/kapalı, kritik testler ×20, kill loop'lar).
+- [x] Düzeltilmiş release kabul APK'ları (test anahtarı), kimlik kaydı.
+- [x] Cihaz: D-1 bellek kabulü (1K/5K ≥20 döngü, 3 oturum, kontroller, 30 dk karma).
+- [x] Cihaz: D-2 gerçek seçici round-trip (1K ×5, 5K ×3, ek durumlar).
+- [x] Cihaz: daha önce test edilmeyen işlevler (çoklu feed, kategori, sıralama/filtre, anahtar kelime/regex, yalnız göster, arka plan yenileme).
+- [x] Cihaz: hedefli migrasyon yeniden kabulü (1K, 5K, 5 kesinti).
+- [x] Cihaz: performans karşılaştırması.
+- [x] CI (varsayılan, masaüstü, SQLite açık).
+- [x] Raporlar ve REMAINING-RISKS güncellemesi; dalların push edilmesi.
+
+## Sonuç (2026-12-17)
+
+Fix commit'leri: `46b1729` (D-2), `9bb7a04` (sahibine bağlı worker'lar), `2805560` (merge), `485a2f9` (SQLite worker'ı, D-1). Kabul APK'ları bu commit'lerden; sonraki commit'ler yalnız doküman.
+
+- **D-1: PASS.** Kök neden: `Isolate.spawn` ile açılan SQLite worker'ı motoru yok edilen kök isolate'ten uzun yaşıyor, isolate grubunu ve ölü motorun heap'ini tutuyordu. Düzeltme: worker sahibini izler, sahibi ölünce açık işlemi geri alır, bağlantıyı ve portları kapatır. Cihazda (release) 6 oturum × 20 BACK → yeniden açma: yeniden oluşturma başına medyan büyüme 0.2–1.4 MB (önce 105–195 MB); VM service tek isolate grubu gösteriyor.
+- **D-2: PASS.** Kök neden: `file_selector_android` sağlayıcının bildirdiği `SIZE=0` kadar okuyordu. Düzeltme: Android'de seçilen belge EOF'a kadar, sınırlı (yedek 128 MiB, OPML 16 MiB) okunur. Gerçek sistem seçicisiyle 16/16 round-trip, 20 dışa aktarımın içeriği birebir aynı.
+- **D-3:** düzeltilmedi; yalnız kabul kimliğini etkileyen bilinen sınırlama (bkz. REMAINING-RISKS).
+- **Yeni bulgu D-4 (P3, önceden var):** anahtar kelime kurallarında Türkçe noktalı/noktasız I büyük-küçük harf eşleşmiyor (`İstanbul` kuralı `İSTANBUL` başlığını gizlemiyor). Bu sprintte düzeltilmedi.
+- **Yeni bulgu D-5 (P3, UX, önceden var):** arama açıkken BACK uygulamadan çıkıyor.
+
+Ayrıntılı raporlar ve kanıtlar repo dışında: `~/dondurma-acceptance/physical-device-results/defect-resolution/reports/`.
