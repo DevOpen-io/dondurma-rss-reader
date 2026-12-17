@@ -1148,7 +1148,12 @@ class SettingsScreen extends StatelessWidget {
 Future<void> _restoreBackup(BuildContext context) async {
   final l10n = AppLocalizations.of(context);
   void problem(BackupProblem problem) => showAppToast(
-    problem == BackupProblem.tooNew ? l10n.backupTooNew : l10n.backupInvalid,
+    switch (problem) {
+      BackupProblem.tooNew => l10n.backupTooNew,
+      BackupProblem.unreadable => l10n.backupUnreadable,
+      BackupProblem.tooLarge => l10n.backupTooLarge,
+      BackupProblem.notABackup => l10n.backupInvalid,
+    },
     type: AppToastType.error,
   );
   final String? json;

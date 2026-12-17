@@ -17,6 +17,10 @@ class OpmlService {
   /// Files offered by the import picker. Android picks by MIME type, maps
   /// no type to "opml", and labels a saved .opml as bytes, so the types
   /// are listed; the content is checked on import anyway.
+  /// An OPML file larger than this is refused (subscription lists are
+  /// kilobytes).
+  static const maxImportBytes = 16 << 20;
+
   static const importTypeGroup = XTypeGroup(
     label: 'OPML',
     extensions: ['opml', 'xml'],
@@ -203,12 +207,14 @@ class OpmlService {
   /// Returns an empty list if the user cancels or the file is invalid.
   Future<List<FeedSubscription>> importOpml() async {
     try {
-      final file = await openFile(acceptedTypeGroups: [importTypeGroup]);
-      if (file == null) return [];
-
-      // Not `readAsString`: for the bytes the Android picker returns it
-      // decodes Latin-1 whatever encoding it is given.
-      final content = utf8.decode(await file.readAsBytes());
+      // Read to the end whatever size the provider reports (D-2: an OPML
+      // file the app saved itself was read as empty on Android).
+      final bytes = await DeviceFiles.pick(
+        importTypeGroup,
+        maxBytes: maxImportBytes,
+      );
+      if (bytes == null) return [];
+      final content = utf8.decode(bytes);
       return parseOpml(content);
     } catch (_) {
       return [];

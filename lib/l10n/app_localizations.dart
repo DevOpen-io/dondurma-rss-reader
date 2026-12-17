@@ -841,6 +841,18 @@ abstract class AppLocalizations {
   /// **'This backup comes from a newer version of the app. Update the app first.'**
   String get backupTooNew;
 
+  /// No description provided for @backupUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'The file could not be read. Try picking it again.'**
+  String get backupUnreadable;
+
+  /// No description provided for @backupTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is too large to be a Dondurma backup.'**
+  String get backupTooLarge;
+
   /// No description provided for @restoreFailed.
   ///
   /// In en, this message translates to:

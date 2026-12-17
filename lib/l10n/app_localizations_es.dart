@@ -428,6 +428,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'Esta copia es de una versión más nueva de la app. Actualiza la app primero.';
 
   @override
+  String get backupUnreadable =>
+      'No se pudo leer el archivo. Intenta elegirlo de nuevo.';
+
+  @override
+  String get backupTooLarge =>
+      'Este archivo es demasiado grande para ser una copia de seguridad de Dondurma.';
+
+  @override
   String get restoreFailed =>
       'No se pudo restaurar la copia. Parte de ella puede estar ya aplicada.';
 

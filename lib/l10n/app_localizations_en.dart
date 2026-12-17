@@ -422,6 +422,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This backup comes from a newer version of the app. Update the app first.';
 
   @override
+  String get backupUnreadable =>
+      'The file could not be read. Try picking it again.';
+
+  @override
+  String get backupTooLarge =>
+      'This file is too large to be a Dondurma backup.';
+
+  @override
   String get restoreFailed =>
       'Couldn\'t restore the backup. Some of it may already be in place.';
 
