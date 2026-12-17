@@ -9,6 +9,13 @@ on:
   push:
     branches: [main, 'feature/*']
   workflow_dispatch:
+    inputs:
+      runtime_acceptance:
+        description: >-
+          Release-binary runtime acceptance with SQLite on (Windows, macOS,
+          iOS Simulator); no signing, no uploads beyond run artifacts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -132,3 +139,189 @@ jobs:
           name: dondurma-macos
           path: dondurma-macos.zip
           if-no-files-found: error
+
+  # Final acceptance (docs/technical-hardening/FINAL-ACCEPTANCE-TASK.md):
+  # the real release binaries on a throwaway VM — clean start, a second
+  # instance, Journal -> SQLite migration of seeded bookmarks, restart, file
+  # handle release, resources. Only on a manual dispatch with the input set.
+  runtime-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_acceptance
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get --enforce-lockfile
+      - name: SQLite storage, migration, worker and backup tests (flag on)
+        run: >-
+          flutter test --dart-define=DONDURMA_INDEXED_STORAGE=true
+          test/sqlite_platform_test.dart test/storage_contract_test.dart
+          test/indexed_migration_test.dart
+          test/indexed_backend_identity_test.dart
+          test/indexed_worker_lifecycle_test.dart
+          test/app_backup_file_test.dart test/keyword_rules_test.dart
+      - name: Release builds, Journal and SQLite, under a Unicode path
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Dondurma Çevrimdışı İ'
+          flutter build windows --release
+          Copy-Item -Recurse build\windows\x64\runner\Release "$root\journal"
+          flutter build windows --release --dart-define=DONDURMA_INDEXED_STORAGE=true
+          Copy-Item -Recurse build\windows\x64\runner\Release "$root\sqlite"
+          Get-ChildItem -Recurse "$root\sqlite" -Filter 'sqlite3*.dll' |
+            Format-Table FullName, Length
+          if (-not (Get-ChildItem -Recurse "$root\sqlite" -Filter 'sqlite3*.dll')) {
+            throw 'sqlite3.dll missing'
+          }
+      - run: python -m pip install psutil
+      - name: Runtime acceptance
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Dondurma Çevrimdışı İ'
+          python tool/ci/runtime_acceptance.py `
+            --journal "$root\journal\dondurma.exe" `
+            --sqlite "$root\sqlite\dondurma.exe" `
+            --out "$env:RUNNER_TEMP\ra"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-acceptance-windows
+          path: ${{ runner.temp }}/ra
+          if-no-files-found: warn
+
+  runtime-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_acceptance
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get --enforce-lockfile
+      - name: SQLite storage, migration, worker and backup tests (flag on)
+        run: >-
+          flutter test --dart-define=DONDURMA_INDEXED_STORAGE=true
+          test/sqlite_platform_test.dart test/storage_contract_test.dart
+          test/indexed_migration_test.dart
+          test/indexed_backend_identity_test.dart
+          test/indexed_worker_lifecycle_test.dart
+          test/app_backup_file_test.dart test/keyword_rules_test.dart
+      - name: Release builds, Journal and SQLite
+        run: |
+          out="build/macos/Build/Products/Release/Dondurma RSS Reader.app"
+          flutter build macos --release
+          ditto "$out" "$RUNNER_TEMP/journal/Dondurma RSS Reader.app"
+          flutter build macos --release --dart-define=DONDURMA_INDEXED_STORAGE=true
+          ditto "$out" "$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
+      - name: 'Bundle: privacy manifest, system SQLite, sandbox'
+        run: |
+          app="$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
+          manifest="$app/Contents/Resources/PrivacyInfo.xcprivacy"
+          plutil -lint "$manifest"
+          plutil -p "$manifest"
+          if find "$app" -iname '*sqlite3*' | grep .; then
+            echo 'a bundled SQLite: the system one was expected'; exit 1
+          fi
+          codesign -d --entitlements - "$app" 2>&1 | grep -A1 app-sandbox
+          otool -L "$app/Contents/MacOS/Dondurma RSS Reader" | grep -i sqlite || true
+          sw_vers; sqlite3 --version
+      - run: python3 -m pip install --break-system-packages psutil
+      - name: Runtime acceptance
+        run: >-
+          python3 tool/ci/runtime_acceptance.py
+          --journal "$RUNNER_TEMP/journal/Dondurma RSS Reader.app"
+          --sqlite "$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
+          --out "$RUNNER_TEMP/ra"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-acceptance-macos
+          path: ${{ runner.temp }}/ra
+          if-no-files-found: warn
+
+  # The simulator runs debug builds only: this is a simulator, debug-mode
+  # check of start-up, SQLite activation with seeded bookmarks, background
+  # and foreground, and the privacy manifest — not a release or device run.
+  runtime-ios-simulator:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_acceptance
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: >-
+          flutter build ios --simulator --debug
+          --dart-define=DONDURMA_INDEXED_STORAGE=true
+      - name: Simulator run
+        run: |
+          set -x
+          out="$RUNNER_TEMP/ra"; mkdir -p "$out"
+          app=build/ios/iphonesimulator/Runner.app
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          t0=$(python3 -c 'import time;print(time.time())')
+          xcrun simctl launch "$udid" io.devopen.dondurma | tee "$out/launch1.txt"
+          sleep 30
+          xcrun simctl io "$udid" screenshot "$out/ios-clean-start.png"
+          data=$(xcrun simctl get_app_container "$udid" io.devopen.dondurma data)
+          find "$data" -maxdepth 3 | head -50 > "$out/container-clean.txt"
+          xcrun simctl terminate "$udid" io.devopen.dondurma
+          hive=$(dirname "$(find "$data" -name settings.hive | head -1)")
+          rm -f "$hive/bookmarks.hive" "$hive/bookmarks.lock"
+          dart run tool/ci/seed_bookmark.dart "$hive" 1000
+          xcrun simctl launch "$udid" io.devopen.dondurma | tee "$out/launch2.txt"
+          pid=$(awk -F': ' '{print $2}' "$out/launch2.txt")
+          python3 - "$hive" <<'EOF'
+          import sqlite3, sys, time, os
+          db = os.path.join(sys.argv[1], 'feeds.hive.article-archive.db')
+          for _ in range(300):
+              try:
+                  d = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
+                  a = d.execute("SELECT v FROM meta WHERE k='activated'").fetchone()
+                  n = d.execute('SELECT count(*) FROM records WHERE tombstoned=0').fetchone()[0]
+                  ok = d.execute('PRAGMA integrity_check').fetchone()[0]
+                  d.close()
+                  if a == ('1',) and n >= 1000:
+                      print('activated', a, 'records', n, 'integrity', ok)
+                      assert n == 1000 and ok == 'ok'
+                      sys.exit(0)
+              except sqlite3.Error:
+                  pass
+              time.sleep(1)
+          sys.exit('database not activated with 1000 records')
+          EOF
+          xcrun simctl io "$udid" screenshot "$out/ios-seeded.png"
+          # Background, then foreground: the same process resumes.
+          xcrun simctl launch "$udid" com.apple.Preferences; sleep 10
+          xcrun simctl launch "$udid" io.devopen.dondurma | tee "$out/launch3.txt"
+          sleep 5
+          xcrun simctl io "$udid" screenshot "$out/ios-foreground.png"
+          test "$(awk -F': ' '{print $2}' "$out/launch3.txt")" = "$pid"
+          xcrun simctl spawn "$udid" log show --last 10m \
+            --predicate 'process == "Runner"' --style compact \
+            > "$out/runner-log.txt" 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-acceptance-ios-simulator
+          path: ${{ runner.temp }}/ra
+          if-no-files-found: warn
