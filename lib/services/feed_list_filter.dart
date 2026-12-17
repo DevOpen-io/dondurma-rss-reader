@@ -146,16 +146,36 @@ class KeywordRule {
     this._titleOnly, {
     bool budgeted = false,
     String? asciiWord,
+    bool dotlessI = false,
+    RegExp? plainI,
   }) : _budgeted = budgeted,
-       _asciiWord = asciiWord;
+       _asciiWord = asciiWord,
+       _dotlessI = dotlessI,
+       _plainI = plainI;
 
   final RegExp _pattern;
   final bool _titleOnly;
 
-  /// The lowercased word of a plain rule that is all ASCII: matched by
-  /// [_scan] instead of [_pattern], with the same result (proven against
-  /// the RegExp engine for every code point in the tests).
+  /// The word of a plain rule that is all ASCII, lowercased except for `I`
+  /// (see [_literalSource]): matched by [_scan] instead of [_pattern], with
+  /// the same result (proven against the RegExp engine in the tests).
   final String? _asciiWord;
+
+  /// A plain rule with a dotless `ı`: [_pattern] runs on the text with
+  /// every `I` replaced by [_anyI], since `ı` must match `I` but not `i`,
+  /// and a case-insensitive RegExp cannot tell those two apart.
+  final bool _dotlessI;
+
+  /// A quicker RegExp beside [_pattern]. Without [_dotlessI]: its `i`,
+  /// `İ` and `I` match only `i` and `I`, the same verdict for text without
+  /// `İ` or `ı`, which is then matched by it, since the RegExp engine finds
+  /// a plain word faster than a class. With [_dotlessI]: a superset of
+  /// [_pattern] on the text as it is, so the text is rewritten only after
+  /// it matched.
+  final RegExp? _plainI;
+
+  /// Stands for the text's ASCII `I` while a [_dotlessI] rule matches.
+  static const _anyI = '\uE000';
 
   /// Matched by [BoundedRegexMatcher] under a time budget instead of
   /// directly (see [_needsBudget]).
@@ -251,22 +271,82 @@ class KeywordRule {
         }
       } else {
         if (_punctuationOnly.hasMatch(text)) return null;
-        final word = text.toLowerCase();
+        final dotless = text.contains('ı');
         // Word edges by Unicode letters and digits: `\b` only knows ASCII,
         // so Turkish or Cyrillic words never matched.
+        const edge = r'[\p{L}\p{N}_]';
+        // [_anyI] stands for a letter.
+        const markedEdge = r'[\p{L}\p{N}_\uE000]';
         pattern = RegExp(
-          r'(?<![\p{L}\p{N}_])' + RegExp.escape(word) + r'(?![\p{L}\p{N}_])',
+          dotless
+              ? '(?<!$markedEdge)${_literalSource(text, true)}(?!$markedEdge)'
+              : '(?<!$edge)${_literalSource(text, false)}(?!$edge)',
           caseSensitive: false,
           unicode: true,
         );
-        if (word.codeUnits.every((c) => c < 0x80)) {
+        if (text.codeUnits.every((c) => c < 0x80)) {
+          final word = String.fromCharCodes([
+            for (final c in text.codeUnits)
+              c >= 0x41 && c <= 0x5a && c != 0x49 ? c + 0x20 : c,
+          ]);
           return KeywordRule._(pattern, titleOnly, asciiWord: word);
         }
+        if (dotless) {
+          return KeywordRule._(
+            pattern,
+            titleOnly,
+            plainI: RegExp(
+              '(?<!$edge)${_literalSource(text, false)}(?!$edge)',
+              caseSensitive: false,
+              unicode: true,
+            ),
+            dotlessI: true,
+          );
+        }
+        if (!text.contains(RegExp('[iIİ]'))) {
+          return KeywordRule._(pattern, titleOnly);
+        }
+        return KeywordRule._(
+          pattern,
+          titleOnly,
+          plainI: RegExp(
+            '(?<!$edge)${_literalSource(text, false, plain: true)}(?!$edge)',
+            caseSensitive: false,
+            unicode: true,
+          ),
+        );
       }
     } on FormatException {
       return null;
     }
     return KeywordRule._(pattern, titleOnly);
+  }
+
+  /// The RegExp source of a plain rule's [word] (D-4). Case folding alone
+  /// never pairs `İ` or `ı` with anything, and lowercasing `İ` gives `i`,
+  /// so the four I letters are spelled out: dotted `i`/`İ` match each other
+  /// and `I`; dotless `ı` matches `I`; `I` itself, English capital of `i`
+  /// and Turkish capital of `ı`, matches all four. With [dotless] the text
+  /// has [_anyI] in place of `I`. Every other character is matched as
+  /// typed, case ignored.
+  static String _literalSource(
+    String word,
+    bool dotless, {
+    bool plain = false,
+  }) {
+    final anyI = dotless ? _anyI : '';
+    final source = StringBuffer();
+    for (final rune in word.runes) {
+      source.write(switch (rune) {
+        0x69 || 0x130 || 0x49 when plain => 'i',
+        0x69 || 0x130 => '[iİ$anyI]',
+        0x49 => '[iİı$anyI]',
+        // Without [dotless], `ı` also takes `i`: a superset (see [_plainI]).
+        0x131 => dotless ? '[ı$anyI]' : '[ıI]',
+        _ => RegExp.escape(String.fromCharCode(rune)),
+      });
+    }
+    return source.toString();
   }
 
   /// Whether [text] (after an optional `title:`) is written as `/regex/`.
@@ -305,6 +385,27 @@ class KeywordRule {
     final word = _asciiWord;
     if (word != null) {
       return _scan(word, title) || (!_titleOnly && _scan(word, description));
+    }
+    final plain = _plainI;
+    if (plain != null && _dotlessI) {
+      bool hit(String s) {
+        final text = _capped(s);
+        if (!plain.hasMatch(text)) return false;
+        return _pattern.hasMatch(
+          text.contains('I') ? text.replaceAll('I', _anyI) : text,
+        );
+      }
+
+      return hit(title) || (!_titleOnly && hit(description));
+    }
+    if (plain != null) {
+      bool hit(String s) {
+        final text = _capped(s);
+        return (text.contains('İ') || text.contains('ı') ? _pattern : plain)
+            .hasMatch(text);
+      }
+
+      return hit(title) || (!_titleOnly && hit(description));
     }
     if (!_budgeted) {
       return _pattern.hasMatch(_capped(title)) ||
@@ -559,21 +660,35 @@ class _WordScan {
   _WordScan(Iterable<String> words) {
     for (final word in words) {
       final first = word.codeUnitAt(0);
-      (_byFirst[first] ??= []).add(word);
-      _starts[first] = 1;
-      if (first >= 0x61 && first <= 0x7a) _starts[first - 0x20] = 1;
+      // `I` (kept uppercase in the word) starts where `i` starts, and also
+      // at `ı`: its words are under both.
+      final key = first == 0x49 ? 0x69 : first;
+      (_byFirst[key] ??= []).add(word);
+      if (first == 0x49) (_byFirst[0x49] ??= []).add(word);
+      _starts[key] = 1;
+      if (key >= 0x61 && key <= 0x7a) _starts[key - 0x20] = 1;
     }
     _kelvin = _byFirst[0x6b] != null;
     _longS = _byFirst[0x73] != null;
+    _dottedI = _byFirst[0x69] != null;
+    _dotlessI = _byFirst[0x49] != null;
     isEmpty = words.isEmpty;
   }
 
+  /// Words by their lowercased first unit; `I` words also under `I`, the
+  /// slot of the text's `ı`.
   final _byFirst = List<List<String>?>.filled(0x80, null);
 
   /// 1 for every ASCII code unit some word starts with, in either case.
   final _starts = Uint8List(0x80);
   late final bool _kelvin;
   late final bool _longS;
+
+  /// Some word starts with `i` or `I`, which `İ` starts too (D-4).
+  late final bool _dottedI;
+
+  /// Some word starts with `I`, which `ı` starts too (D-4).
+  late final bool _dotlessI;
   late final bool isEmpty;
 
   bool matches(String text) {
@@ -592,6 +707,10 @@ class _WordScan {
         first = 0x6b;
       } else if (unit == 0x17f && _longS) {
         first = 0x73;
+      } else if (unit == 0x130 && _dottedI) {
+        first = 0x69;
+      } else if (unit == 0x131 && _dotlessI) {
+        first = 0x49;
       } else {
         continue;
       }
@@ -606,9 +725,17 @@ class _WordScan {
     final end = i + word.length;
     if (end > limit) return false;
     for (var j = 1; j < word.length; j++) {
-      if (KeywordRule._fold(text.codeUnitAt(i + j)) != word.codeUnitAt(j)) {
-        return false;
+      final unit = text.codeUnitAt(i + j);
+      final want = word.codeUnitAt(j);
+      final folded = KeywordRule._fold(unit);
+      if (folded == want) continue;
+      // The I letters of [KeywordRule._literalSource]: `i` also takes `İ`;
+      // `I` takes `i`, `I`, `İ` and `ı`.
+      if (want == 0x69 && unit == 0x130) continue;
+      if (want == 0x49 && (folded == 0x69 || unit == 0x130 || unit == 0x131)) {
+        continue;
       }
+      return false;
     }
     if (i > 0 &&
         KeywordRule._isWordChar(KeywordRule._codePointBefore(text, i))) {
