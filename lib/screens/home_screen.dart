@@ -85,6 +85,17 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Leaves search: the query goes to the history and the list shows all
+  /// articles again. The close button and back (D-5) both end here.
+  void _closeSearch() {
+    context.read<SettingsProvider>().addSearchQuery(_searchController.text);
+    setState(() {
+      _isSearching = false;
+      _searchController.clear();
+    });
+    context.read<FeedProvider>().setSearchQuery('');
+  }
+
   /// A link shared from another app opens "Add feed" with it filled in.
   void _openSharedLink() {
     final text = SharedLinks.pending.value;
@@ -346,16 +357,7 @@ class _HomeScreenState extends State<HomeScreen> {
               IconButton(
                 icon: const Icon(Icons.close),
                 tooltip: l10n.semanticCloseSearch,
-                onPressed: () {
-                  context.read<SettingsProvider>().addSearchQuery(
-                    _searchController.text,
-                  );
-                  setState(() {
-                    _isSearching = false;
-                    _searchController.clear();
-                  });
-                  context.read<FeedProvider>().setSearchQuery('');
-                },
+                onPressed: _closeSearch,
               )
             else
               IconButton(
@@ -536,9 +538,15 @@ class _HomeScreenState extends State<HomeScreen> {
               TargetPlatform.fuchsia,
             },
       child: PopScope(
-        canPop: !_drawerOpen,
+        // Back closes the drawer, then search, and only then leaves the app.
+        canPop: !_drawerOpen && !(_isSearching && _selectedIndex == 0),
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _scaffoldKey.currentState?.closeDrawer();
+          if (didPop) return;
+          if (_drawerOpen) {
+            _scaffoldKey.currentState?.closeDrawer();
+          } else if (_isSearching) {
+            _closeSearch();
+          }
         },
         child: scaffold,
       ),

@@ -21,6 +21,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDir;
   final handlesBack = <bool>[];
+  var systemPops = 0;
 
   setUpAll(() async {
     tempDir = Directory.systemTemp.createTempSync('home_back');
@@ -41,6 +42,7 @@ void main() {
       if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
         handlesBack.add(call.arguments as bool);
       }
+      if (call.method == 'SystemNavigator.pop') systemPops++;
       return null;
     });
   });
@@ -128,5 +130,94 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('My Feeds'), findsOneWidget);
+  });
+
+  // D-5: back with search open left the app (device acceptance, 2026-12-17).
+  // The keyboard takes the first back itself (Android IME); the app's back
+  // closes search, and only the next back leaves the app.
+  testWidgets('open search claims back, and back closes it (D-5)', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(wrapHome());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open search'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('searchField')), findsOneWidget);
+    expect(handlesBack.last, isTrue, reason: 'system would close the app');
+
+    await tester.enterText(find.byKey(const ValueKey('searchField')), 'abc');
+    await tester.pumpAndSettle();
+    final feeds = Provider.of<FeedProvider>(
+      tester.element(find.byType(HomeScreen)),
+      listen: false,
+    );
+    expect(feeds.searchQuery, 'abc');
+
+    final pops = systemPops;
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('searchField')), findsNothing);
+    expect(find.text('My Feeds'), findsOneWidget);
+    expect(feeds.searchQuery, isEmpty, reason: 'results are left');
+    expect(systemPops, pops, reason: 'the app stays');
+    expect(handlesBack.last, isFalse);
+
+    // The next back is the system's: the app leaves as before.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(systemPops, pops + 1);
+  });
+
+  testWidgets('back closes the drawer before search (D-5)', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(wrapHome());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsNothing);
+    expect(find.byKey(const ValueKey('searchField')), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('searchField')), findsNothing);
+    expect(handlesBack.last, isFalse);
+  });
+
+  testWidgets('search opened and closed by back again and again (D-5)', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(wrapHome());
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip('Open search'));
+      await tester.pumpAndSettle();
+      expect(handlesBack.last, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('searchField')), findsNothing);
+      expect(handlesBack.last, isFalse);
+    }
+  });
+
+  testWidgets('on another tab back stays the system\'s, as before (D-5)', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(wrapHome());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bookmarks').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('searchField')), findsNothing);
+    expect(handlesBack.last, isFalse);
   });
 }
