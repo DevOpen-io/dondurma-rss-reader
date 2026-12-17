@@ -6,7 +6,13 @@
 
 | Belge | İçerik |
 |---|---|
-| [PHASE5-FINAL-REPORT.md](PHASE5-FINAL-REPORT.md) | **Güncel:** Phase 5 kabul raporu, kararlar, CI, artifact'lar |
+| [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) | **Güncel:** son çapraz platform kabulünün hükümleri (2026-12-18) |
+| [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md) | Android, Linux, Windows, macOS, iOS ve web çalışma zamanı kabulü, ölçümler ve kanıt yolları |
+| [D4-D5-RESOLUTION-REPORT.md](D4-D5-RESOLUTION-REPORT.md) | D-4 (Türkçe I politikası), D-5 (Android BACK) ve D-3 (widget alıcısı) düzeltmeleri |
+| [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md) | main ← indexed incelemesi, merge stratejisi, SQLite etkinleştirme ve geri dönüş |
+| [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) · [RELEASE-NOTES-DRAFT.md](RELEASE-NOTES-DRAFT.md) | Yayın kontrol listesi ve sürüm notu taslağı |
+| [FINAL-ACCEPTANCE-TASK.md](FINAL-ACCEPTANCE-TASK.md) | Son kabul görev özeti ve kontrol listesi |
+| [PHASE5-FINAL-REPORT.md](PHASE5-FINAL-REPORT.md) | Phase 5 kabul raporu, kararlar, CI, artifact'lar |
 | [PHASE5-TASK.md](PHASE5-TASK.md) | Phase 5 görev metni (birebir) ve kontrol listesi |
 | [STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md) | Yalnız bu dalda: yetkili arka uç, veritabanı durumları, geri dönüş, sıfırlama |
 | [FINAL-MIGRATION-VERIFICATION.md](FINAL-MIGRATION-VERIFICATION.md) | Yalnız bu dalda: Phase 5 göç hataları, hata enjeksiyonu, bellek |

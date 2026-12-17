@@ -2,7 +2,27 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Bulgular](FINDINGS.md) · [Phase 2 raporu](PHASE2-FINAL-REPORT.md)
 
-## Fiziksel cihaz hata düzeltme sprinti sonrası (2026-12-17, güncel)
+## Son çapraz platform kabulü sonrası (2026-12-18, güncel)
+
+Ayrıntı:
+- [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md)
+- [D4-D5-RESOLUTION-REPORT.md](D4-D5-RESOLUTION-REPORT.md)
+- [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md)
+
+D-4, D-5 ve D-3 düzeltildi. D-4 ve D-5 cihazda doğrulandı. D-3'te widget davranışı denenmedi.
+
+1. **Yayın BLOCKED (TH-041).** 7 store secret'ı eksik, üretim imzalı artifact yok.
+2. **Apple çalışma zamanı.** macOS ve iOS yalnız GitHub runner'larında, sonuç platform tablosunda. Fiziksel Apple cihazı yok. SQLite'ı Apple'da açmadan önce gerçek bir release kabulü gerekiyor.
+3. **D-6 (iOS Simulator'da gözlendi):** ilk açılışta arayüz bildirim izni yanıtlanana kadar başlamıyor gibi görünüyor (`NotificationService.init` → `requestAlertPermission`). Neden doğrulanmadı, düzeltilmedi.
+4. **D-3 widget davranışı NOT TESTED.** Düzeltme birim testiyle doğrulandı. Widget'ı ana ekrana ekleme, güncelleme ve dokunma sahibin cihazında elle denenmeli.
+5. **Arama alanı** Türkçe `İ`/`ı` eşlemiyor (`toLowerCase`). D-4 yalnız anahtar kelime kurallarını kapsıyor.
+6. **D-4 maliyeti:** Türkçe ve hiç eşleşmeyen iş yükünde düz kural eşlemesi +%32,5 (10.000 makalede +17,7 ms, JIT). EN +%1,3, ES +%0,9.
+7. **Web:** geri yüklemeden hemen sonra yer imlerinde geçici "Could not save" etiketi. CORS altında feed okuma ve Chromium denenmedi.
+8. **Windows** yalnız runner VM'inde; arayüz senaryoları, seçiciyle yedek ve Unicode veri yolu denenmedi.
+9. **Fiziksel Android kapsamı tek cihaz.** Kesinti testleri force-stop ile yapıldı.
+10. **Workflow tetikleyicileri:** `branch-verify` ve `sqlite-verify` yalnız feature dallarında tetikleniyor, main'e merge sonrası karar gerekiyor.
+
+## Fiziksel cihaz hata düzeltme sprinti sonrası (2026-12-17)
 
 Ayrıntı: [DEFECT-RESOLUTION-TASK.md](DEFECT-RESOLUTION-TASK.md). D-1 ve D-2 kapandı (gerçek cihazda doğrulandı).
 

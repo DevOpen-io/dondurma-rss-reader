@@ -15,21 +15,21 @@ Kanıtlar `~/dondurma-acceptance/final-acceptance/` altına, raporlar `docs/tech
 
 ## Kontrol listesi
 
-- [ ] Görev dokümanı commit edildi
-- [ ] Android rapor ZIP'i (`dondurma-final-android-acceptance-reports.zip`), son durumun kontrolü
-- [ ] D-4: Unicode eşleme politikası yazıldı, önce düşen testler, düzeltme, benchmark (EN/TR/ES önce ve sonra)
-- [ ] D-5: BACK hiyerarşisi, deterministik testler
-- [ ] D-3: küçük, izole bir düzeltme mümkün mü incelendi; sonuç
-- [ ] Hardening → indexed merge; host kalite kapıları (analyze, tam test, bayrak açık ve kapalı, kontrat, migrasyon, worker, yedek, anahtar kelime, navigasyon, Android native)
-- [ ] Android: düzeltilmiş APK'lar, hedefli regresyon (D-4, D-5, D-1, D-2, migrasyon, arka plan yenileme, çevrimdışı)
-- [ ] Linux çalışma zamanı kabulü
-- [ ] Windows çalışma zamanı kabulü (GitHub runner)
+- [x] Görev dokümanı commit edildi
+- [x] Android rapor ZIP'i (`dondurma-final-android-acceptance-reports.zip`), son durumun kontrolü
+- [x] D-4: Unicode eşleme politikası yazıldı, önce düşen testler, düzeltme, benchmark (EN/TR/ES önce ve sonra)
+- [x] D-5: BACK hiyerarşisi, deterministik testler
+- [x] D-3: küçük, izole bir düzeltme mümkün mü incelendi; sonuç
+- [x] Hardening → indexed merge; host kalite kapıları (analyze, tam test, bayrak açık ve kapalı, kontrat, migrasyon, worker, yedek, anahtar kelime, navigasyon, Android native)
+- [x] Android: düzeltilmiş APK'lar, hedefli regresyon (D-4, D-5, D-1, D-2, migrasyon, arka plan yenileme, çevrimdışı)
+- [x] Linux çalışma zamanı kabulü
+- [x] Windows çalışma zamanı kabulü (GitHub runner)
 - [ ] macOS çalışma zamanı kabulü (GitHub runner)
 - [ ] iOS Simulator çalışma zamanı kabulü (GitHub runner)
-- [ ] Web çalışma zamanı kabulü
+- [x] Web çalışma zamanı kabulü
 - [ ] Beş CI workflow'u yeşil; altyapı ve kod hataları ayrıldı
-- [ ] main..indexed salt okunur incelemesi
-- [ ] Teslimler: `FINAL-CROSS-PLATFORM-ACCEPTANCE.md`, `FINAL-PLATFORM-MATRIX.md`, `D4-D5-RESOLUTION-REPORT.md`, `FINAL-MERGE-READINESS.md`, `RELEASE-CHECKLIST.md`, `RELEASE-NOTES-DRAFT.md`
+- [x] main..indexed salt okunur incelemesi
+- [x] Teslimler: `FINAL-CROSS-PLATFORM-ACCEPTANCE.md`, `FINAL-PLATFORM-MATRIX.md`, `D4-D5-RESOLUTION-REPORT.md`, `FINAL-MERGE-READINESS.md`, `RELEASE-CHECKLIST.md`, `RELEASE-NOTES-DRAFT.md`
 - [ ] Dallar push edildi, Türkçe son rapor verildi
 
 ## Görev metni (özet; asıl metin sahibin 2026-12-17 mesajında)
