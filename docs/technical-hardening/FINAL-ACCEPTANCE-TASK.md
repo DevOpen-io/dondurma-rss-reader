@@ -32,7 +32,7 @@ Kanıtlar `~/dondurma-acceptance/final-acceptance/` altına, raporlar `docs/tech
 - [ ] Teslimler: `FINAL-CROSS-PLATFORM-ACCEPTANCE.md`, `FINAL-PLATFORM-MATRIX.md`, `D4-D5-RESOLUTION-REPORT.md`, `FINAL-MERGE-READINESS.md`, `RELEASE-CHECKLIST.md`, `RELEASE-NOTES-DRAFT.md`
 - [ ] Dallar push edildi, Türkçe son rapor verildi
 
-## Görev metni (orijinal)
+## Görev metni (özet; asıl metin sahibin 2026-12-17 mesajında)
 
 ### 1. Mission
 
