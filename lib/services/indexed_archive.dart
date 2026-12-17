@@ -12,6 +12,7 @@ import 'archive_journal.dart';
 import 'archive_stream.dart';
 import 'indexed_archive_api.dart';
 import 'lifecycle_mutex.dart';
+import 'owner_bound_isolate.dart';
 
 export 'indexed_archive_api.dart';
 
@@ -226,6 +227,12 @@ class IndexedArchive implements IndexedArchiveApi {
       timer.cancel();
     }
     _timeouts.clear();
+    // A begin waiting for an open transaction would otherwise wait for
+    // ever: let it through, to be refused as closed.
+    for (final gate in _open.values) {
+      if (!gate.isCompleted) gate.complete();
+    }
+    _open.clear();
     for (final r in [..._queue, ..._maintenance]) {
       r.done.completeError(const IndexedArchiveException('closed'));
     }
@@ -404,6 +411,7 @@ class _Worker {
         transactionTimeoutMs,
         debugFreeBytes,
         debugFault,
+        Isolate.current.controlPort,
       ),
       debugName: 'indexed-archive',
       onExit: exits.sendPort,
@@ -460,7 +468,9 @@ class _Worker {
 
   // ------------------------------------------------------------- isolate
 
-  static void _main((SendPort, String, int, int, int?, String?) args) {
+  static void _main(
+    (SendPort, String, int, int, int?, String?, SendPort) args,
+  ) {
     final (
       replies,
       path,
@@ -468,10 +478,24 @@ class _Worker {
       transactionTimeoutMs,
       freeBytes,
       fault,
+      ownerControl,
     ) = args;
     final commands = ReceivePort();
     final engine = _Engine(path, busyTimeoutMs, freeBytes, fault);
     Timer? txnTimer;
+    // D-1: when the isolate that spawned this worker exits (Android tears
+    // the engine down with its Activity), close the database and end, so
+    // the worker no longer keeps the dead engine's isolate group alive.
+    // Requests run synchronously, so a running one (a commit, a migration)
+    // finishes first; a transaction left open has no caller to finish it
+    // and is rolled back by the close, as a dying process would.
+    final owner = OwnerBoundIsolate.watch(ownerControl, () {
+      txnTimer?.cancel();
+      try {
+        engine.handle('close', const []);
+      } catch (_) {}
+      commands.close();
+    });
     commands.listen((message) {
       final [id as int, op as String, params as List] =
           message as List<Object?>;
@@ -488,7 +512,10 @@ class _Worker {
           txnTimer?.cancel();
         }
         replies.send([id, true, result]);
-        if (op == 'close') commands.close();
+        if (op == 'close') {
+          owner.close();
+          commands.close();
+        }
       } on _CommitUnknown catch (e) {
         replies.send([
           id,
