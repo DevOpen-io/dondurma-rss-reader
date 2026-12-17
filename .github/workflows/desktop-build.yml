@@ -278,6 +278,12 @@ jobs:
           print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
           xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
           xcrun simctl install "$udid" "$app"
+          # First launch waits for the notification prompt before the app
+          # starts (finding D-6); no one answers on a VM, so the simulator
+          # grants it up front. Simulator only.
+          brew tap wix/brew >/dev/null && brew install applesimutils >/dev/null
+          applesimutils --byId "$udid" --bundle io.devopen.dondurma \
+            --setPermissions notifications=YES
           t0=$(python3 -c 'import time;print(time.time())')
           xcrun simctl launch "$udid" io.devopen.dondurma | tee "$out/launch1.txt"
           sleep 30
