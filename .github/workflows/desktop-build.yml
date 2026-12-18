@@ -209,7 +209,7 @@ jobs:
           python tool/ci/runtime_acceptance.py `
             --journal "$root\journal\dondurma.exe" `
             --sqlite "$root\sqlite\dondurma.exe" `
-            --out "$env:RUNNER_TEMP\ra"
+            --out "$env:RUNNER_TEMP\ra" --counts 100 1000 5000 10000
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -263,7 +263,7 @@ jobs:
           python3 tool/ci/runtime_acceptance.py
           --journal "$RUNNER_TEMP/journal/Dondurma RSS Reader.app"
           --sqlite "$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
-          --out "$RUNNER_TEMP/ra"
+          --out "$RUNNER_TEMP/ra" --counts 100 1000 5000 10000
       - uses: actions/upload-artifact@v4
         if: always()
         with:
