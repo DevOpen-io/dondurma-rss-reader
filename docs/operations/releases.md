@@ -27,17 +27,45 @@ pending run, so wait for the active release to finish before tagging another.
 ## GitHub download releases
 
 [The GitHub release workflow](../../.github/workflows/github-apk-release.yml)
-runs after CI passes on every main push and publishes one GitHub release
-(`apk-v…` tag, not a store tag) with four downloads: the signed Android APK, a
-Windows x64 installer built with Inno Setup from
+never runs on its own: a main push publishes nothing. A person dispatches it on
+main with the exact `pubspec.yaml` version. It builds four downloads through
+[the package workflow](../../.github/workflows/release-packages.yml): the signed
+Android APK, a Windows x64 installer built with Inno Setup from
 [`windows/installer/dondurma.iss`](../../windows/installer/dondurma.iss), a
-macOS `.dmg` and a Linux x86_64 AppImage. The release job waits for all four
-builds, so one failed platform blocks the release instead of shipping a partial
-set; re-run the failed job. Superseded main commits are skipped. The Windows
-installer bundles the Visual C++ runtime and installs per user without an
-admin prompt. Windows and macOS builds are not code-signed or notarized, so
-SmartScreen and Gatekeeper warn on first launch; the release notes explain how
-to open them.
+macOS `.dmg` and a Linux x86_64 AppImage, plus `SHA256SUMS`. Packages use the
+production defaults (SQLite on for native platforms, production package ids,
+the existing Android upload key). The Windows installer bundles the Visual C++
+runtime and installs per user without an admin prompt. Windows and macOS
+builds are not code-signed or notarized, so SmartScreen and Gatekeeper warn on
+first launch; the release notes explain how to open them.
+
+1. **Dry run.** `gh workflow run github-apk-release.yml --ref main -f
+   version=1.9.0+24` builds the packages and checksums as run artifacts (kept
+   7 days) and publishes nothing. Before a merge, `gh workflow run
+   desktop-build.yml --ref <branch> -f release_packages=true` builds the same
+   packages for a branch.
+2. **Publish.** Add `-f publish=true`. The preflight refuses unless:
+   - the input equals `pubspec.yaml`;
+   - the run is on main, at main's current commit;
+   - that commit has a successful "CI and store releases" push run;
+   - the tag `release-v<version>+<build>` does not exist yet;
+   - the build number exceeds every earlier `apk-v…`/`release-v…` build.
+
+   The release job verifies `SHA256SUMS`, then publishes one stable release
+   (not a prerelease, marked latest) tagged `release-v<version>+<build>`.
+   The `release-` prefix is not a `v*` tag, so it never starts the store
+   workflow. All four packages must build, so one failed platform blocks the
+   release instead of shipping a partial set; re-run the failed job.
+3. **Second approval (optional).** The publish job runs in the
+   `github-release` environment. GitHub creates it without protection on first
+   use; add required reviewers in Settings → Environments so a publish waits
+   for approval.
+
+Older releases were tagged `apk-v<version>+<build>-ci<run>` and published on
+every CI-green main push. That workflow was disabled in December 2026. Enable
+it again (Actions → Publish GitHub release → Enable, or `gh workflow enable
+github-apk-release.yml`) only after this dispatch-only version is on main: a
+dispatch always runs main's copy of the workflow.
 
 ## Configure GitHub
 
