@@ -43,10 +43,13 @@ class NotificationService {
     const androidSettings = AndroidInitializationSettings(
       '@mipmap/ic_launcher',
     );
+    // Darwin's `initialize` answers only once the user has answered the
+    // prompt when it is asked to request here, and `main` awaits `init()`
+    // before `runApp`. Ask later, once, through [requestPermission].
     const darwinSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
     );
     const linuxSettings = LinuxInitializationSettings(
       defaultActionName: 'Open',
@@ -91,7 +94,7 @@ class NotificationService {
     }
   }
 
-  /// Requests notification permissions on Android 13+ and iOS/macOS.
+  /// Requests notification permissions on Android 13+, iOS and macOS.
   ///
   /// Returns `true` if permission was granted, `false` otherwise. Linux and
   /// Windows notifications need no runtime prompt — returns `true` without
@@ -118,6 +121,20 @@ class NotificationService {
           >();
       if (ios != null) {
         final granted = await ios.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        return granted ?? false;
+      }
+
+      // macOS
+      final macos = _plugin
+          .resolvePlatformSpecificImplementation<
+            MacOSFlutterLocalNotificationsPlugin
+          >();
+      if (macos != null) {
+        final granted = await macos.requestPermissions(
           alert: true,
           badge: true,
           sound: true,
