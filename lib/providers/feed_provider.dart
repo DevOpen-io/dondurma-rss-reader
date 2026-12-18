@@ -205,6 +205,23 @@ class FeedProvider extends ChangeNotifier {
   bool _articleStatusesLoaded = false;
   bool get articleStatusesLoaded => _articleStatusesLoaded;
 
+  /// The bookmark [BookmarkProvider.claimVersion] the status map was read
+  /// at: a claim that landed later is not in it yet.
+  int _statusClaimVersion = 0;
+
+  /// Whether a missing status for [item] is settled — a bookmarked row
+  /// without one then reads "could not save" (#41 honesty). Not while its
+  /// record is still being registered, nor before the map was read again
+  /// after a claim landed (a restore registers its bookmarks after the
+  /// commit, one by one).
+  bool articleStatusSettled(FeedItem item) {
+    final book = bookmarkProvider;
+    return _articleStatusesLoaded &&
+        (book == null ||
+            (!book.isClaimPending(item) &&
+                _statusClaimVersion >= book.claimVersion));
+  }
+
   /// Current transport verdict from the connectivity plugin; `true` until
   /// the first check lands.
   bool _unmetered = true;
@@ -297,6 +314,7 @@ class FeedProvider extends ChangeNotifier {
       do {
         _statusRefreshQueued = false;
         final gen = ++_statusGeneration;
+        final claims = bookmarkProvider?.claimVersion ?? 0;
         final map = await listArticleStatuses(
           ArticleRecordStore.of(_box),
           // Files that vanished or are truncated must not back a "ready"
@@ -306,9 +324,12 @@ class FeedProvider extends ChangeNotifier {
         if (_disposed) return;
         if (gen != _statusGeneration) continue;
         final changed =
-            !_articleStatusesLoaded || !mapEquals(map, _articleStatuses);
+            !_articleStatusesLoaded ||
+            claims != _statusClaimVersion ||
+            !mapEquals(map, _articleStatuses);
         _articleStatuses = map;
         _articleStatusesLoaded = true;
+        _statusClaimVersion = claims;
         if (changed) notifyListeners();
       } while (_statusRefreshQueued);
     } finally {
@@ -574,6 +595,11 @@ class FeedProvider extends ChangeNotifier {
     _knownFullTextPrefs = nextFullText;
 
     if (filterChanged) _keywordHidden = Expando<bool>();
+    // Rows without a status wait for a read that saw the latest landed
+    // claim (articleStatusSettled) — make sure one comes.
+    if (claimsChanged && book.claimVersion > _statusClaimVersion) {
+      unawaited(_refreshArticleStatuses());
+    }
     if (isFirstUpdate) {
       refreshAll();
       _manageCacheTimer();

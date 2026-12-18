@@ -47,6 +47,12 @@ class BookmarkProvider extends ChangeNotifier {
   int _claimVersion = 0;
   int get claimVersion => _claimVersion;
 
+  /// Bookmarks whose durable record is still being registered: until that
+  /// settles, a missing record is not yet a failed save (#41 honesty).
+  final Set<(String, String)> _claimsInFlight = {};
+  bool isClaimPending(FeedItem item) =>
+      _claimsInFlight.contains((item.feedUrl, item.id));
+
   bool _disposed = false;
 
   /// Record-store work started without awaiting it (owner strips, delayed
@@ -351,6 +357,8 @@ class BookmarkProvider extends ChangeNotifier {
       // article in a single pass (the explicit-action metered permit).
       final prep = _preparation;
       if (prep != null) {
+        final key = (updatedItem.feedUrl, id);
+        _claimsInFlight.add(key);
         // claimCheck runs INSIDE the store lock at mutation time: an
         // un-bookmark racing this delayed registration leaves no ghost
         // 'bookmark' owner behind — including on the retry.
@@ -358,22 +366,30 @@ class BookmarkProvider extends ChangeNotifier {
             !_disposed && isBookmarked(id, feedUrl: updatedItem.feedUrl);
         final fullText = _fullTextFor?.call(updatedItem.feedUrl) ?? true;
         _track(() async {
-          var result = await prep.registerArticle(
-            updatedItem,
-            const {'bookmark'},
-            fullText: fullText,
-            claimCheck: claimStillLive,
-          );
-          // One immediate retry on storage failure — a rejected/failed
-          // register would otherwise leave a bookmark with no durable
-          // record and no later reconciliation.
-          if (result.retryable && claimStillLive()) {
+          StoreWriteResult result;
+          try {
             result = await prep.registerArticle(
               updatedItem,
               const {'bookmark'},
               fullText: fullText,
               claimCheck: claimStillLive,
             );
+            // One immediate retry on storage failure — a rejected/failed
+            // register would otherwise leave a bookmark with no durable
+            // record and no later reconciliation.
+            if (result.retryable && claimStillLive()) {
+              result = await prep.registerArticle(
+                updatedItem,
+                const {'bookmark'},
+                fullText: fullText,
+                claimCheck: claimStillLive,
+              );
+            }
+          } finally {
+            _claimsInFlight.remove(key);
+          }
+          if (result != StoreWriteResult.applied || !claimStillLive()) {
+            if (!_disposed) notifyListeners();
           }
           if (result == StoreWriteResult.applied && claimStillLive()) {
             // The claim landed — labels may already read "save requested".
@@ -424,39 +440,59 @@ class BookmarkProvider extends ChangeNotifier {
           item,
     ];
     final added = <FeedItem>[];
+    final prep = _preparation;
     for (final item in fresh) {
       final saved = item.copyWith(isBookmarked: true);
       _bookmarkedItemIds.add(item.id);
       _savedBookmarks.add(saved);
       added.add(saved);
+      if (prep != null) _claimsInFlight.add((item.feedUrl, item.id));
     }
     if (added.isEmpty) return 0;
     _indexSnapshots();
     notifyListeners();
+    void settle() {
+      for (final item in added) {
+        _claimsInFlight.remove((item.feedUrl, item.id));
+      }
+    }
+
     // Captured before the write: a reset landing during it must fence off
     // the durable records registered below.
     final generation = _restoreGeneration;
-    await _saveBookmarkStates();
-    final prep = _preparation;
+    try {
+      await _saveBookmarkStates();
+    } catch (_) {
+      settle();
+      rethrow;
+    }
     if (prep != null) {
       _track(() async {
-        if (registerAfter != null && !await registerAfter) return;
         var registered = false;
-        for (final item in added) {
-          bool claimStillLive() =>
-              !_disposed &&
-              generation == _restoreGeneration &&
-              isBookmarked(item.id, feedUrl: item.feedUrl);
-          if (!claimStillLive()) continue;
-          final result = await prep.registerArticle(
-            item,
-            const {'bookmark'},
-            fullText: _fullTextFor?.call(item.feedUrl) ?? true,
-            claimCheck: claimStillLive,
-          );
-          registered = registered || result == StoreWriteResult.applied;
+        try {
+          if (registerAfter != null && !await registerAfter) return;
+          for (final item in added) {
+            bool claimStillLive() =>
+                !_disposed &&
+                generation == _restoreGeneration &&
+                isBookmarked(item.id, feedUrl: item.feedUrl);
+            if (!claimStillLive()) continue;
+            final result = await prep.registerArticle(
+              item,
+              const {'bookmark'},
+              fullText: _fullTextFor?.call(item.feedUrl) ?? true,
+              claimCheck: claimStillLive,
+            );
+            registered = registered || result == StoreWriteResult.applied;
+          }
+        } finally {
+          settle();
+          if (registered && !_disposed) {
+            _claimLanded();
+          } else if (!_disposed) {
+            notifyListeners();
+          }
         }
-        if (registered && !_disposed) _claimLanded();
       }());
     }
     return added.length;
@@ -515,6 +551,7 @@ class BookmarkProvider extends ChangeNotifier {
   /// fenced off.
   void reloadFromStorage() {
     _restoreGeneration++;
+    _claimsInFlight.clear();
     _savedBookmarks = [];
     _bookmarkedItemIds = {};
     _tags.clear();
@@ -524,6 +561,7 @@ class BookmarkProvider extends ChangeNotifier {
   /// Clears all bookmarks and resets to default state.
   Future<void> factoryReset() async {
     _restoreGeneration++;
+    _claimsInFlight.clear();
     _savedBookmarks.clear();
     _bookmarkedItemIds.clear();
     _tags.clear();
