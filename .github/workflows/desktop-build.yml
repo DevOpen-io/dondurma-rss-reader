@@ -16,6 +16,12 @@ on:
           iOS Simulator); no signing, no uploads beyond run artifacts
         type: boolean
         default: false
+      repeat_timing_tests:
+        description: >-
+          Run the timing- and lock-sensitive tests 20 times each on Linux,
+          Windows and macOS runners (evidence only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -274,3 +280,46 @@ jobs:
           name: runtime-acceptance-ios-simulator
           path: ${{ runner.temp }}/ra
           if-no-files-found: warn
+
+  repeat-timing-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.repeat_timing_tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: 20 runs of each test (every run counted, none retried)
+        shell: bash
+        run: |
+          set -u
+          tests=(
+            "test/journal_visibility_test.dart|a stream of writers does not starve a reader"
+            "test/journal_fold_test.dart|a reader catches up a long unseen suffix exactly"
+            "test/journal_maintenance_test.dart|compaction without room is refused, retried only after more log, and no write is lost"
+            "test/release_readiness_regression_test.dart|stale-lock recovery keeps 400 contending actions exclusive"
+            "test/lifecycle_coordinator_test.dart|four real isolates serialize publication over the same storage path"
+            "test/read_rules_test.dart|mark-read rules mark matching articles"
+          )
+          failed=0
+          for t in "${tests[@]}"; do
+            file=${t%%|*}; name=${t#*|}; pass=0
+            for i in $(seq 20); do
+              if flutter test "$file" --plain-name "$name" > run.log 2>&1; then
+                pass=$((pass+1))
+              else
+                echo "::group::FAIL $file #$i"; tail -40 run.log; echo "::endgroup::"
+              fi
+            done
+            echo "$pass/20  $file :: $name" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ $pass -eq 20 ] || failed=1
+          done
+          exit $failed
