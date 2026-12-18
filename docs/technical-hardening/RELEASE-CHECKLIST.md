@@ -5,10 +5,11 @@ Sahibin onayı olmadan hiçbir adım uygulanmaz. Yayın akışı: [docs/operatio
 ## Merge öncesi
 
 - [ ] [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md) ve [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) sahibe okundu ve onaylandı.
-- [ ] macOS ve iOS çalışma zamanı sonucu kabul edildi ya da açık risk olarak yazıldı.
+- [ ] macOS ve iOS çalışma zamanı sonucu (CI VM ve Simulator, [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md)) kabul edildi ya da açık risk olarak yazıldı.
 - [ ] `branch-verify.yml` ve `sqlite-verify.yml` tetikleyicileri için karar verildi (main sonrası feature dal tetikleyicileri çalışmaz).
 - [ ] Tek PR: `feat/indexed-storage` → `main`, merge commit. PR CI yeşil.
-- [ ] D-6 (iOS ilk açılışta bildirim izni bekleme) için karar verildi: düzelt ya da kabul et.
+- [x] D-6 (iOS ilk açılışta bildirim izni bekleme) düzeltildi (`79b891c`); Simulator'da izin cevapsızken göç geçti.
+- [ ] D-3 widget sahibin cihazında elle yerleştirildi, güncellendi ve kaldırıldı.
 
 ## Yayın öncesi (TH-041)
 
@@ -28,7 +29,7 @@ Sahibin onayı olmadan hiçbir adım uygulanmaz. Yayın akışı: [docs/operatio
 ## SQLite'ı üretimde açmadan önce (ayrı karar)
 
 - [ ] Bayrağı açan derleme önce iç test kanalında (Play internal, TestFlight).
-- [ ] Apple: macOS ve iOS'ta gerçek release çalışma zamanı kabulü (migrasyon 1K/5K, yedekten geri yükleme, yeniden başlatma).
+- [ ] Apple: macOS ve iOS'ta gerçek cihazda release çalışma zamanı kabulü (migrasyon 1K/5K, yedekten geri yükleme, yeniden başlatma, izin kabul/ret). CI VM ve Simulator kanıtı var; fiziksel cihaz yok.
 - [ ] Geri dönüş planı: bir sonraki yayın da veritabanını açabilmeli. Daha eski bir Journal ikilisine dönüş yok ([STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md)).
 - [ ] Sürüm notunda veri taşıma ve geri dönüş uyarısı.
 

@@ -6,7 +6,9 @@
 
 | Belge | İçerik |
 |---|---|
-| [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) | **Güncel:** son çapraz platform kabulünün hükümleri (2026-12-18) |
+| [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) | **Güncel:** final stabilization sonrası platform hükümleri (2026-12-18) |
+| [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md) | D-6, web etiketi, Windows stale-lock ve CI test düzeltmeleri; tekrarlı çalıştırmalar; cihaz, Simulator ve CI kanıtları |
+| [FINAL-STABILIZATION-TASK.md](FINAL-STABILIZATION-TASK.md) | Final stabilization görev özeti ve kontrol listesi |
 | [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md) | Android, Linux, Windows, macOS, iOS ve web çalışma zamanı kabulü, ölçümler ve kanıt yolları |
 | [D4-D5-RESOLUTION-REPORT.md](D4-D5-RESOLUTION-REPORT.md) | D-4 (Türkçe I politikası), D-5 (Android BACK) ve D-3 (widget alıcısı) düzeltmeleri |
 | [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md) | main ← indexed incelemesi, merge stratejisi, SQLite etkinleştirme ve geri dönüş |

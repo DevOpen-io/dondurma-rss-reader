@@ -2,7 +2,27 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Bulgular](FINDINGS.md) · [Phase 2 raporu](PHASE2-FINAL-REPORT.md)
 
-## Son çapraz platform kabulü sonrası (2026-12-18, güncel)
+## Final stabilization sonrası (2026-12-18, güncel)
+
+Ayrıntı: [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md). Kapananlar:
+- D-6 (iOS ilk açılış).
+- Web'de geçici "Could not save".
+- Windows stale-lock takılması.
+- CI'da düşen journal ve read-rules testleri.
+
+1. **Yayın BLOCKED (TH-041).** 7 store secret'ı eksik, üretim imzalı artifact yok. Değişmedi.
+2. **Apple fiziksel cihaz yok.** macOS ve iOS yalnızca CI VM ve Simulator'da. iOS'ta izin kabul/ret, çevrimdışı okuma ve yedekleme NOT TESTED. SQLite'ı Apple'da açmadan önce gerçek cihazda release kabulü gerekiyor.
+3. **D-3 widget yerleştirme NOT TESTED.** Sahibin cihazında elle yerleştirme, güncelleme ve kaldırma bekleniyor.
+4. **Android bildirim izni:** Uygulama her açılışta izin istiyor (önceden de böyleydi). Android pencereyi bir kapatma ya da ilk retten sonra bir kez daha gösteriyor; ikinci retten sonra göstermiyor. Davranış değişikliği istenirse ayrı bir karar.
+5. **Kilit adilliği:** `FileObservedArticlePersistence` ve `LifecycleMutex` yoklamalı ve FIFO değil. Aşırı rekabette bir yazım zaman aşımıyla başarısız olabilir (güvenli tarafta, veri bozulmaz). Uygulamada en fazla iki isolate yarışıyor. FIFO kilit öneri olarak kaldı.
+6. **"fold equals in-order application on 20,000 random runs"** yük altında 30 sn bütçesinin 26,6–27,5 sn'sinde geçiyor.
+7. **Web:** Chromium'da yalnızca yükleme ve çizim doğrulandı. Safari ve Edge denenmedi. CORS altında feed okuma denenmedi.
+8. **Web etiket düzeltmesi Android'de gözlenemedi.** Pencere orada çok kısa; düzeltmenin kanıtı Firefox ve birim testleri.
+9. **Arama alanı** Türkçe `İ`/`ı` eşlemiyor (D-4 yalnızca anahtar kelime kuralları).
+10. **Workflow tetikleyicileri:** `branch-verify` ve `sqlite-verify` yalnızca feature dallarında; main'e merge sonrası karar gerekiyor.
+11. **macOS arm64 runner kapasitesi:** Apple CI işleri sık sık "not acquired" ile iptal oluyor. Merge sonrası PR CI'ında da görülebilir.
+
+## Son çapraz platform kabulü sonrası (2026-12-18)
 
 Ayrıntı:
 - [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md)

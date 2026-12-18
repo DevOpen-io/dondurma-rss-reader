@@ -1,32 +1,44 @@
 # Son platform matrisi
 
-Tarih: 2026-12-18. Ayrıntı ve kanıt: [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md).
+Tarih: 2026-12-18, final stabilization sonrası. Ayrıntı ve kanıt:
+- [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md) (bu tur)
+- [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md) (önceki tur)
 
 Etiketler: PASS, PASS WITH LIMITATIONS (PWL), FAIL, BLOCKED, NOT TESTED.
 
+Ortam türleri ayrı tutulur:
+- **fiziksel**: gerçek cihaz;
+- **yerel**: geliştirici makinesi;
+- **CI VM**: GitHub runner, fiziksel cihaz değil;
+- **Simulator**: iOS Simulator, CI VM üstünde.
+
 ## Hükümler
 
-| alan | hüküm | gerekçe |
-|---|---|---|
-| Android | **PWL** | Fiziksel cihazda D-1, D-2, D-4, D-5, migrasyon, çevrimdışı ve arka plan yenilemesi geçti. Sınırlar: tek cihaz; D-3 widget davranışı denenmedi; kesinti testleri force-stop ile |
-| Linux | **PWL** | Release, izole veri, gerçek arayüz ve migrasyon 1K/5K. Sınırlar: girdi XWayland ile; bazı kısayollar, sıralama, gerçek ağ kesintisi ve Unicode veri yolu denenmedi |
-| Windows | **PWL** | GitHub runner VM'inde release ikilileri: migrasyon 1K/5K, tek örnek, WM_CLOSE, handle bırakma, Unicode ikili yolu. Arayüz senaryoları, seçici ve Unicode veri yolu denenmedi |
-| macOS | **BLOCKED** | Runner kapasitesi; tek koşu test yoklaması (Apple persistent WAL) yüzünden çalışma zamanına ulaşmadı. Yalnız derleme ve host testi kanıtı var |
-| iOS | **BLOCKED** | Yalnız simülatör (debug). İlk açılış bildirim izni sorusunda bekliyor (D-6, gözlem). Migrasyon doğrulanamadı |
-| Web | **PWL** | Firefox'ta release: açılış, geri yükleme, yer imleri, yenileme sonrası kalıcılık, arama, konsol temiz. SQLite kodu pakette yok. Chromium, CORS altında feed okuma ve dışa aktarım denenmedi |
-| SQLite migrasyonu | **PWL** | Android (cihaz), Linux ve Windows'ta release ile 1K/5K kayıpsız. Apple'da çalışma zamanında doğrulanmadı |
-| Veri bütünlüğü | **PASS** | Her karşılaştırmada içerik alanlarında 0 fark, `integrity_check ok`, platformlar arasında aynı anahtar özetleri |
-| Performans | **PWL** | D-1 sabit (cihaz +0,36 MB/döngü). D-4: EN +%1,3, ES +%0,9, TR-eşleşmeyen +%32,5 (JIT). Bu sprintte Android soğuk başlangıç ve kaydırma yeniden ölçülmedi |
-| Merge hazırlığı | **BLOCKED** | Kod tarafında engel yok. Ama macOS ve iOS çalışma zamanı kabulü yapılamadı; görev kuralı gereği diğer platformlar geçti diye hazır denmiyor. Sahip Apple riskini kabul ederse merge stratejisi hazır ([FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md)) |
-| Üretim yayın hazırlığı | **BLOCKED** | TH-041: 7 store secret'ı ve üretim imzalı artifact yok. Sürüm, tag ve SQLite etkinleştirmesi sahibin kararı |
+| alan | hüküm | ortam | gerekçe |
+|---|---|---|---|
+| Android | **PWL** | fiziksel | Yükseltme, Journal→SQLite 1K (son kod), çevrimdışı, D-1, D-2, D-4, D-5 ve D-6 izin durumları geçti. Sınırlar: tek cihaz; D-3 widget yerleştirme NOT TESTED; web etiket düzeltmesi Android'de gözlenemedi |
+| Linux | **PWL** | yerel | Son kod release, izole HOME: sürücü 15/15, göç 1K/5K. Sınırlar: XWayland girdisi; arayüz senaryoları önceki turdan |
+| Windows | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, WM_CLOSE. Stale-lock hatası bulundu ve düzeltildi (0/20 → 20/20). Fiziksel Windows yok; arayüz ve seçici denenmedi |
+| macOS | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, izin penceresine otomatik tıklama yok. 106 host testi (önceki tur). Fiziksel Mac yok |
+| iOS | **PWL** | Simulator | D-6 düzeltildi: izin cevapsızken açılış, 1K ve 5K göç, yeniden açılış ve arka plan geçti (`863ef6f` ve son kod `e92b530`). Kabul/ret, çevrimdışı okuma ve yedekleme NOT TESTED. Gerçek iPhone yok |
+| Web | **PWL** | yerel | Firefox: geri yükleme, kalıcılık, arama; "Could not save" kök nedeninde düzeltildi. Chromium yalnızca yükleme ve çizim (`--password-store=basic`); Safari/Edge denenmedi |
+| SQLite migrasyonu | **PWL** | fiziksel + yerel + CI VM + Simulator | Android, Linux, Windows, macOS ve iOS'ta 1K (iOS ve masaüstünde 5K da) kayıpsız ve `integrity_check ok`. Apple'da fiziksel cihaz yok |
+| Veri bütünlüğü | **PASS** | hepsi | Her karşılaştırmada içerik alanlarında 0 fark; platformlar arasında aynı anahtar özetleri |
+| Performans | **PWL** | fiziksel + yerel + CI VM | Android D-1 c1→c20 −1,3 MB; soğuk açılış 933–1324 ms. CI VM süreleri değişken |
+| Merge hazırlığı | **PWL** | — | Kod tarafında engel yok; bayrak kapalı. Apple yalnızca CI VM ve Simulator. Merge sahibin onayını bekliyor ([FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md)) |
+| Üretim yayın hazırlığı | **BLOCKED** | — | TH-041: 7 store secret'ı ve üretim imzalı artifact yok. Sürüm, tag ve SQLite etkinleştirmesi sahibin kararı |
+
+## Önceki tur (2026-12-18, stabilization öncesi)
+
+macOS ve iOS **BLOCKED** idi: macOS runner kapasitesi ve Apple persistent WAL test yoklaması; iOS'ta D-6. Merge hazırlığı bu yüzden **BLOCKED** idi. İkisi de bu turda kapandı.
 
 ## Ortam
 
 | platform | nerede | derleme | veri |
 |---|---|---|---|
-| Android | Fiziksel Xiaomi Redmi Note 12 Pro 5G, Android 14 | release, test anahtarı | yalnız `io.devopen.dondurma.acceptance` |
+| Android | Fiziksel Xiaomi Redmi Note 12 Pro 5G, Android 14 | release, test anahtarı | yalnızca `io.devopen.dondurma.acceptance` |
 | Linux | Yerel CachyOS, iç içe KWin (virtual) | release | geçici HOME/XDG |
 | Windows | GitHub `windows-latest` VM | release | tek kullanımlık VM |
-| macOS | GitHub `macos-latest` VM | release | (çalıştırılamadı) |
-| iOS | GitHub macOS VM, simülatör | debug | simülatör konteyneri |
+| macOS | GitHub `macos-latest` VM | release | tek kullanımlık VM, sandbox konteyneri |
+| iOS | GitHub macOS VM, Simulator | debug | Simulator konteyneri |
 | Web | Yerel Firefox, geçici profil | release | tarayıcı profili |
