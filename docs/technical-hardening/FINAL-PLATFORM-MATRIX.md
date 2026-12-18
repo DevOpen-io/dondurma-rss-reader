@@ -22,7 +22,7 @@ Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md).
 | Linux | yerel | READY | PASS WITH LIMITATIONS |
 | Windows | CI VM | READY WITH LIMITATIONS | PASS WITH LIMITATIONS |
 | macOS | CI VM (arm64) | READY WITH LIMITATIONS | PASS WITH LIMITATIONS |
-| iOS | Simulator | READY WITH LIMITATIONS | BLOCKED |
+| iOS | Simulator | BLOCKED (varsayılan kapalı; fiziksel iPhone kabulüne kadar) | BLOCKED |
 | Web | yerel (Firefox, Chromium) | NOT APPLICABLE | PASS WITH LIMITATIONS |
 
 ## Hükümler (final stabilization, önceki tur)

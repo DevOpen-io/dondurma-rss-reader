@@ -37,7 +37,8 @@ Sahibin onayı olmadan hiçbir adım uygulanmaz. Yayın akışı: [docs/operatio
 - [ ] PR merge commit ile main'e; main CI yeşil.
 - [ ] `gh workflow enable github-apk-release.yml`. Ardından dry run (`-f version=1.9.0+24`) ve yayın (`-f publish=true`); tag `release-v1.9.0+24`.
 - [ ] Mağaza gönderimi: TH-041 secret'ları eklenmeden ve açık onay olmadan yok.
-- [ ] iOS mağaza sürümünden önce gerçek iPhone kabulü (göç, izin, yedek).
+- [ ] iOS'ta SQLite'ı açmadan ve iOS mağaza sürümünden önce gerçek iPhone kabulü (göç, izin, çevrimdışı, yedek).
+- [ ] Mağaza gönderiminden önce Play'deki en yüksek versionCode doğrulandı (24'ten küçük olmalı).
 
 ## SQLite'ı üretimde açmadan önce (önceki tur, artık yukarıdaki bölüm geçerli)
 

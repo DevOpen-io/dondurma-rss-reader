@@ -6,8 +6,9 @@ Bu belge makale arşivinin hangi arka ucu kullandığını kimin belirlediğini 
 
 ## Güncel durum (SQLite aktivasyonu, 2026-12-18)
 
-- **Native platformlarda varsayılan AÇIK** (`feat/sqlite-activation`, sürüm 1.9.0+24).
-  - Define verilmeyen üretim build'i Android, iOS, macOS, Linux ve Windows'ta ilk açılışta Journal'ı SQLite'a taşır (`PlatformCaps.indexedStorageByDefault`).
+- **Android, macOS, Linux ve Windows'ta varsayılan AÇIK** (`feat/sqlite-activation`, sürüm 1.9.0+24).
+  - Define verilmeyen üretim build'i bu platformlarda ilk açılışta Journal'ı SQLite'a taşır (`PlatformCaps.indexedStorageByDefault`).
+  - **iOS'ta kapalı:** fiziksel iPhone kabulüne kadar Journal kalır; var olan bir veritabanı yine açılır.
   - Web'de indexed arşiv yok; tarayıcı depolaması aynı kaldı.
 - **Açık define her zaman kazanır.** `--dart-define=DONDURMA_INDEXED_STORAGE=false` ileriye uyumlu geri alma build'idir:
   - yeni göç başlatmaz;
@@ -28,9 +29,9 @@ Yetkili arka uç diskte olandır, derleme bayrağı değil.
 | Diskte | Bayrak (`DONDURMA_INDEXED_STORAGE`) | Seçilen | Not |
 |---|---|---|---|
 | Veritabanı dosyası veya WAL'ı var | açık ya da kapalı | SQLite | Yalnız etkin (`active`) olarak açılır; başka her durumda kapalı kalır (aşağıda) |
-| Veritabanı yok | açık (1.9.0'dan itibaren native varsayılan) | Göç, sonra SQLite | Journal kaynağı doğrulanınca etkinleşir |
+| Veritabanı yok | açık (1.9.0'dan itibaren Android/macOS/Linux/Windows varsayılanı) | Göç, sonra SQLite | Journal kaynağı doğrulanınca etkinleşir |
 | Veritabanı yok, kalıcı göç hatası kaydı var | açık | Journal | `.migration-failed`, aynı göç kodu sürümüyle yazılmışsa |
-| Veritabanı yok | kapalı | Journal | Geri alma build'i (`=false`) ve web; 1.9.0'dan önceki üretim davranışı |
+| Veritabanı yok | kapalı | Journal | Geri alma build'i (`=false`), iOS varsayılanı ve web; 1.9.0'dan önceki üretim davranışı |
 
 Bayrak yalnız göçü başlatma iznidir. Etkinleştirmeden sonra bayrağı kapalı bir derleme veritabanını açar, yeni ve boş bir journal başlatmaz. Bu, bayrak kapalı derlemelerde de indexed Dart kodunun derlenmesi demektir; ADR-003'teki "bayrak kapalıyken indexed kod derlemeden atılıyor" bilgisi artık geçerli değil.
 

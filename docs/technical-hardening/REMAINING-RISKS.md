@@ -4,16 +4,16 @@
 
 ## SQLite aktivasyonu sonrası (2026-12-18, güncel)
 
-Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md). SQLite native platformlarda varsayılan açık (1.9.0+24).
+Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md). SQLite Android, macOS, Linux ve Windows'ta varsayılan açık; iOS'ta kapalı (1.9.0+24).
 
 1. **Mağaza yayını BLOCKED (TH-041).** `PLAY_SERVICE_ACCOUNT_JSON` ve 6 Apple/ASC secret'ı eksik. GitHub yayını mümkün.
 2. **Apple fiziksel cihaz yok.**
    - iOS yalnızca Simulator'da çalıştı: izin kabul/ret, çevrimdışı okuma ve yedekleme denenmedi.
    - macOS yalnızca arm64 CI VM'de çalıştı; DMG'nin x86_64 dilimi çalıştırılmadı.
-   - Bir iOS mağaza sürümünden önce gerçek cihaz kabulü şart.
+   - iOS'ta SQLite bu yüzden kapalı. Açmadan önce gerçek cihaz kabulü şart: göç, izin, çevrimdışı ve yedek.
 3. **Windows yalnızca CI VM.** Kurulum paketi imzasız (SmartScreen), elle arayüz testi yok.
 4. **Gerçek güç kaybı denenmedi.** Süreç öldürme (host 30/30, cihaz 3/3) ve hata enjeksiyonu var; güç kaybı eşdeğer değildir.
-5. **Büyük arşivler.** 50K göç Linux'ta 133 s sürdü; RSS 50K'de ~930 MB (Journal ile aynı). Bu sürede arşiv "güncelleniyor" durumunda. Normal kullanıcı arşivleri bunun çok altında.
+5. **Büyük arşivler.** 50K tam göç Linux'ta 28,4 s sürdü. Göç sonrası RSS 1125 MB, yeniden başlatmada tepe 1248 MB. Bu sürede arşiv "güncelleniyor" durumunda. Normal kullanıcı arşivleri bunun çok altında.
 6. **Eski, SQLite'ı tanımayan sürüme dönüş güvenli değil.** Arşivi boş görür. Geri alma yalnızca ileriye uyumlu build ile (`=false`, aynı ya da yüksek versionCode).
 7. **Widget:**
    - Satırlardaki zaman etiketleri ("now", "10m") İngilizce.
@@ -21,9 +21,11 @@ Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md). SQLite na
    - Seçicideki adlar sistem dilini izler; uygulama dilini değil.
 8. **Yer imi durum etiketi** hızlı aç-kapa-aç ya da kayıt sürerken değiştirmede kısa süre "Could not save" gösterebilir. Makale ekranında da aynı (önceki rapordan, P3).
 9. **Kilit adilliği** (FIFO değil) ve **Windows stale-lock yeniden denemesinin sınırı** (50 deneme): değişmedi.
-10. **Ölçülmeyenler:** Android'de kaydırma kare süreleri ve uygulama disk boyutu.
+10. **Ölçülmeyenler:** Android'de kaydırma kare süreleri ve uygulama disk boyutu. Tam metin ve görsel içeren makaleler hiçbir platformda göç üzerinden taşınarak denenmedi.
 11. **OPML içe aktarma** yalnızca "aynı dosya çoğaltma yapmıyor" düzeyinde doğrulandı.
-12. **Release workflow'u** `disabled_manually`. Merge'den sonra yeniden etkinleştirilmeli; artık yalnızca dispatch ile yayın yapıyor. Dry run APK'si üretim anahtarıyla imzalı bir 7 günlük artifact.
+12. **Release workflow'u** `disabled_manually`. Merge'den sonra yeniden etkinleştirilmeli; artık yalnızca dispatch ile yayın yapıyor. Dry run imzalı APK'yi yüklemiyor. Depo herkese açık olduğundan daha önce yüklenen iki APK artifact'ı silindi.
+13. **Göç kanıtı telefonda gözlenemez.** Telefonda yalnızca kullanıcıya görünen veri karşılaştırıldı. Kayıtların göçle geldiği masaüstü sürücüsü ve host testleriyle kanıtlandı.
+14. **Mağaza versionCode'u bilinmiyor.** Play'deki en yüksek versionCode mağaza gönderiminden önce sahipçe doğrulanmalı (eski `v1.0.3-build-…` tag'leri).
 
 ## Final stabilization sonrası (2026-12-18)
 
