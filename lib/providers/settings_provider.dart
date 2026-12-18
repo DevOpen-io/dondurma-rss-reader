@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../services/app_icon_service.dart';
 import '../services/background_fetch_service.dart';
+import '../services/widget_update_service.dart';
 import '../l10n/supported_languages.dart';
 import '../models/saved_search.dart';
 import '../theme/app_fonts.dart';
@@ -408,9 +411,11 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   /// Updates the app locale and persists the language code.
-  Future<void> setLocale(Locale newLocale) {
+  Future<void> setLocale(Locale newLocale) async {
     _locale = newLocale;
-    return _store('locale', newLocale.languageCode);
+    await _store('locale', newLocale.languageCode);
+    // Home screen widgets carry their own copy of the texts.
+    unawaited(WidgetUpdateService.updateWidgetLanguage());
   }
 
   /// Enables or disables the global notification master toggle.

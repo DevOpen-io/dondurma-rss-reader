@@ -1555,4 +1555,29 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get restoreInProgress => 'Restaurando la copia…';
+
+  @override
+  String get widgetLatestTitle => 'Últimas noticias';
+
+  @override
+  String get widgetCategoryTitle => 'Categoría';
+
+  @override
+  String get widgetLatestEmpty => 'Aún no hay noticias';
+
+  @override
+  String get widgetCategoryEmpty => 'No hay noticias en esta categoría';
+
+  @override
+  String get widgetConfigTitle => 'Elige una categoría';
+
+  @override
+  String get widgetConfigPrompt => '¿Qué categoría debe mostrar este widget?';
+
+  @override
+  String get widgetConfigNoCategories =>
+      'Aún no hay categorías. Abre la aplicación y carga tus feeds primero.';
+
+  @override
+  String get widgetConfigOk => 'Aceptar';
 }

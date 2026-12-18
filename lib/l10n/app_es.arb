@@ -494,5 +494,13 @@
   "restoreRecoveryRetry": "Reintentar",
   "restoreRecoveryKeep": "Conservar los datos actuales",
   "restoreRecoveryKeepConfirm": "¿Conservar tus datos como están ahora? La restauración interrumpida no se deshará.",
-  "restoreInProgress": "Restaurando la copia…"
+  "restoreInProgress": "Restaurando la copia…",
+  "widgetLatestTitle": "Últimas noticias",
+  "widgetCategoryTitle": "Categoría",
+  "widgetLatestEmpty": "Aún no hay noticias",
+  "widgetCategoryEmpty": "No hay noticias en esta categoría",
+  "widgetConfigTitle": "Elige una categoría",
+  "widgetConfigPrompt": "¿Qué categoría debe mostrar este widget?",
+  "widgetConfigNoCategories": "Aún no hay categorías. Abre la aplicación y carga tus feeds primero.",
+  "widgetConfigOk": "Aceptar"
 }

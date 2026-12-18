@@ -690,5 +690,21 @@
   "restoreRecoveryRetry": "Try again",
   "restoreRecoveryKeep": "Keep current data",
   "restoreRecoveryKeepConfirm": "Keep your data as it is now? The interrupted restore will not be undone.",
-  "restoreInProgress": "Restoring backup…"
+  "restoreInProgress": "Restoring backup…",
+  "widgetLatestTitle": "Latest news",
+  "@widgetLatestTitle": {"description": "Home screen widget: header of the latest-news widget"},
+  "widgetCategoryTitle": "Category",
+  "@widgetCategoryTitle": {"description": "Home screen widget: header of the category widget before a category is known"},
+  "widgetLatestEmpty": "No news yet",
+  "@widgetLatestEmpty": {"description": "Home screen widget: latest-news widget without articles"},
+  "widgetCategoryEmpty": "No news in this category",
+  "@widgetCategoryEmpty": {"description": "Home screen widget: category widget without articles"},
+  "widgetConfigTitle": "Choose a category",
+  "@widgetConfigTitle": {"description": "Category widget setup dialog: title"},
+  "widgetConfigPrompt": "Which category should this widget show?",
+  "@widgetConfigPrompt": {"description": "Category widget setup dialog: question"},
+  "widgetConfigNoCategories": "No categories yet. Open the app and load your feeds first.",
+  "@widgetConfigNoCategories": {"description": "Category widget setup dialog: no categories yet"},
+  "widgetConfigOk": "OK",
+  "@widgetConfigOk": {"description": "Category widget setup dialog: confirm button"}
 }

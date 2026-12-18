@@ -12,7 +12,20 @@ Ortam türleri ayrı tutulur:
 - **CI VM**: GitHub runner, fiziksel cihaz değil;
 - **Simulator**: iOS Simulator, CI VM üstünde.
 
-## Hükümler
+## SQLite aktivasyonu (2026-12-18, güncel)
+
+Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md).
+
+| platform | ortam | SQLite aktivasyonu | yayın |
+|---|---|---|---|
+| Android | fiziksel | READY | PASS WITH LIMITATIONS (Play BLOCKED) |
+| Linux | yerel | READY | PASS WITH LIMITATIONS |
+| Windows | CI VM | READY WITH LIMITATIONS | PASS WITH LIMITATIONS |
+| macOS | CI VM (arm64) | READY WITH LIMITATIONS | PASS WITH LIMITATIONS |
+| iOS | Simulator | BLOCKED (varsayılan kapalı; fiziksel iPhone kabulüne kadar) | BLOCKED |
+| Web | yerel (Firefox, Chromium) | NOT APPLICABLE | PASS WITH LIMITATIONS |
+
+## Hükümler (final stabilization, önceki tur)
 
 | alan | hüküm | ortam | gerekçe |
 |---|---|---|---|

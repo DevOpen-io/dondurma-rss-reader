@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_latest_news_desc">Son haberleri ana ekranınızda görün</string>
-    <string name="widget_category_desc">Kategori haberlerini ana ekranınızda görün</string>
+    <!-- Home screen widgets. Picker labels and fallbacks follow the system
+         language; the app writes its own language into the widget data. -->
+    <string name="widget_latest_news_label">Latest News</string>
+    <string name="widget_category_label">Category News</string>
+    <string name="widget_latest_news_desc">See the latest news on your home screen</string>
+    <string name="widget_category_desc">See one category\'s news on your home screen</string>
+    <string name="widget_latest_title">Latest news</string>
+    <string name="widget_category_title">Category</string>
+    <string name="widget_latest_empty">No news yet</string>
+    <string name="widget_category_empty">No news in this category</string>
+    <string name="widget_config_title">Choose a category</string>
+    <string name="widget_config_prompt">Which category should this widget show?</string>
+    <string name="widget_config_no_categories">No categories yet. Open the app and load your feeds first.</string>
+    <string name="widget_config_ok">OK</string>
 </resources>

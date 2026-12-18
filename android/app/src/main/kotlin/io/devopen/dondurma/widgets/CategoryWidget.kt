@@ -52,8 +52,15 @@ class CategoryWidgetReceiver : AppWidgetProvider() {
                     category?.let { count = data.optJSONArray(it)?.length() ?: 0 }
                 }
             }
-            views.setTextViewText(R.id.header_title, category ?: "Kategori")
+            views.setTextViewText(
+                R.id.header_title,
+                category ?: widgetText(context, "categoryTitle", R.string.widget_category_title)
+            )
             views.setTextViewText(R.id.header_count, "$count")
+            views.setTextViewText(
+                R.id.empty_view,
+                widgetText(context, "categoryEmpty", R.string.widget_category_empty)
+            )
 
             val serviceIntent = Intent(context, WidgetListService::class.java).apply {
                 putExtra(EXTRA_WIDGET_TYPE, TYPE_CATEGORY)

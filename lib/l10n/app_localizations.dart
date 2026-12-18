@@ -2856,6 +2856,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restoring backup…'**
   String get restoreInProgress;
+
+  /// Home screen widget: header of the latest-news widget
+  ///
+  /// In en, this message translates to:
+  /// **'Latest news'**
+  String get widgetLatestTitle;
+
+  /// Home screen widget: header of the category widget before a category is known
+  ///
+  /// In en, this message translates to:
+  /// **'Category'**
+  String get widgetCategoryTitle;
+
+  /// Home screen widget: latest-news widget without articles
+  ///
+  /// In en, this message translates to:
+  /// **'No news yet'**
+  String get widgetLatestEmpty;
+
+  /// Home screen widget: category widget without articles
+  ///
+  /// In en, this message translates to:
+  /// **'No news in this category'**
+  String get widgetCategoryEmpty;
+
+  /// Category widget setup dialog: title
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a category'**
+  String get widgetConfigTitle;
+
+  /// Category widget setup dialog: question
+  ///
+  /// In en, this message translates to:
+  /// **'Which category should this widget show?'**
+  String get widgetConfigPrompt;
+
+  /// Category widget setup dialog: no categories yet
+  ///
+  /// In en, this message translates to:
+  /// **'No categories yet. Open the app and load your feeds first.'**
+  String get widgetConfigNoCategories;
+
+  /// Category widget setup dialog: confirm button
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get widgetConfigOk;
 }
 
 class _AppLocalizationsDelegate

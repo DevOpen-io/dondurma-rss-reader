@@ -28,6 +28,14 @@ abstract final class PlatformCaps {
   /// rely on it). Desktop refresh uses the in-process foreground timer.
   static bool get supportsBackgroundScheduler => isAndroid || isIOS;
 
+  /// Native platforms whose builds migrate the article archive into SQLite
+  /// unless `--dart-define=DONDURMA_INDEXED_STORAGE` says otherwise
+  /// (SQLITE-ACTIVATION-REPORT.md). iOS stays on the journal until it has
+  /// passed a physical-device acceptance; an iOS database that already
+  /// exists is still opened. The web has no indexed archive at all.
+  static bool get indexedStorageByDefault =>
+      isAndroid || isMacOS || isLinux || isWindows;
+
   /// `home_widget` registers Android/iOS implementations only.
   static bool get supportsHomeWidget => isAndroid || isIOS;
 

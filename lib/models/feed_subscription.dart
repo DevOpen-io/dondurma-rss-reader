@@ -191,7 +191,9 @@ class FeedSubscription {
   static int _epochCounter = 0;
 
   static String _newNotificationEpoch() {
-    final random = Random.secure().nextInt(1 << 32);
+    // Not `1 << 32`: on the web shifts are 32-bit, so it is 0 there and
+    // nextInt(0) throws — no feed could be added.
+    final random = Random.secure().nextInt(0xFFFFFFFF);
     return '${DateTime.now().microsecondsSinceEpoch}-${_epochCounter++}-$random';
   }
 }

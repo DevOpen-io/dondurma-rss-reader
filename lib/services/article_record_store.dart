@@ -6,6 +6,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../models/feed_item.dart';
+import '../utils/platform_caps.dart';
 import 'archive_journal.dart';
 import 'indexed_archive_api.dart';
 import 'article_identity.dart';
@@ -389,10 +390,9 @@ class ArticleRecordStore {
     }
   }
 
-  /// The archive of the `feeds` [box]: the journal — or, in a build with
-  /// `--dart-define=DONDURMA_INDEXED_STORAGE=true` (Phase 4 candidate, not a
-  /// production setting), the indexed archive, migrated from the journal on
-  /// first use.
+  /// The archive of the `feeds` [box]: the journal — or, where
+  /// [indexedStorage] allows it, the indexed archive, migrated from the
+  /// journal on first use.
   ///
   /// The backend is decided by what is on disk, not by the flag alone
   /// (Phase 5 A, STORAGE-ACTIVATION-POLICY.md): see [selecting].
@@ -476,8 +476,19 @@ class ArticleRecordStore {
     wipeOlder: journal.wipeAll,
   );
 
-  /// Selects the indexed archive (Phase 4 candidate). Off by default.
-  static const indexedStorage = bool.fromEnvironment(
+  /// Whether this build may migrate the journal into the indexed archive
+  /// (it only gates migration: an active database is opened either way,
+  /// STORAGE-ACTIVATION-POLICY.md). An explicit
+  /// `--dart-define=DONDURMA_INDEXED_STORAGE=true|false` wins on every
+  /// platform — `=false` is the forward-compatible rollback build; without
+  /// one, [PlatformCaps.indexedStorageByDefault] decides.
+  static bool get indexedStorage => _indexedDefined
+      ? _indexedValue
+      : PlatformCaps.indexedStorageByDefault;
+  static const _indexedDefined = bool.hasEnvironment(
+    'DONDURMA_INDEXED_STORAGE',
+  );
+  static const _indexedValue = bool.fromEnvironment(
     'DONDURMA_INDEXED_STORAGE',
   );
 

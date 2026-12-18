@@ -2,8 +2,9 @@
 
 Runs the real release builds, not tests: a clean start of the SQLite
 build, then Journal -> SQLite migration of seeded bookmarks (Journal build
-first, SQLite build second, same data), restart, a second instance, file
-handle release and resource use. Writes results.json and screenshots to
+first, SQLite build second, same data), restart, the rollback build on the
+migrated data (--journal must be built with DONDURMA_INDEXED_STORAGE=false),
+a second instance, file handle release and resource use. Writes results.json and screenshots to
 the output directory; any failed check exits non-zero.
 
   python tool/ci/runtime_acceptance.py --journal <exe> --sqlite <exe> \
@@ -12,9 +13,11 @@ the output directory; any failed check exits non-zero.
 On macOS pass the .app paths. Needs psutil.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -28,6 +31,7 @@ MAC = sys.platform == 'darwin'
 BUNDLE_ID = 'io.devopen.dondurma'
 DB_NAME = 'feeds.hive.article-archive.db'
 JOURNAL = 'feeds.hive.article-archive.v3.json'
+LEGACY_V2 = 'feeds.hive.article-archive.v2.json'
 
 results = {'platform': sys.platform, 'checks': [], 'runs': []}
 failed = []
@@ -150,12 +154,28 @@ def db_state(path):
         a = d.execute("SELECT v FROM meta WHERE k = 'activated'").fetchone()
         n = d.execute(
             'SELECT count(*) FROM records WHERE tombstoned = 0').fetchone()[0]
+        src = d.execute("SELECT v FROM meta WHERE k = 'source'").fetchone()
+        saved = [json.loads(r[0]).get('savedAt') or '' for r in d.execute(
+            'SELECT meta FROM records WHERE tombstoned = 0')]
         keys = sorted(r[0] for r in d.execute('SELECT key FROM records'))
         ok = d.execute('PRAGMA integrity_check').fetchone()[0]
+        # Normalized content: every column but the write generation, and
+        # the body, in key order (a count or key match alone is not enough).
+        content = hashlib.sha256()
+        for row in d.execute(
+                'SELECT r.key, r.feed_url, r.id, r.tombstoned, r.published_at,'
+                ' r.has_body, r.meta, b.body FROM records r'
+                ' LEFT JOIN bodies b ON b.key = r.key ORDER BY r.key'):
+            content.update(json.dumps(row, ensure_ascii=False).encode())
+            content.update(b'\n')
         return {'user_version': v, 'activated': a[0] if a else None,
                 'records': n, 'integrity': ok,
                 'keys_sha256': hashlib.sha256(
-                    '\n'.join(keys).encode()).hexdigest()}
+                    '\n'.join(keys).encode()).hexdigest(),
+                'content_sha256': content.hexdigest(),
+                # Set only when the database was built from a journal.
+                'migrated_from_journal': src is not None,
+                'max_saved_at': max(saved) if saved else None}
     finally:
         d.close()
 
@@ -173,6 +193,20 @@ def wait_records(path, want, timeout):
                 pass
         time.sleep(1)
     return state, None
+
+
+def journal_records(data):
+    """Distinct seeded records (ids ci-N) in the journal's snapshot and log,
+    or in the single-file schema-2 archive older releases (1.7.0) write."""
+    ids = set()
+    for name in (JOURNAL, JOURNAL + '.log', LEGACY_V2):
+        path = os.path.join(data, name)
+        try:
+            with open(path, 'rb') as f:
+                ids.update(re.findall(rb'\\"(ci-\d+)\\"\]', f.read()))
+        except OSError:
+            pass
+    return len(ids)
 
 
 def wipe_data():
@@ -239,20 +273,37 @@ def main():
         os.makedirs(data, exist_ok=True)
         subprocess.run(['dart', 'run', 'tool/ci/seed_bookmark.dart', data,
                         str(count)], check=True, shell=WIN)
-        # Journal build: start-up registers the bookmarks in the journal.
-        app = start(a.journal)
+        # Journal build: start-up registers the bookmarks in the journal, a
+        # bounded batch per launch, so it is relaunched until the journal
+        # holds every seeded record (otherwise the SQLite build would
+        # register the rest itself and the migration would be partial).
         journal = None
+        held = 0
+        launches = 0
+        jstop = None
         t0 = time.time()
-        while time.time() - t0 < 300:
-            journal = find(JOURNAL, data)
-            if journal and time.time() - os.path.getmtime(journal) > 10:
-                break
-            time.sleep(2)
-        time.sleep(5)
-        jstop = stop(app)
-        check(f'{tag}: Journal build wrote its archive', journal is not None,
-              f'stop: {jstop}')
+        while time.time() - t0 < 1800 and held < count:
+            app = start(a.journal)
+            launches += 1
+            last, still = -1, time.time()
+            while time.time() - t0 < 1800:
+                time.sleep(3)
+                journal = find(JOURNAL, data)
+                held = journal_records(data)
+                if held >= count:
+                    time.sleep(5)
+                    break
+                if held != last:
+                    last, still = held, time.time()
+                elif time.time() - still > 20:
+                    break
+            jstop = stop(app)
+        check(f'{tag}: Journal build wrote every record to its archive',
+              held >= count,
+              f'{held}/{count} after {launches} launch(es), stop: {jstop}')
         # SQLite build on the same data: migrates the journal.
+        sqlite_started = datetime.datetime.now(
+            datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
         t0 = time.time()
         app = start(a.sqlite)
         state, secs = wait_records(os.path.join(data, DB_NAME), count, 600)
@@ -264,6 +315,14 @@ def main():
               json.dumps(state))
         check(f'{tag}: integrity_check ok',
               state is not None and state['integrity'] == 'ok')
+        # Carried by the migration, not registered again from the bookmarks:
+        # the database records its journal source, and no live record was
+        # saved after the SQLite build started.
+        check(f'{tag}: records came from the journal migration',
+              state is not None and state['migrated_from_journal'] and
+              (state['max_saved_at'] or '') < sqlite_started,
+              f"max savedAt {state and state['max_saved_at']}, "
+              f'SQLite build started {sqlite_started}')
         left = [f for f in os.listdir(data)
                 if f.startswith(JOURNAL) and not f.endswith(('.flock',
                                                               '.gate'))]
@@ -278,7 +337,26 @@ def main():
         again = db_state(os.path.join(data, DB_NAME))
         check(f'{tag}: restart keeps every record', alive and
               again['records'] == count and
-              again['keys_sha256'] == state['keys_sha256'])
+              again['keys_sha256'] == state['keys_sha256'] and
+              again['content_sha256'] == state['content_sha256'])
+        # Rollback build (--journal is built with
+        # DONDURMA_INDEXED_STORAGE=false): it must open the migrated
+        # database, not start an empty journal, and leave the data intact.
+        app = start(a.journal)
+        time.sleep(15)
+        alive = app.poll() is None
+        rshot = screenshot(a.out, f'{tag}-rollback')
+        rstop = stop(app)
+        back = db_state(os.path.join(data, DB_NAME))
+        fresh = [f for f in os.listdir(data)
+                 if f.startswith(JOURNAL) and not f.endswith(('.flock',
+                                                               '.gate'))]
+        check(f'{tag}: rollback build opens the migrated archive', alive and
+              back['activated'] == '1' and back['records'] == count and
+              back['content_sha256'] == state['content_sha256'],
+              json.dumps(back))
+        check(f'{tag}: rollback build starts no journal', not fresh,
+              str(fresh))
         # File handles released: the database can be renamed and back.
         db = os.path.join(data, DB_NAME)
         try:
@@ -292,7 +370,9 @@ def main():
         results['runs'].append({
             'run': tag, 'migration_s': secs, 'state': state,
             'resources_after_migration': use, 'resources_restart': use2,
-            'stop': [jstop, how, how2], 'screenshot': shot})
+            'journal_launches': launches,
+            'stop': [jstop, how, how2, rstop], 'screenshot': shot,
+            'rollback_screenshot': rshot})
 
     with open(os.path.join(a.out, 'results.json'), 'w') as f:
         json.dump(results, f, indent=1)

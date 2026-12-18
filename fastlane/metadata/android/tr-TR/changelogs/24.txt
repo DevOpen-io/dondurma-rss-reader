@@ -1,0 +1,6 @@
+• Daha sağlam çevrimdışı arşiv: kayıtlı makaleler ilk açılışta otomatik ve kayıpsız olarak yeni veritabanına taşınır
+• Cihaza kaydedilen yedekler artık doğru geri yükleniyor
+• Türkçe anahtar kelime filtreleri İ/ı harflerini doğru eşliyor; Android'de geri tuşu aramayı kapatıyor
+• iPhone ve Mac ilk açılışta bildirim iznini beklemiyor
+• Dondurma maskotlu yeni simge: Ayarlar'dan stil seç
+• Yeni açılış ekranı; ana ekran widget'larının adları daha açık

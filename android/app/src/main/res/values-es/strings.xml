@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_latest_news_label">Últimas noticias</string>
+    <string name="widget_category_label">Noticias por categoría</string>
+    <string name="widget_latest_news_desc">Mira las últimas noticias en tu pantalla de inicio</string>
+    <string name="widget_category_desc">Mira las noticias de una categoría en tu pantalla de inicio</string>
+    <string name="widget_latest_title">Últimas noticias</string>
+    <string name="widget_category_title">Categoría</string>
+    <string name="widget_latest_empty">Aún no hay noticias</string>
+    <string name="widget_category_empty">No hay noticias en esta categoría</string>
+    <string name="widget_config_title">Elige una categoría</string>
+    <string name="widget_config_prompt">¿Qué categoría debe mostrar este widget?</string>
+    <string name="widget_config_no_categories">Aún no hay categorías. Abre la aplicación y carga tus feeds primero.</string>
+    <string name="widget_config_ok">Aceptar</string>
+</resources>
