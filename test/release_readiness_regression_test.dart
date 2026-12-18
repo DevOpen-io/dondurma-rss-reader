@@ -474,7 +474,10 @@ void main() {
             '${[for (final e in root.listSync()) if (e.path.contains('race-$trial.json')) '${e.path.split(Platform.pathSeparator).last}${e is Directory ? '/${e.listSync().map((f) => f.path.split(Platform.pathSeparator).last).join(',')}' : ''}']}',
       );
     }
-  });
+    // 100 trials with several fsyncs each: about 18-19 s on a real local disk
+    // and about 21 s per run on the windows-latest runner (20 runs: 9 min),
+    // against the 30 s default. The budget covers the work, not a wait.
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test(
     'four real isolates preserve all 80 read-modify-write increments',
