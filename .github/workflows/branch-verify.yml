@@ -6,11 +6,14 @@
 name: Branch verification
 
 # workflow_dispatch only works once this file is on the default branch;
-# until then a push to the hardening branch runs it.
+# until then a push to the hardening branch runs it. After the merge, every
+# push to main and every pull request into main run it too.
 on:
   workflow_dispatch:
   push:
-    branches: ['feat/technical-hardening']
+    branches: [main, 'feat/technical-hardening']
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
