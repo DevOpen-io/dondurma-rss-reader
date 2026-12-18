@@ -16,15 +16,15 @@ Ortam türleri ayrı tutulur:
 
 | alan | hüküm | ortam | gerekçe |
 |---|---|---|---|
-| Android | **PWL** | fiziksel | Yükseltme, Journal→SQLite 1K (son kod), çevrimdışı, D-1, D-2, D-4, D-5 ve D-6 izin durumları geçti. Sınırlar: tek cihaz; D-3 widget yerleştirme NOT TESTED; web etiket düzeltmesi Android'de gözlenemedi |
+| Android | **PWL** | fiziksel | Yükseltme, Journal→SQLite 1K (son kod), çevrimdışı, D-1, D-2, D-4, D-5 ve D-6 izin durumları geçti. Sınırlar: tek cihaz; D-3 widget yerleştirme NOT TESTED; web etiket düzeltmesi Android'de NOT TESTED; D-4/D-5/D-6 cihaz koşuları `863ef6f`'te |
 | Linux | **PWL** | yerel | Son kod release, izole HOME: sürücü 15/15, göç 1K/5K. Sınırlar: XWayland girdisi; arayüz senaryoları önceki turdan |
 | Windows | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, WM_CLOSE. Stale-lock hatası bulundu ve düzeltildi (0/20 → 20/20). Fiziksel Windows yok; arayüz ve seçici denenmedi |
-| macOS | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, izin penceresine otomatik tıklama yok. 106 host testi (önceki tur). Fiziksel Mac yok |
+| macOS | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, izin penceresine otomatik tıklama yok; arayüz açılıyor (D-6'dan önce pencere siyahtı). 106 host testi (önceki tur). Fiziksel Mac yok |
 | iOS | **PWL** | Simulator | D-6 düzeltildi: izin cevapsızken açılış, 1K ve 5K göç, yeniden açılış ve arka plan geçti (`863ef6f` ve son kod `e92b530`). Kabul/ret, çevrimdışı okuma ve yedekleme NOT TESTED. Gerçek iPhone yok |
 | Web | **PWL** | yerel | Firefox: geri yükleme, kalıcılık, arama; "Could not save" kök nedeninde düzeltildi. Chromium yalnızca yükleme ve çizim (`--password-store=basic`); Safari/Edge denenmedi |
 | SQLite migrasyonu | **PWL** | fiziksel + yerel + CI VM + Simulator | Android, Linux, Windows, macOS ve iOS'ta 1K (iOS ve masaüstünde 5K da) kayıpsız ve `integrity_check ok`. Apple'da fiziksel cihaz yok |
 | Veri bütünlüğü | **PASS** | hepsi | Her karşılaştırmada içerik alanlarında 0 fark; platformlar arasında aynı anahtar özetleri |
-| Performans | **PWL** | fiziksel + yerel + CI VM | Android D-1 c1→c20 −1,3 MB; soğuk açılış 933–1324 ms. CI VM süreleri değişken |
+| Performans | **PWL** | fiziksel + yerel + CI VM | Android D-1 c1→c20 −1,3 / −14,0 MB (son build); soğuk açılış 933–1324 ms. CI VM süreleri değişken |
 | Merge hazırlığı | **PWL** | — | Kod tarafında engel yok; bayrak kapalı. Apple yalnızca CI VM ve Simulator. Merge sahibin onayını bekliyor ([FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md)) |
 | Üretim yayın hazırlığı | **BLOCKED** | — | TH-041: 7 store secret'ı ve üretim imzalı artifact yok. Sürüm, tag ve SQLite etkinleştirmesi sahibin kararı |
 

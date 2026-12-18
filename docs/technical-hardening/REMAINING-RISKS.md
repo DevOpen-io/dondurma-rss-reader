@@ -17,10 +17,11 @@ Ayrıntı: [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md). Kapananlar:
 5. **Kilit adilliği:** `FileObservedArticlePersistence` ve `LifecycleMutex` yoklamalı ve FIFO değil. Aşırı rekabette bir yazım zaman aşımıyla başarısız olabilir (güvenli tarafta, veri bozulmaz). Uygulamada en fazla iki isolate yarışıyor. FIFO kilit öneri olarak kaldı.
 6. **"fold equals in-order application on 20,000 random runs"** yük altında 30 sn bütçesinin 26,6–27,5 sn'sinde geçiyor.
 7. **Web:** Chromium'da yalnızca yükleme ve çizim doğrulandı. Safari ve Edge denenmedi. CORS altında feed okuma denenmedi.
-8. **Web etiket düzeltmesi Android'de gözlenemedi.** Pencere orada çok kısa; düzeltmenin kanıtı Firefox ve birim testleri.
+8. **Web etiket düzeltmesi Android'de NOT TESTED.** Düzeltmenin kanıtı Firefox ve birim testleri.
 9. **Arama alanı** Türkçe `İ`/`ı` eşlemiyor (D-4 yalnızca anahtar kelime kuralları).
 10. **Workflow tetikleyicileri:** `branch-verify` ve `sqlite-verify` yalnızca feature dallarında; main'e merge sonrası karar gerekiyor.
 11. **macOS arm64 runner kapasitesi:** Apple CI işleri sık sık "not acquired" ile iptal oluyor. Merge sonrası PR CI'ında da görülebilir.
+12. **Windows stale-lock yeniden denemesi sınırlı** (50 deneme). Daha uzun süre açık kalan bir tanıtıcı, guard'ı 2 dk eski sayılana kadar yine takabilir. Hata bugünkü `main`'de de var.
 
 ## Son çapraz platform kabulü sonrası (2026-12-18)
 
