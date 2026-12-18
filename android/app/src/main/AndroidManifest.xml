@@ -163,6 +163,7 @@
 
         <receiver
             android:name=".widgets.LatestNewsWidgetReceiver"
+            android:label="@string/widget_latest_news_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
@@ -174,6 +175,7 @@
 
         <receiver
             android:name=".widgets.CategoryWidgetReceiver"
+            android:label="@string/widget_category_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>

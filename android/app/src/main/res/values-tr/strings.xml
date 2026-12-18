@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_latest_news_label">Son Haberler</string>
+    <string name="widget_category_label">Kategori Haberleri</string>
+    <string name="widget_latest_news_desc">Son haberleri ana ekranınızda görün</string>
+    <string name="widget_category_desc">Kategori haberlerini ana ekranınızda görün</string>
+    <string name="widget_latest_title">Son Eklenenler</string>
+    <string name="widget_category_title">Kategori</string>
+    <string name="widget_latest_empty">Henüz haber yok</string>
+    <string name="widget_category_empty">Bu kategoride haber yok</string>
+    <string name="widget_config_title">Kategori seç</string>
+    <string name="widget_config_prompt">Bu widget hangi kategoriyi göstersin?</string>
+    <string name="widget_config_no_categories">Henüz kategori yok. Önce uygulamayı açıp feedleri yükleyin.</string>
+    <string name="widget_config_ok">Tamam</string>
+</resources>

@@ -494,5 +494,13 @@
   "restoreRecoveryRetry": "Tekrar dene",
   "restoreRecoveryKeep": "Mevcut verileri koru",
   "restoreRecoveryKeepConfirm": "Verileriniz şimdiki hâliyle kalsın mı? Yarıda kalan geri yükleme geri alınmayacak.",
-  "restoreInProgress": "Yedek geri yükleniyor…"
+  "restoreInProgress": "Yedek geri yükleniyor…",
+  "widgetLatestTitle": "Son Eklenenler",
+  "widgetCategoryTitle": "Kategori",
+  "widgetLatestEmpty": "Henüz haber yok",
+  "widgetCategoryEmpty": "Bu kategoride haber yok",
+  "widgetConfigTitle": "Kategori seç",
+  "widgetConfigPrompt": "Bu widget hangi kategoriyi göstersin?",
+  "widgetConfigNoCategories": "Henüz kategori yok. Önce uygulamayı açıp feedleri yükleyin.",
+  "widgetConfigOk": "Tamam"
 }

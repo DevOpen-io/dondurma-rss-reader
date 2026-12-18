@@ -24,7 +24,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Son Eklenenler"
+            android:text="@string/widget_latest_title"
             android:textColor="#FFFFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -59,7 +59,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center"
-            android:text="Henüz haber yok"
+            android:text="@string/widget_latest_empty"
             android:textColor="#66FFFFFF"
             android:textSize="11sp"/>
 

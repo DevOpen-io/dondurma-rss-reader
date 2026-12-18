@@ -30,7 +30,15 @@ class LatestNewsWidgetReceiver : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context, 0))
 
         val count = runCatching { JSONArray(json).length() }.getOrDefault(0)
+        views.setTextViewText(
+            R.id.header_title,
+            widgetText(context, "latestTitle", R.string.widget_latest_title)
+        )
         views.setTextViewText(R.id.header_count, "$count")
+        views.setTextViewText(
+            R.id.empty_view,
+            widgetText(context, "latestEmpty", R.string.widget_latest_empty)
+        )
 
         val serviceIntent = Intent(context, WidgetListService::class.java).apply {
             putExtra(EXTRA_WIDGET_TYPE, TYPE_LATEST)

@@ -51,14 +51,14 @@ class CategoryWidgetConfigureActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "Kategori seç"
+            text = widgetText(this@CategoryWidgetConfigureActivity, "configTitle", R.string.widget_config_title)
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
 
         root.addView(TextView(this).apply {
-            text = "Bu widget hangi kategoriyi göstersin?"
+            text = widgetText(this@CategoryWidgetConfigureActivity, "configPrompt", R.string.widget_config_prompt)
             setTextColor(Color.parseColor("#99FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(4), 0, dp(16))
@@ -68,12 +68,16 @@ class CategoryWidgetConfigureActivity : Activity() {
 
         if (categories.isEmpty()) {
             root.addView(TextView(this).apply {
-                text = "Henüz kategori yok. Önce uygulamayı açıp feedleri yükleyin."
+                text = widgetText(
+                    this@CategoryWidgetConfigureActivity,
+                    "configNoCategories",
+                    R.string.widget_config_no_categories
+                )
                 setTextColor(Color.parseColor("#CCFFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setPadding(0, dp(8), 0, dp(8))
             })
-            root.addView(categoryRow("Tamam") { confirm(null) })
+            root.addView(categoryRow(widgetText(this, "configOk", R.string.widget_config_ok)) { confirm(null) })
             return root
         }
 

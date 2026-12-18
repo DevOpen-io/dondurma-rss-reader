@@ -1529,4 +1529,29 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get restoreInProgress => 'Yedek geri yükleniyor…';
+
+  @override
+  String get widgetLatestTitle => 'Son Eklenenler';
+
+  @override
+  String get widgetCategoryTitle => 'Kategori';
+
+  @override
+  String get widgetLatestEmpty => 'Henüz haber yok';
+
+  @override
+  String get widgetCategoryEmpty => 'Bu kategoride haber yok';
+
+  @override
+  String get widgetConfigTitle => 'Kategori seç';
+
+  @override
+  String get widgetConfigPrompt => 'Bu widget hangi kategoriyi göstersin?';
+
+  @override
+  String get widgetConfigNoCategories =>
+      'Henüz kategori yok. Önce uygulamayı açıp feedleri yükleyin.';
+
+  @override
+  String get widgetConfigOk => 'Tamam';
 }

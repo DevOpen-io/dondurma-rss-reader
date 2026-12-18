@@ -7,6 +7,18 @@ import android.content.Intent
 import android.os.Build
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import io.devopen.dondurma.AppActivity
+import org.json.JSONObject
+
+/// A widget text in the app's language: the copy the app saved with the
+/// widget data (`widget_strings`, written by WidgetUpdateService), else the
+/// string resource [fallback], which follows the system language.
+fun widgetText(context: Context, key: String, fallback: Int): String {
+    val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
+    val saved = prefs.getString("widget_strings", null)?.let {
+        runCatching { JSONObject(it).optString(key, "") }.getOrNull()
+    }
+    return if (saved.isNullOrEmpty()) context.getString(fallback) else saved
+}
 
 fun openAppIntent(context: Context, requestCode: Int): PendingIntent {
     val intent = Intent(context, AppActivity::class.java).apply {
