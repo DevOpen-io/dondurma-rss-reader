@@ -100,7 +100,9 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # No cache: these jobs hold signing secrets and build the published
+          # packages, so they must not restore state another run could write.
+          cache: false
 
       - name: Restore Android upload keystore
         run: |
@@ -167,7 +169,9 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # No cache: these jobs hold signing secrets and build the published
+          # packages, so they must not restore state another run could write.
+          cache: false
       - name: Install Linux toolchain dependencies
         run: |
           sudo apt-get update
@@ -230,7 +234,9 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # No cache: these jobs hold signing secrets and build the published
+          # packages, so they must not restore state another run could write.
+          cache: false
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get --enforce-lockfile
       - run: flutter build windows --release --build-name="$env:VERSION" --build-number="$env:BUILD"
@@ -277,7 +283,9 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # No cache: these jobs hold signing secrets and build the published
+          # packages, so they must not restore state another run could write.
+          cache: false
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get --enforce-lockfile
       # Not signed with a Developer ID or notarized; see the release notes.
