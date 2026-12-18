@@ -89,6 +89,27 @@ Veri yedekten geri yükleme ile tohumlandı (geri yükleme her yer imini kaydede
 | Geri alma build'inde (28) yeni makaleyi yer imine alma → aday (29), Wi-Fi kapalı | | "Yalnız kaynaktaki özet saklandı" durumuyla açıldı (arşiv kaydı SQLite'ta) |
 | Journal dışa aktarımı → temiz aday kurulumu | 5K | Birebir aynı |
 
+## Tam metin ve çevrimdışı görseller (yayın öncesi hedefli kontrol)
+
+Önceki veri setlerinde tam metin kapalıydı ve görsel yoktu; yalnızca bu eksik kapsandı.
+
+- **Host testi** (`test/offline_content_migration_test.dart`, `db75bc3`): gerçek hazırlama geçişi Journal deposunda tam metni çıkarır ve 11 görseli kalıcı medya havuzuna indirir (küçük resim, gömülü görsel, iki türün paylaştığı görsel).
+  - SQLite'a göçten sonra gövdeler, manifestler ve her dosyanın içeriği birebir aynı.
+  - Ağ yokken bir hazırlama geçişi ve temizlik çalışır; 0 dosya silinir.
+  - Yeniden açılışta içerik aynı kalır.
+  - Geçici önbellek üyeleri çıkarıldığında yalnızca onların görselleri (4 dosya) silinir; paylaşılan ve yer imli dosyalar kalır.
+  - Dosyalar temizliğin 2 dakikalık bekleme süresinden eski yapılır; böylece karar yalnızca referanslarla verilir.
+  - Define yok, `=false` ve `=true` modlarında PASS.
+- **Fiziksel Android** (test telefonu, test anahtarı):
+  - Kurulum: Journal derlemesi vc23 (`87147d9`), ardından aday vc30 (`cbdc2d1`; `lib/` HEAD ile aynı). Veri: tam metni açık 3 yer imi; makaleler ve görseller yerel sunucudan.
+  - **Journal derlemesi:** hazırlama 3 makaleyi, küçük resimlerini ve gömülü görsellerini indirdi; "Saklama isteği" etiketleri kalktı.
+  - **Adaya yükseltme:** ilk açılışta yalnızca besleme çekildi; hiçbir makale veya görsel yeniden indirilmedi. Hazır durum göçle taşındı.
+  - **Uçak modu, port yönlendirme kaldırılmış (sunucuya tek istek gelmedi):** üç makalede de "Kaydedilmiş kopya hazır", 12/12 tam metin paragrafı ve gömülü görsel göründü.
+  - **Çevrimdışıyken zorla kapatıp soğuk açılış:** aynı içerik.
+  - **Çevrimdışı "Önbelleği Temizle":** geçici önbellek silindi; yer imleri, tam metin ve kalıcı görsel korundu.
+  - Kanıt: `~/dondurma-acceptance/activation/offline-media/` (RESULT.md, ekran görüntüleri, server.log).
+  - Görselin üstündeki tek "<" karakteri test HTML'inin etiket ortasından bölünmesinden kaynaklanıyor; uygulama hatası değil.
+
 ## Son baştaki (`17fc300`) paket koşusu
 
 `6d22325`'ten sonra paket iş akışı değişti (önbellek kapalı, `inputs.sha` kaldırıldı). Bu yüzden Desktop builds `release_packages=true` ile dalın son hali üzerinde yeniden çalıştırıldı (run 50373979451):
@@ -183,7 +204,7 @@ Kısaltmalar: P = PASS, F = FAIL, B = BLOCKED, NT = NOT TESTED, NA = NOT APPLICA
 | Manuel yenileme | P | NT | NT | NT | NT | P |
 | Arka plan yenileme | P (WorkManager, doğal) | NA | NA | NA | NT | NA |
 | Makale okuma | P | NT | NT | NT | NT | P |
-| Tam metin ve görseller | NT (veri setlerinde tam metin kapalı, görsel yok) | NT | NT | NT | NT | NT |
+| Tam metin ve görseller | P (Journal → SQLite, çevrimdışı, yeniden başlatma, önbellek temizleme) | NT (yalnızca host testi PASS; Linux uygulamasında denenmedi) | NT | NT | NT | NT |
 | Yer imi ekleme ve kaldırma | P | NT | NT | NT | NT | P |
 | Kategoriler ve etiketler | P (göçte korundu; Category widget) | NT | NT | NT | NT | NT |
 | Okundu / okunmadı | P (göçte korundu) | NT | NT | NT | NT | NT |
@@ -255,7 +276,7 @@ Widget satırlarındaki zaman etiketleri ("now", "10m") İngilizce kalıyor (P3)
 
 | alan | karar |
 |---|---|
-| DATA INTEGRITY | **PASS WITH LIMITATIONS**: her ortamda veri kaybı yok. Tam metin ve görsel içeren makaleler ve gerçek güç kaybı denenmedi |
+| DATA INTEGRITY | **PASS WITH LIMITATIONS**: her ortamda veri kaybı yok; tam metin ve çevrimdışı görseller göçte birebir korunuyor (host testi + fiziksel Android). Gerçek güç kaybı denenmedi |
 | SQLITE ACTIVATION READINESS | **READY WITH LIMITATIONS**: Android ve Linux hazır; Windows ve macOS CI VM; iOS kapalı |
 | ANDROID RELEASE READINESS | **PASS WITH LIMITATIONS**: GitHub APK hazır; Google Play gönderimi BLOCKED (`PLAY_SERVICE_ACCOUNT_JSON`) |
 | WINDOWS RELEASE READINESS | **PASS WITH LIMITATIONS**: kurulum paketi CI VM'de; imzasız (SmartScreen) |
