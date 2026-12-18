@@ -36,6 +36,7 @@ Uygulama kodundaki değişiklikler: `notification_service.dart`, `bookmark_provi
 - **Test:** `test/notification_startup_test.dart`.
   - Önce: dört test, her biri tek başına çalıştırıldı, hepsi kırmızı. Bunlardan biri "macOS dalı olmadan" denemesiydi.
   - Sonra: 3/3 geçti.
+- **macOS:** Düzeltmeden önceki macOS runtime run'ında (50158741365, `5d3e7a1`) uygulama penceresi siyahtı; arayüz hiç çizilmemişti. Göç kontrolleri yine de geçmişti. Sonra (50260919711, `e92b530`) arayüz normal açılıyor. D-6 macOS'u da etkiliyordu; önceki turun macOS "çalışma zamanı geçti" sonucu arayüzü kapsamıyordu.
 - **Android:** Android `initialize` izin istemiyordu; Android kod yolu değişmedi. Cihazdaki sonuçlar aşağıda.
 
 ### Web: geri yüklemeden sonra geçici "Could not save"
@@ -51,7 +52,7 @@ Uygulama kodundaki değişiklikler: `notification_service.dart`, `bookmark_provi
 - **Gerçek hata görünür kalıyor:** geri alınan restore ya da yazılamayan kayıt yine "Could not save" gösteriyor (test).
 - **Test:** `rss_lifecycle_regression_test.dart`, önce 0/2, sonra 2/2.
 - **Firefox:** Önce, onaydan sonra 6,3–24,1 sn her karede vardı. Sonra, 6,4–37,7 sn hiçbir karede yok (OCR, yaklaşık 2,2 sn aralıkla).
-- **Android:** Etiket 1K geri yüklemeden önce de sonra da görülmedi; pencere çok kısa. Düzeltme Android cihazda gözlenerek doğrulanmadı.
+- **Android: NOT TESTED.** Cihazdaki yoklama, aynı 1000 yer imini ikinci kez geri yükledikten sonra yapıldı. `restoreBookmarks` zaten var olan yer imlerini atladığı için hiçbir kayıt yeniden yazılmadı; yoklama bir şey kanıtlamıyor. Düzeltmeden önce Android'de yoklama yapılmadı.
 
 ### Windows: stale-lock kurtarması rekabette takılıyordu (önceden vardı, main'de de var)
 
@@ -66,7 +67,9 @@ Uygulama kodundaki değişiklikler: `notification_service.dart`, `bookmark_provi
 - **Kanıt:**
   - Windows'ta 0/20 → 20/20 (run 50260919711).
   - Normal Windows CI işi testi artık her build'de çalıştırıyor (run 50260151689 ✅).
-- **Kullanıcı etkisi (düzeltmeden önce):** Aynı `.observed-articles.json` dosyasında rekabet varken, kalan işaretçi silinene ya da 2 dk dolana kadar o deponun yazımları zaman aşımıyla başarısız olurdu. Windows'ta arka plan worker'ı yok; rekabet uygulama içi isolate'lerle sınırlı.
+- **Kullanıcı etkisi (düzeltmeden önce):** Aynı dosyada rekabet varken, 2 dk dolana kadar o deponun yazımları zaman aşımıyla başarısız olurdu (güvenli tarafta). Windows'ta arka plan worker'ı yok. Gerçek çağrı yerlerinde aynı dosyaya kaç yarışmacının düştüğü tek tek doğrulanmadı.
+- **Sınır:** Yeniden deneme 50 denemeyle sınırlı. Bir tanıtıcı bundan uzun açık kalırsa işaretçi yine geride kalabilir ve guard 2 dk sonra eski sayılır.
+- **main:** Hata bugünkü `main`'de de var; merge bunu düzeltiyor.
 
 ### CI'da düşen testler
 
@@ -123,7 +126,7 @@ Altyapı kaynaklı iptaller ("not acquired by Runner", macOS arm64 kapasitesi) k
 
 | platform | nerede | kod | sonuç |
 |---|---|---|---|
-| Android | **Fiziksel** Xiaomi Redmi Note 12 Pro 5G, Android 14 | Journal `99812c5` → SQLite `9464bb4`; D-1, D-4, D-5, D-6 için `863ef6f` | Aşağıda |
+| Android | **Fiziksel** Xiaomi Redmi Note 12 Pro 5G, Android 14 | Journal `99812c5` → SQLite `9464bb4` (taşıma, yükseltme, D-1); D-4, D-5, D-6 için `863ef6f` (`d12b102` öncesi) | Aşağıda |
 | Linux | **Yerel** CachyOS, iç içe KWin, izole HOME | `99812c5` / `9464bb4` release | Sürücü 15/15; 1K 2,0 s, 5K 14,0 s |
 | Windows | **GitHub CI VM** (fiziksel değil) | `e92b530` release | 15/15; 1K 3,1 s, 5K 26,5 s (önceki koşuda 19,3 s; VM farkı) |
 | macOS | **GitHub CI VM** (fiziksel değil) | `e92b530` release | 15/15; 1K 3,3 s, 5K 9,7 s; izin penceresine otomatik tıklama yok |
@@ -143,7 +146,9 @@ Altyapı kaynaklı iptaller ("not acquired by Runner", macOS arm64 kapasitesi) k
   - 5 yeniden başlatma; activity yeniden oluşturulurken tek PID.
   - Göçten sonra D-2 picker geri yüklemesi 647 ms / 276 ms.
   - Son dışa aktarımdaki "okundu" farkı (1 → 7) yalnızca açılan makalelerden.
-- **D-1 (`863ef6f`):** 20 WARM döngü, tek PID. c1 229,1 → c20 227,8 MB (−1,3 MB), döngü başına medyan +0,67 MB, en fazla 2 activity.
+- **D-1:** 20 WARM döngü, tek PID, en fazla 2 activity.
+  - `863ef6f`: c1 229,1 → c20 227,8 MB (−1,3 MB), medyan +0,67 MB/döngü.
+  - Son build `9464bb4`: c1 231,1 → c20 217,1 MB (−14,0 MB), medyan −1,62 MB/döngü.
 - **D-4 (`863ef6f`):** `istanbul` ve `IĞDIR` kuralları "İSTANBUL trafiği yoğun" ve "Iğdır ılık hava" başlıklarını gizledi; diğer 7 başlık görünüyor. İki yeniden başlatmadan sonra aynı.
 - **D-5 (`863ef6f`):** A–D dizileri önceki kabulle aynı. BACK önce klavyeyi, sonra aramayı kapatıyor, en son uygulamadan çıkıyor; tek PID.
 - **D-6 etkisi (`863ef6f`, temiz kurulum):**
@@ -185,13 +190,13 @@ Altyapı kaynaklı iptaller ("not acquired by Runner", macOS arm64 kapasitesi) k
 | 1K / 5K anahtar özeti | `f28e175c…` / `b07596f7…` | Linux, Windows ve macOS'ta aynı |
 | Android taşıma bütünlüğü | birebir aynı | birebir aynı (iki kez) |
 | Android soğuk açılış | 1507 ms (5K yükseltme ilk açılış) | 933–1324 ms (1K) |
-| Android D-1 | c1→c20 +6,8 MB | c1→c20 −1,3 MB |
+| Android D-1 | c1→c20 +6,8 MB | c1→c20 −1,3 MB (`863ef6f`), −14,0 MB (`9464bb4`) |
 | Linux taşıma 1K / 5K | 1,0 s / 14,0 s | 2,0 s / 14,0 s |
 | Windows taşıma 1K / 5K (VM) | 3,1 s / 19,3 s | 3,1 s / 26,5 s |
-| macOS taşıma 1K / 5K (VM) | 0,1 s / 4,4 s | 3,3 s / 9,7 s |
+| macOS taşıma 1K / 5K (VM) | 0,1 s / 4,4 s (arayüz çizilmemişti, D-6) | 3,3 s / 9,7 s (arayüz açık) |
 | iOS taşıma 1K / 5K (Simulator, debug) | — | 14,0 / 13,7 s ve 15,4 / 21,3 s (etkinleşme süresi, açılış dahil) |
 
-CI VM süreleri koşudan koşuya değişiyor; trend sayılmamalı.
+CI VM süreleri koşudan koşuya değişiyor. Windows 5K altı koşuda 17,2–32,7 s arasında, sıçrama yok (düzeltmeden sonraki `f6cfb53` koşusu 17,2 s). macOS'taki artış, arayüzün artık çizilmesiyle açıklanıyor (temiz açılış RSS 108 → 189 MB).
 
 ## Kalan riskler
 
