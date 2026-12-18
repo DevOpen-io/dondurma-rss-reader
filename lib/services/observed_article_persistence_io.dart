@@ -503,11 +503,33 @@ class FileObservedArticlePersistence
       // contender already recovered/replaced the directory this fails; if it
       // replaces the now-empty directory afterwards, the non-recursive
       // directory delete fails because the new marker keeps it non-empty.
-      await File('${directory.path}/$ownerName').delete();
+      await _deleteMarker(File('${directory.path}/$ownerName'));
       await directory.delete();
       return true;
     } on FileSystemException {
       return false;
+    }
+  }
+
+  /// Windows refuses to delete a file another handle has open, and
+  /// [_recoverStaleGuard] reads a guard's marker without holding the guard.
+  /// Swallowing that refusal left a fresh marker behind that no contender
+  /// may steal before [staleLockAge], so every writer timed out. A reader
+  /// closes the marker within milliseconds: retry such a refusal briefly.
+  /// Any other error, a missing marker included, ends the attempt at once.
+  static Future<void> _deleteMarker(File marker) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        await marker.delete();
+        return;
+      } on FileSystemException catch (e) {
+        final code = e.osError?.errorCode;
+        // ERROR_SHARING_VIOLATION (32); ERROR_ACCESS_DENIED (5).
+        if (!Platform.isWindows || (code != 32 && code != 5) || attempt >= 50) {
+          rethrow;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
     }
   }
 
