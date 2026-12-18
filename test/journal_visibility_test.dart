@@ -134,7 +134,15 @@ void main() {
 
   test('a stream of writers does not starve a reader', () async {
     await plain().write(record('a', 'initial'));
-    final writer = plain();
+    // Every append of this writer is durable; once the gate is closed it
+    // then holds the lock until the test lets it go. So when a write ends
+    // is an event here, not a matter of how fast the disk flushes: a slow
+    // fsync on a CI VM outlasted the warm reader's wait budget, and that
+    // reader rightly answered from its older committed view.
+    final gated = _GatedAppends(
+      KernelLockedArchivePersistence(stateFile: snapshot),
+    );
+    final writer = ArticleRecordStore(gated);
     await writer.read(ref('a'));
     var written = 0;
     final writes = Future.wait([
@@ -147,10 +155,20 @@ void main() {
     final cold = plain();
     final title = (await cold.read(ref('a')))?.title;
     final writtenWhenColdRead = written;
-    // Past the warm reader's staleness bound (100 ms), writes still going.
+    // The next append (after the cold read) holds the lock.
+    gated.close();
+    await gated.holding();
+    // Past the warm reader's staleness bound (100 ms), with a writer
+    // holding the lock and the rest queued behind it.
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    final warmSeen = (await cold.listRecords()).length;
     final writtenAtWarmStart = written;
+    final warmRead = cold.listRecords();
+    // The holder finishes once the reader waits; the reader must get in
+    // before the next writer, which would hold the lock again.
+    await gated.readerWaiting();
+    gated.release();
+    final warmSeen = (await warmRead).length;
+    gated.open();
     await writes;
     expect(written, 600);
     expect(title, 'initial');
@@ -294,5 +312,64 @@ class _FlushFails with DelegatingJournal implements ObservedArticlePersistence {
       throw const FileSystemException('truncate failed (injected)');
     }
     return super.truncateLog(length);
+  }
+}
+
+/// Each append is durable. While closed ([close]), an append then holds
+/// the writer's lock until [release]; [open] lets every append through.
+class _GatedAppends with DelegatingJournal
+    implements ObservedArticlePersistence {
+  _GatedAppends(this.delegate);
+
+  final KernelLockedArchivePersistence delegate;
+  bool _open = true;
+  Completer<void>? _held;
+  Completer<void> _heldSignal = Completer<void>();
+
+  @override
+  ObservedArticlePersistence get journalDelegate => delegate;
+
+  @override
+  Future<String?> read() => delegate.read();
+
+  @override
+  Future<void> write(String value) => delegate.write(value);
+
+  @override
+  Future<ExclusiveResult<T>> runExclusive<T>(Future<T> Function() action) =>
+      delegate.runExclusive(action);
+
+  @override
+  Future<void> appendLog(Uint8List frame) async {
+    await super.appendLog(frame);
+    if (_open) return;
+    final held = _held = Completer<void>();
+    _heldSignal.complete();
+    await held.future;
+  }
+
+  void close() => _open = false;
+
+  /// Completes once an append holds the lock.
+  Future<void> holding() => _heldSignal.future;
+
+  /// Completes once a reader of this isolate waits for the lock. No timer
+  /// runs meanwhile, so this costs the reader none of its wait budget.
+  Future<void> readerWaiting() async {
+    while (waitingReaders(delegate.kernelLockFile.path) == 0) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  void release() {
+    final held = _held!;
+    _held = null;
+    _heldSignal = Completer<void>();
+    held.complete();
+  }
+
+  void open() {
+    _open = true;
+    if (_held != null) release();
   }
 }

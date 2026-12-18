@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:hive_ce/hive.dart';
+import 'package:meta/meta.dart';
 
 import 'archive_journal.dart';
 import 'lifecycle_mutex.dart';
@@ -640,6 +641,11 @@ Future<ExclusiveResult<T>> _underReaderLock<T>(
     if (waiting) _ReaderIntent.leave(lockPath);
   }
 }
+
+/// Readers of this isolate now waiting for [lockPath]: lets a test hand the
+/// lock over once a reader waits, instead of guessing when it does.
+@visibleForTesting
+int waitingReaders(String lockPath) => _ReaderIntent._waiting[lockPath] ?? 0;
 
 /// Readers of this isolate waiting for a lock. Writers of this isolate
 /// queued behind each other let them in first (for a bounded time): with
