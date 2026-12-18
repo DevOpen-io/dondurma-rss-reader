@@ -4,6 +4,18 @@
 
 Bu belge makale arşivinin hangi arka ucu kullandığını kimin belirlediğini anlatır. Kod: `ArticleRecordStore.selecting` ([`article_record_store.dart`](../../lib/services/article_record_store.dart)), sınıflandırıcı `_Engine._classify` ve göç `_Engine._migrate` ([`indexed_archive.dart`](../../lib/services/indexed_archive.dart)). Testler: [`test/indexed_backend_identity_test.dart`](../../test/indexed_backend_identity_test.dart), [`test/indexed_migration_test.dart`](../../test/indexed_migration_test.dart).
 
+## Güncel durum (final stabilization, 2026-12-18)
+
+- **Üretim varsayılanı KAPALI.** `DONDURMA_INDEXED_STORAGE` varsayılanı `false`. Merge, mevcut kullanıcıları otomatik olarak SQLite'a taşımaz: diskte veritabanı olmayan her kurulum Journal'da kalır.
+- **Yedek ve biçim uyumluluğu:** Journal ve SQLite derlemeleri aynı yedek dosyasını okuyor. Android'de Journal ile alınan yedek, göçten sonra SQLite derlemesine picker üzerinden geri yüklendi.
+- **Doğrulanan göç (bayrak açık kabul derlemeleri):**
+  - Android fiziksel cihaz 1K.
+  - Linux yerel 1K/5K.
+  - Windows ve macOS CI VM 1K/5K.
+  - iOS Simulator 1K/5K (bildirim izni cevapsızken).
+  - Hepsi kayıpsız ve `integrity_check ok`. Ayrıntı: [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md).
+- **Etkinleştirme ayrı bir karar.** Apple için fiziksel cihazda release kabulü bekleniyor. Geri alma ancak ileriye uyumlu bir derlemeyle yapılır (aşağıda).
+
 ## Kural
 
 Yetkili arka uç diskte olandır, derleme bayrağı değil.
