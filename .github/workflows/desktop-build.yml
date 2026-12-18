@@ -348,3 +348,102 @@ jobs:
     with:
       sha: ${{ github.sha }}
       retention_days: 7
+
+  # The packages users download, installed and run on the runner VMs: the
+  # Windows installer (silent, per user, under a Unicode path, then
+  # uninstalled) and the macOS disk image. Same runtime checks as above,
+  # with the rollback build (DONDURMA_INDEXED_STORAGE=false) as the Journal
+  # side. CI VMs, not physical machines.
+  package-runtime-windows:
+    needs: release-packages
+    if: github.event_name == 'workflow_dispatch' && inputs.release_packages
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: pkg
+      - name: Install the setup package silently, build the rollback binary
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'Dondurma Kurulum İ'
+          $setup = Get-ChildItem pkg -Recurse -Filter '*-setup.exe' | Select-Object -First 1
+          Start-Process $setup.FullName -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$dir`""
+          if (-not (Test-Path "$dir\dondurma.exe")) { throw "dondurma.exe not installed in $dir" }
+          Get-ChildItem $dir | Format-Table Name, Length
+          flutter build windows --release --dart-define=DONDURMA_INDEXED_STORAGE=false
+          Copy-Item -Recurse build\windows\x64\runner\Release "$env:RUNNER_TEMP\rollback"
+      - run: python -m pip install psutil
+      - name: Runtime acceptance of the installed package
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'Dondurma Kurulum İ'
+          python tool/ci/runtime_acceptance.py `
+            --journal "$env:RUNNER_TEMP\rollback\dondurma.exe" `
+            --sqlite "$dir\dondurma.exe" `
+            --out "$env:RUNNER_TEMP\pkg-ra" --counts 1000 5000
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'Dondurma Kurulum İ'
+          $u = Get-ChildItem $dir -Filter 'unins*.exe' | Select-Object -First 1
+          Start-Process $u.FullName -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Sleep -Seconds 5
+          if (Test-Path "$dir\dondurma.exe") { throw 'still installed after uninstall' }
+          'uninstalled' | Tee-Object "$env:RUNNER_TEMP\pkg-ra\uninstall.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-runtime-windows
+          path: ${{ runner.temp }}/pkg-ra
+
+  package-runtime-macos:
+    needs: release-packages
+    if: github.event_name == 'workflow_dispatch' && inputs.release_packages
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get --enforce-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: pkg
+      - name: Open the disk image, copy the app, record its architectures
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/pkg-ra"; mkdir -p "$out"
+          dmg=$(find pkg -name '*.dmg' | head -1)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/dmg/Dondurma RSS Reader.app" "$RUNNER_TEMP/pkgapp/Dondurma RSS Reader.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          bin="$RUNNER_TEMP/pkgapp/Dondurma RSS Reader.app/Contents/MacOS/Dondurma RSS Reader"
+          { echo "package: $(lipo -archs "$bin")"; echo "runner: $(uname -m)"; sw_vers; } | tee "$out/archs.txt"
+          flutter build macos --release --dart-define=DONDURMA_INDEXED_STORAGE=false
+          ditto "build/macos/Build/Products/Release/Dondurma RSS Reader.app" "$RUNNER_TEMP/rollback/Dondurma RSS Reader.app"
+      - run: python3 -m pip install --break-system-packages psutil
+      - name: Runtime acceptance of the packaged app
+        run: >-
+          python3 tool/ci/runtime_acceptance.py
+          --journal "$RUNNER_TEMP/rollback/Dondurma RSS Reader.app"
+          --sqlite "$RUNNER_TEMP/pkgapp/Dondurma RSS Reader.app"
+          --out "$RUNNER_TEMP/pkg-ra" --counts 1000 5000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-runtime-macos
+          path: ${{ runner.temp }}/pkg-ra
