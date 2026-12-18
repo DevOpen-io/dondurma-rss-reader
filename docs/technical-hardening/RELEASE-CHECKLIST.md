@@ -6,10 +6,11 @@ Sahibin onayı olmadan hiçbir adım uygulanmaz. Yayın akışı: [docs/operatio
 
 - [ ] [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md) ve [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) sahibe okundu ve onaylandı.
 - [ ] macOS ve iOS çalışma zamanı sonucu (CI VM ve Simulator, [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md)) kabul edildi ya da açık risk olarak yazıldı.
-- [ ] `branch-verify.yml` ve `sqlite-verify.yml` tetikleyicileri için karar verildi (main sonrası feature dal tetikleyicileri çalışmaz).
 - [ ] Tek PR: `feat/indexed-storage` → `main`, merge commit. PR CI yeşil.
 - [x] D-6 (iOS ilk açılışta bildirim izni bekleme) düzeltildi (`79b891c`); Simulator'da izin cevapsızken göç geçti.
-- [ ] D-3 widget sahibin cihazında elle yerleştirildi, güncellendi ve kaldırıldı.
+- [x] D-3 Latest News widget'ı fiziksel cihazda eklendi, güncellendi, dokunuldu, kaldırıldı ve yeniden eklendi.
+- [ ] Category widget'ı denendi (denenmedi).
+- [x] `branch-verify` ve `sqlite-verify` main push'unda ve main'e açılan PR'larda da çalışıyor.
 
 ## Yayın öncesi (TH-041)
 
