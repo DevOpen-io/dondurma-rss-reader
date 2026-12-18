@@ -97,7 +97,6 @@ jobs:
     uses: ./.github/workflows/release-packages.yml
     secrets: inherit
     with:
-      sha: ${{ github.sha }}
       retention_days: ${{ inputs.publish && 30 || 7 }}
       upload_apk: ${{ inputs.publish }}
 

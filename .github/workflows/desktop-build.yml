@@ -346,7 +346,6 @@ jobs:
     uses: ./.github/workflows/release-packages.yml
     secrets: inherit
     with:
-      sha: ${{ github.sha }}
       retention_days: 7
 
   # The packages users download, installed and run on the runner VMs: the

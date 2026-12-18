@@ -12,10 +12,6 @@ name: Release packages
 on:
   workflow_call:
     inputs:
-      sha:
-        description: Commit to build
-        required: true
-        type: string
       retention_days:
         description: How long the package artifacts are kept
         required: false
@@ -51,13 +47,11 @@ jobs:
       basename: ${{ steps.version.outputs.basename }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.sha }}
 
       - name: Read version and build from pubspec.yaml
         id: version
         env:
-          SHA: ${{ inputs.sha }}
+          SHA: ${{ github.sha }}
         run: |
           ruby <<'RUBY'
           source = File.read('pubspec.yaml')
@@ -86,8 +80,6 @@ jobs:
       BASENAME: ${{ needs.version.outputs.basename }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.sha }}
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -163,8 +155,6 @@ jobs:
       BASENAME: ${{ needs.version.outputs.basename }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.sha }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -228,8 +218,6 @@ jobs:
       BASENAME: ${{ needs.version.outputs.basename }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.sha }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -277,8 +265,6 @@ jobs:
       BASENAME: ${{ needs.version.outputs.basename }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.sha }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
