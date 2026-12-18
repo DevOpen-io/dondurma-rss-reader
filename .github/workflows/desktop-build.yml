@@ -1,7 +1,9 @@
 # Desktop builds are intentionally a separate workflow from build-and-release.yml
 # so store submissions stay independent and cannot be blocked or cancelled by
 # desktop job failures. No tags, no signing, no store uploads — compile +
-# portable artifacts only.
+# portable artifacts only. The one exception is the dispatch-only
+# release_packages job: it builds the GitHub download packages (APK signed
+# with the existing upload key) as run artifacts and publishes nothing.
 name: Desktop builds
 
 on:
@@ -20,6 +22,12 @@ on:
         description: >-
           Run the timing- and lock-sensitive tests 20 times each on Linux,
           Windows and macOS runners (evidence only)
+        type: boolean
+        default: false
+      release_packages:
+        description: >-
+          Build the GitHub release packages (APK, Windows installer, macOS
+          .dmg, Linux AppImage, SHA256SUMS) as artifacts; publishes nothing
         type: boolean
         default: false
 
@@ -332,3 +340,11 @@ jobs:
             [ $pass -eq 20 ] || failed=1
           done
           exit $failed
+
+  release-packages:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_packages
+    uses: ./.github/workflows/release-packages.yml
+    secrets: inherit
+    with:
+      sha: ${{ github.sha }}
+      retention_days: 7
