@@ -1,6 +1,6 @@
 # Sürüm notları (taslak)
 
-Sürüm numarası sahibin kararıdır (`1.8.0+23` değişmedi). SQLite bu notlarda **kapalı** varsayılır: bayrak varsayılanı `false`.
+Sürüm **1.9.0+24** (1.8.0+23 tag'lendi ama yayımlanmadı). SQLite Android, iOS, macOS, Linux ve Windows'ta **varsayılan açık**. Kullanıcıya giden metin: kökteki `CHANGELOG.md` ve `fastlane/metadata/android/*/changelogs/24.txt`. Aşağıdaki maddeler önceki taslaktan kalma; mağaza metni 24.txt'tir.
 
 ## Kullanıcıya (TR)
 
@@ -34,7 +34,7 @@ Sürüm numarası sahibin kararıdır (`1.8.0+23` değişmedi). SQLite bu notlar
 
 ## Geliştirici notu (mağazaya girmez)
 
-- **Arşiv:** makale arşivi journal'lı dosyada (ADR-002). SQLite arşivi derlemede var ama bayrak kapalı. Etkinleştirme ayrı bir sürüm kararıdır ([STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md)).
+- **Arşiv:** native platformlarda ilk açılışta journal'dan SQLite'a göç (ADR-003). Geri alma build'i `DONDURMA_INDEXED_STORAGE=false` ([STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md), [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md)).
 - **Düzeltmeler:**
   - D-1: SQLite worker'ı Activity ile bitiyor.
   - D-2: SAF okuması sonuna kadar ve sınırlı.

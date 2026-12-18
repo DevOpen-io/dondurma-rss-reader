@@ -2,7 +2,30 @@
 
 [Teknik sağlamlaştırma dizini](README.md) · [Bulgular](FINDINGS.md) · [Phase 2 raporu](PHASE2-FINAL-REPORT.md)
 
-## Final stabilization sonrası (2026-12-18, güncel)
+## SQLite aktivasyonu sonrası (2026-12-18, güncel)
+
+Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md). SQLite native platformlarda varsayılan açık (1.9.0+24).
+
+1. **Mağaza yayını BLOCKED (TH-041).** `PLAY_SERVICE_ACCOUNT_JSON` ve 6 Apple/ASC secret'ı eksik. GitHub yayını mümkün.
+2. **Apple fiziksel cihaz yok.**
+   - iOS yalnızca Simulator'da çalıştı: izin kabul/ret, çevrimdışı okuma ve yedekleme denenmedi.
+   - macOS yalnızca arm64 CI VM'de çalıştı; DMG'nin x86_64 dilimi çalıştırılmadı.
+   - Bir iOS mağaza sürümünden önce gerçek cihaz kabulü şart.
+3. **Windows yalnızca CI VM.** Kurulum paketi imzasız (SmartScreen), elle arayüz testi yok.
+4. **Gerçek güç kaybı denenmedi.** Süreç öldürme (host 30/30, cihaz 3/3) ve hata enjeksiyonu var; güç kaybı eşdeğer değildir.
+5. **Büyük arşivler.** 50K göç Linux'ta 133 s sürdü; RSS 50K'de ~930 MB (Journal ile aynı). Bu sürede arşiv "güncelleniyor" durumunda. Normal kullanıcı arşivleri bunun çok altında.
+6. **Eski, SQLite'ı tanımayan sürüme dönüş güvenli değil.** Arşivi boş görür. Geri alma yalnızca ileriye uyumlu build ile (`=false`, aynı ya da yüksek versionCode).
+7. **Widget:**
+   - Satırlardaki zaman etiketleri ("now", "10m") İngilizce.
+   - Category başlığına dokunmak kategori ekranını değil uygulamayı açar.
+   - Seçicideki adlar sistem dilini izler; uygulama dilini değil.
+8. **Yer imi durum etiketi** hızlı aç-kapa-aç ya da kayıt sürerken değiştirmede kısa süre "Could not save" gösterebilir. Makale ekranında da aynı (önceki rapordan, P3).
+9. **Kilit adilliği** (FIFO değil) ve **Windows stale-lock yeniden denemesinin sınırı** (50 deneme): değişmedi.
+10. **Ölçülmeyenler:** Android'de kaydırma kare süreleri ve uygulama disk boyutu.
+11. **OPML içe aktarma** yalnızca "aynı dosya çoğaltma yapmıyor" düzeyinde doğrulandı.
+12. **Release workflow'u** `disabled_manually`. Merge'den sonra yeniden etkinleştirilmeli; artık yalnızca dispatch ile yayın yapıyor. Dry run APK'si üretim anahtarıyla imzalı bir 7 günlük artifact.
+
+## Final stabilization sonrası (2026-12-18)
 
 Ayrıntı: [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md). Kapananlar:
 - D-6 (iOS ilk açılış).

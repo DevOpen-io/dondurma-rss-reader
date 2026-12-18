@@ -20,31 +20,32 @@ Sonuçlar ortama göre ayrı raporlanır.
 
 ## Yapılacaklar
 
-- [ ] Platform başına aktivasyon yapılandırması. Açık bir `--dart-define` her zaman öncelikli. Web mevcut depolamada kalıyor.
-- [ ] İleriye uyumlu geri alma build'i: yeni göç başlatmaz, mevcut SQLite'ı açar ve yazar, veri silmez.
-- [ ] Göç senaryoları:
+- [x] Platform başına aktivasyon yapılandırması. Açık bir `--dart-define` her zaman öncelikli. Web mevcut depolamada kalıyor.
+- [x] İleriye uyumlu geri alma build'i: yeni göç başlatmaz, mevcut SQLite'ı açar ve yazar, veri silmez.
+- [x] Göç senaryoları:
   - Temiz kurulum.
   - Yayındaki eski sürüm → aday.
   - Journal → aday.
   - Aday → sonraki aday.
   - Aday → geri alma build'i.
-- [ ] Veri setleri: 100, 1K, 5K, 10K ve (uygun ortamda) 50K. Sayılar ve normalize içerik hash'leri karşılaştırılacak; `integrity_check` çalıştırılacak.
-- [ ] Kesintili göç: kapatma, öldürme, disk dolu, yazma ve checkpoint hatası, bozuk veritabanı, çoklu süreç/isolate, kaynağın emekliye ayrılması sırasında hata.
-- [ ] Fonksiyonel kabul (gerçek arayüz), sonuçlar PASS / FAIL / BLOCKED / NOT TESTED / N/A olarak işaretlenecek.
-- [ ] Android: release kurulum ve güncelleme, D-1 (20 döngü), seçiciyle yedek, bildirim izni, arka plan yenileme, Latest News ve Category widget'ları, yönlendirme.
+- [x] Veri setleri: 100, 1K, 5K, 10K ve (uygun ortamda) 50K. Sayılar ve normalize içerik hash'leri karşılaştırılacak; `integrity_check` çalıştırılacak.
+- [x] Kesintili göç: kapatma, öldürme, disk dolu, yazma ve checkpoint hatası, bozuk veritabanı, çoklu süreç/isolate, kaynağın emekliye ayrılması sırasında hata.
+- [x] Fonksiyonel kabul (gerçek arayüz), sonuçlar PASS / FAIL / BLOCKED / NOT TESTED / N/A olarak işaretlenecek.
+- [x] Android: release kurulum ve güncelleme, D-1 (20 döngü), seçiciyle yedek, bildirim izni, arka plan yenileme, Latest News ve Category widget'ları, yönlendirme.
   - Widget adları birbirinden ayırt edilebilir olacak.
   - Widget başlıkları uygulamanın diline uyacak.
-- [ ] Windows, Linux, macOS, iOS ve Web platform testleri.
-- [ ] Journal ve SQLite performans karşılaştırması: aynı ortam, aynı veri.
-- [ ] CI: analyze, bayrak açık, kapalı ve varsayılan; bütün platform build'leri; CodeQL.
-- [ ] Platform başına karar: READY / READY WITH LIMITATIONS / BLOCKED.
-- [ ] Sürüm:
+- [x] Windows, Linux, macOS, iOS ve Web platform testleri.
+- [x] Journal ve SQLite performans karşılaştırması: aynı ortam, aynı veri.
+- [x] CI: analyze, bayrak açık, kapalı ve varsayılan; bütün platform build'leri; CodeQL.
+- [x] Platform başına karar: READY / READY WITH LIMITATIONS / BLOCKED.
+- [x] Sürüm:
   - Mevcut yayınlarla çakışmayan numara.
   - CHANGELOG ve sürüm notları.
   - Paketler ve SHA-256 değerleri.
   - Secret'ların yalnızca durumu raporlanacak.
-- [ ] GitHub release workflow'u: her main push'unda değil, yalnızca açık yetkiyle yayın yapacak.
-- [ ] PR hazırlanacak ve CI'ı geçecek. Tek bir nihai yayın onayı istenecek.
+- [x] GitHub release workflow'u: her main push'unda değil, yalnızca açık yetkiyle yayın yapacak.
+- [x] PR hazırlanacak ve CI'ı geçecek.
+- [ ] Tek bir nihai yayın onayı (sahip).
 
 ## Onaydan sonra
 

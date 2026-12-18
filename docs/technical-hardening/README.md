@@ -6,7 +6,9 @@
 
 | Belge | İçerik |
 |---|---|
-| [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) | **Güncel:** final stabilization sonrası platform hükümleri (2026-12-18) |
+| [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md) | **Güncel:** SQLite üretim aktivasyonu, göç/geri alma/kesinti/performans kanıtları, platform kararları, 1.9.0+24 paketleri |
+| [SQLITE-ACTIVATION-TASK.md](SQLITE-ACTIVATION-TASK.md) | SQLite aktivasyonu görev özeti ve kontrol listesi |
+| [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md) | Platform hükümleri (SQLite aktivasyonu ve final stabilization) |
 | [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md) | D-6, web etiketi, Windows stale-lock ve CI test düzeltmeleri; tekrarlı çalıştırmalar; cihaz, Simulator ve CI kanıtları |
 | [FINAL-STABILIZATION-TASK.md](FINAL-STABILIZATION-TASK.md) | Final stabilization görev özeti ve kontrol listesi |
 | [FINAL-CROSS-PLATFORM-ACCEPTANCE.md](FINAL-CROSS-PLATFORM-ACCEPTANCE.md) | Android, Linux, Windows, macOS, iOS ve web çalışma zamanı kabulü, ölçümler ve kanıt yolları |

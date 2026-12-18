@@ -27,7 +27,19 @@ Sahibin onayı olmadan hiçbir adım uygulanmaz. Yayın akışı: [docs/operatio
 - [ ] `version:` artışı (`1.8.0+23` → yeni) yalnız sahibin onayıyla, ayrı bir commit'te.
 - [ ] Sürüm notları ([RELEASE-NOTES-DRAFT.md](RELEASE-NOTES-DRAFT.md)) üç dilde (en/tr/es) Play ve App Store metinlerine işlendi.
 
-## SQLite'ı üretimde açmadan önce (ayrı karar)
+## 1.9.0+24 (SQLite varsayılan açık)
+
+- [x] Platform kabulü ve kararlar: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md).
+- [x] Geri alma build'i tanımlı ve doğrulandı (`DONDURMA_INDEXED_STORAGE=false`).
+- [x] Sürüm `1.9.0+24`, CHANGELOG ve mağaza notları (en/tr/es).
+- [x] Paketlerin dry run'ı (APK, Windows kurulum, DMG, AppImage, SHA256SUMS). Üretim imzası yayındaki 1.7.0 ile aynı.
+- [ ] Sahibin tek yayın onayı.
+- [ ] PR merge commit ile main'e; main CI yeşil.
+- [ ] `gh workflow enable github-apk-release.yml`. Ardından dry run (`-f version=1.9.0+24`) ve yayın (`-f publish=true`); tag `release-v1.9.0+24`.
+- [ ] Mağaza gönderimi: TH-041 secret'ları eklenmeden ve açık onay olmadan yok.
+- [ ] iOS mağaza sürümünden önce gerçek iPhone kabulü (göç, izin, yedek).
+
+## SQLite'ı üretimde açmadan önce (önceki tur, artık yukarıdaki bölüm geçerli)
 
 - [ ] Bayrağı açan derleme önce iç test kanalında (Play internal, TestFlight).
 - [ ] Apple: macOS ve iOS'ta gerçek cihazda release çalışma zamanı kabulü (migrasyon 1K/5K, yedekten geri yükleme, yeniden başlatma, izin kabul/ret). CI VM ve Simulator kanıtı var; fiziksel cihaz yok.
