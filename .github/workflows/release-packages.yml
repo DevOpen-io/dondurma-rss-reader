@@ -21,6 +21,15 @@ on:
         required: false
         type: number
         default: 7
+      upload_apk:
+        description: >-
+          Keep the production-signed APK as an artifact (only when it is
+          being published: in a public repository, artifacts can be
+          downloaded by anyone signed in). A dry run still verifies the
+          signing certificate and writes the APK's SHA-256 to the summary.
+        required: false
+        type: boolean
+        default: false
     outputs:
       version:
         value: ${{ jobs.version.outputs.version }}
@@ -131,6 +140,7 @@ jobs:
           sha256sum "dist/$BASENAME.apk" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
+        if: inputs.upload_apk
         with:
           name: release-apk
           retention-days: ${{ inputs.retention_days }}

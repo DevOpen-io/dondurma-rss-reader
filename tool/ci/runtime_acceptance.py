@@ -13,6 +13,7 @@ the output directory; any failed check exits non-zero.
 On macOS pass the .app paths. Needs psutil.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -151,6 +152,9 @@ def db_state(path):
         a = d.execute("SELECT v FROM meta WHERE k = 'activated'").fetchone()
         n = d.execute(
             'SELECT count(*) FROM records WHERE tombstoned = 0').fetchone()[0]
+        src = d.execute("SELECT v FROM meta WHERE k = 'source'").fetchone()
+        saved = [json.loads(r[0]).get('savedAt') or '' for r in d.execute(
+            'SELECT meta FROM records WHERE tombstoned = 0')]
         keys = sorted(r[0] for r in d.execute('SELECT key FROM records'))
         ok = d.execute('PRAGMA integrity_check').fetchone()[0]
         # Normalized content: every column but the write generation, and
@@ -166,7 +170,10 @@ def db_state(path):
                 'records': n, 'integrity': ok,
                 'keys_sha256': hashlib.sha256(
                     '\n'.join(keys).encode()).hexdigest(),
-                'content_sha256': content.hexdigest()}
+                'content_sha256': content.hexdigest(),
+                # Set only when the database was built from a journal.
+                'migrated_from_journal': src is not None,
+                'max_saved_at': max(saved) if saved else None}
     finally:
         d.close()
 
@@ -264,6 +271,8 @@ def main():
         check(f'{tag}: Journal build wrote its archive', journal is not None,
               f'stop: {jstop}')
         # SQLite build on the same data: migrates the journal.
+        sqlite_started = datetime.datetime.now(
+            datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
         t0 = time.time()
         app = start(a.sqlite)
         state, secs = wait_records(os.path.join(data, DB_NAME), count, 600)
@@ -275,6 +284,14 @@ def main():
               json.dumps(state))
         check(f'{tag}: integrity_check ok',
               state is not None and state['integrity'] == 'ok')
+        # Carried by the migration, not registered again from the bookmarks:
+        # the database records its journal source, and no live record was
+        # saved after the SQLite build started.
+        check(f'{tag}: records came from the journal migration',
+              state is not None and state['migrated_from_journal'] and
+              (state['max_saved_at'] or '') < sqlite_started,
+              f"max savedAt {state and state['max_saved_at']}, "
+              f'SQLite build started {sqlite_started}')
         left = [f for f in os.listdir(data)
                 if f.startswith(JOURNAL) and not f.endswith(('.flock',
                                                               '.gate'))]

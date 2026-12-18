@@ -99,6 +99,7 @@ jobs:
     with:
       sha: ${{ github.sha }}
       retention_days: ${{ inputs.publish && 30 || 7 }}
+      upload_apk: ${{ inputs.publish }}
 
   release:
     needs: [preflight, packages]
