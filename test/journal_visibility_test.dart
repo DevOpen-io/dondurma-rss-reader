@@ -144,9 +144,11 @@ void main() {
     );
     final writer = ArticleRecordStore(gated);
     await writer.read(ref('a'));
+    // A hundred queued writers: what matters is that one is always next,
+    // not how many durable appends follow the reads.
     var written = 0;
     final writes = Future.wait([
-      for (var k = 0; k < 600; k++)
+      for (var k = 0; k < 100; k++)
         writer.write(record('w$k', 'x')).then((r) {
           if (r == StoreWriteResult.applied) written++;
         }),
@@ -170,11 +172,11 @@ void main() {
     final warmSeen = (await warmRead).length;
     gated.open();
     await writes;
-    expect(written, 600);
+    expect(written, 100);
     expect(title, 'initial');
     // Both got in while the writes were still going on.
-    expect(writtenWhenColdRead, lessThan(600));
-    expect(writtenAtWarmStart, lessThan(600));
+    expect(writtenWhenColdRead, lessThan(100));
+    expect(writtenAtWarmStart, lessThan(100));
     // The stale warm reader caught up to a recent view, not its first one.
     expect(
       warmSeen,
