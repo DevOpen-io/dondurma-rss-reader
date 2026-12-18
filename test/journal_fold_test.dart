@@ -153,7 +153,11 @@ void main() {
     final log = File('${file.path}.log');
     final start = log.lengthSync();
     // Patches, replaces, deletes and stamps — well past the fold threshold.
-    for (var k = 0; k < 1500; k++) {
+    // Long titles get there in a few hundred durable appends: each one is
+    // flushed, so 1,500 short ones outlasted the test timeout on a slow
+    // Windows runner disk.
+    final long = 'p' * 300;
+    for (var k = 0; k < 300; k++) {
       final i = k % 40;
       if (k % 97 == 0) {
         await writer.deleteRecord(ref(i));
@@ -162,7 +166,7 @@ void main() {
           ArticleRecord(
             id: 'id$i',
             feedUrl: feed,
-            title: 'replaced $k',
+            title: 'replaced $k $long',
             owners: const {'tempCache'},
           ),
         );
@@ -171,7 +175,8 @@ void main() {
       } else {
         await writer.mutate(
           ref(i),
-          (c) => c?.copyWith(attempts: k % 5, title: () => 'patched $k'),
+          (c) =>
+              c?.copyWith(attempts: k % 5, title: () => 'patched $k $long'),
         );
       }
     }

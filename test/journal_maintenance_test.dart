@@ -63,31 +63,34 @@ void main() {
     final store = ArticleRecordStore(journal, compactAfterLogBytes: 1024);
     await store.write(record('seed'));
     final snapshotBefore = snapshot.readAsBytesSync();
-    // ~1 KiB per write: far past the threshold, but no room to compact.
-    for (var i = 0; i < 200; i++) {
+    // ~10 KiB per write: far past the threshold, but no room to compact.
+    // (The same log bytes as before in a tenth of the durable appends:
+    // each one is flushed, and 1 KiB writes outlasted the test timeout on
+    // a slow Windows runner disk.)
+    for (var i = 0; i < 20; i++) {
       expect(
-        await store.write(record('r$i', body: 'x' * 1000)),
+        await store.write(record('r$i', body: 'x' * 10000)),
         StoreWriteResult.applied,
       );
     }
     expect(snapshot.readAsBytesSync(), snapshotBefore);
-    // Without the backoff every one of the 200 writes would retry.
+    // Without the backoff every one of the 20 writes would retry.
     expect(journal.compactions, lessThanOrEqualTo(2));
-    expect((await ArticleRecordStore(journal).listRecords()), hasLength(201));
+    expect((await ArticleRecordStore(journal).listRecords()), hasLength(21));
 
     free = 1 << 40;
     for (
       var i = 0;
-      i < 1200 && snapshot.lengthSync() == snapshotBefore.length;
+      i < 120 && snapshot.lengthSync() == snapshotBefore.length;
       i++
     ) {
-      await store.write(record('more$i', body: 'y' * 1000));
+      await store.write(record('more$i', body: 'y' * 10000));
     }
     expect(snapshot.lengthSync(), greaterThan(snapshotBefore.length));
     expect(
       await ArticleRecordStore(
         KernelLockedArchivePersistence(stateFile: snapshot),
-      ).read(ref('r199')),
+      ).read(ref('r19')),
       isNotNull,
     );
   });
