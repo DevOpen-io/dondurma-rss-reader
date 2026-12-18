@@ -1,0 +1,6 @@
+• Sturdier offline archive: saved articles move to a new database on first launch, automatically and without loss
+• Backups saved to your device now restore correctly
+• Turkish keyword filters handle İ/ı; Back closes search on Android
+• iPhone and Mac no longer wait for the notification prompt at first launch
+• New app icon with our ice cream mascot: pick a style in Settings
+• New launch screen; home screen widgets have clearer names

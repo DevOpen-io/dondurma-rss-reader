@@ -1,0 +1,6 @@
+• Archivo sin conexión más robusto: los artículos guardados pasan a una nueva base de datos en el primer inicio, de forma automática y sin pérdidas
+• Las copias guardadas en el dispositivo ya se restauran bien
+• Los filtros en turco reconocen İ/ı; Atrás cierra la búsqueda en Android
+• iPhone y Mac ya no esperan el permiso de notificaciones al iniciar
+• Nuevo icono con nuestra mascota: elige un estilo en Ajustes
+• Nueva pantalla de inicio; widgets con nombres más claros
