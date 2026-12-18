@@ -22,6 +22,8 @@ Kanıtlar repo dışında, `~/dondurma-acceptance/activation/` altında. Ortamla
 | `c625c60` | Widget seçici adları ayrı; widget metinleri uygulama dilinde, arka plan yenilemesinde de |
 | `ce8ae45`, `1dfdfa7` | Web: feed eklerken `RangeError` (dart2js `1 << 32` = 0); "Export backup" tarayıcıda indirme |
 | `e526d45`, `45c7078` | CI: runtime 100, 1K, 5K, 10K; Windows kurulum paketi ve macOS DMG runner'da kurulup çalıştırılıyor |
+| `77a33d5`, `2ad55f5` | CodeQL `actions/cache-poisoning`: paket işleri önbellek kullanmıyor ve yalnızca run'ın kendi commit'ini derliyor (`inputs.sha` kaldırıldı) |
+| `55068af` | Test: `rss_lifecycle_regression_test` `setUp` silmesini uygulamanın paylaşılan kayıt deposu üzerinden yapıyor (aşağıda) |
 
 Cihaz ve Linux kabul build'leri `e526d45`'ten alındı. Sonraki uygulama değişiklikleri:
 - `ce8ae45`: epoch rastgele sınırı, tüm platformlar.
@@ -86,6 +88,16 @@ Veri yedekten geri yükleme ile tohumlandı (geri yükleme her yer imini kaydede
 | Geri alma build'inde etiket → aday (27) | | Etiket korundu |
 | Geri alma build'inde (28) yeni makaleyi yer imine alma → aday (29), Wi-Fi kapalı | | "Yalnız kaynaktaki özet saklandı" durumuyla açıldı (arşiv kaydı SQLite'ta) |
 | Journal dışa aktarımı → temiz aday kurulumu | 5K | Birebir aynı |
+
+## PR CI'ında bulunan test hatası
+
+`a background pass persists whole feeds too` PR'ın `=false` koşusunda düştü. Yerelde yük altında 10 koşunun 5'inde düşüyordu, yüksüz 15'te 0.
+
+- **Kök neden** (geçici loglarla izlendi): Test `setUp`'ı kayıtları ayrı bir `ArticleRecordStore.forBox` örneğiyle siliyordu. Arka plan geçişi ise dönemi paylaşılan `ArticleRecordStore.of` örneğinden okuyordu; bu örneğin önbellekteki journal görünümü önceki testin dönemini tutuyordu.
+- **Sonuç:** Geçiş bayat dönemi yakaladı. Yazma anındaki kontrol diskten taze dönemi okuyunca tasarım gereği (güvenli tarafta) anlık görüntüyü yazmadı.
+- **Düzeltme:** Uygulama her yerde paylaşılan depoyu kullanıyor; test de artık öyle yapıyor. Aynı yük altında 0/10. Assertion değişmedi.
+- **Ürün etkisi:** Bayat dönemle gelen bir yazım her zaman reddedilir; veri kaybı yok.
+- **Yan gözlem:** Aynı dosyadaki zamanlamaya duyarlı `subscriptions on the same host are fetch-paced` testi, bütün çekirdekleri meşgul eden yapay yük altında 10'da 2 düştü. Değişmeyen, önceden var olan bir test; CI'da düşmedi.
 
 ## Kesintili göç
 
