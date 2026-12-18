@@ -206,8 +206,12 @@ void main() {
     await clearListSnapshot(Hive.box('feeds'));
     await Hive.box('bookmarks').clear();
     // The durable record/seen sidecar lives outside the boxes — wipe it too,
-    // or members from earlier tests would leak slots into this one.
-    await ArticleRecordStore.forBox(Hive.box('feeds')).wipeAll();
+    // or members from earlier tests would leak slots into this one. Through
+    // the shared store the app (and the background pass) uses: a separate
+    // instance would leave the shared one reading a pre-wipe epoch from its
+    // cached journal view, and the pass's epoch fence would then refuse its
+    // own snapshot.
+    await ArticleRecordStore.of(Hive.box('feeds')).wipeAll();
     await Hive.box('settings').put('syncBackground', false);
     await Hive.box('settings').put('offlineCacheLimit', 50);
     server = await _FeedServer.start();
