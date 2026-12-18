@@ -1,0 +1,11 @@
+# 20x repeats on feat/indexed-storage at c9abee1 (host, default CPUs), 2026-12-12
+test/indexed_backend_identity_test.dart: 20/20
+test/indexed_migration_test.dart: 20/20
+test/indexed_worker_reliability_test.dart: 20/20
+test/storage_contract_test.dart: 20/20
+test/restore_transaction_test.dart: 20/20
+test/journal_visibility_test.dart: 20/20
+test/journal_recovery_test.dart: 20/20
+test/storage_owner_test.dart: 20/20
+test/background_publish_owner_test.dart: 20/20
+test/anchored_feed_list_test.dart: 20/20

@@ -1,0 +1,70 @@
+{
+ "variant": "journal",
+ "records": 5000,
+ "mode": "flutter test (host VM, JIT)",
+ "rss_process_start": 142503936,
+ "seed_us": 1514641,
+ "disk_bytes": 105381633,
+ "fsync_probe_median_us": 859,
+ "first_page_us": 833617,
+ "first_page_ui_stall_us": 55990,
+ "rss_after_first_page_delta": 380542976,
+ "all_metadata_us": 26167,
+ "all_metadata_ui_stall_us": 24827,
+ "rss_after_all_metadata_delta": 379252736,
+ "all_with_bodies_us": 25075,
+ "all_with_bodies_ui_stall_us": 25124,
+ "rss_after_all_with_bodies_delta": 380403712,
+ "cold_lookup_us": 737269,
+ "warm_meta": {
+  "n": 200,
+  "median_us": 302,
+  "p95_us": 496,
+  "p99_us": 690,
+  "max_us": 1744,
+  "iqr_us": 63
+ },
+ "body": {
+  "n": 50,
+  "median_us": 250,
+  "p95_us": 287,
+  "p99_us": 406,
+  "max_us": 406,
+  "iqr_us": 23
+ },
+ "update_meta": {
+  "n": 50,
+  "median_us": 1186,
+  "p95_us": 1589,
+  "p99_us": 5918,
+  "max_us": 5918,
+  "iqr_us": 262
+ },
+ "update_meta_ui_stall": {
+  "n": 50,
+  "median_us": 1193,
+  "p95_us": 1546,
+  "p99_us": 2091,
+  "max_us": 2091,
+  "iqr_us": 216
+ },
+ "update_body": {
+  "n": 20,
+  "median_us": 1599,
+  "p95_us": 1986,
+  "p99_us": 2142,
+  "max_us": 2142,
+  "iqr_us": 247
+ },
+ "batch20": {
+  "n": 10,
+  "median_us": 1557,
+  "p95_us": 1721,
+  "p99_us": 1721,
+  "max_us": 1721,
+  "iqr_us": 109
+ },
+ "rss_steady": 696602624,
+ "rss_steady_delta": 541700096,
+ "max_rss": 762421248
+}

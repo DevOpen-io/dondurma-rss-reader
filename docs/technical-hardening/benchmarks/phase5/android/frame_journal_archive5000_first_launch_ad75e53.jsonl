@@ -1,0 +1,16 @@
+{"am_start":"TotalTime: 1954"}
+{"files":{}}
+{"first_frame_ms":978}
+{"list_usable_ms":1262}
+{"startup_frames":{"frames":112,"build_p50_us":425,"build_p90_us":796,"build_p99_us":3001,"build_max_us":12507,"build_over_budget":0,"raster_p50_us":16630,"raster_p90_us":18041,"raster_max_us":204728,"raster_over_budget":50,"total_p50_us":18874,"total_p90_us":26994,"total_max_us":238824}}
+{"list_extent_px":6086}
+{"scrolled_px":315598}
+{"list_extent_after_px":139480}
+{"rss_after_scroll_bytes":445816832}
+{"max_rss_bytes":599502848}
+{"scroll_frames":{"frames":4993,"build_p50_us":570,"build_p90_us":1160,"build_p99_us":3952,"build_max_us":370250,"build_over_budget":18,"raster_p50_us":11550,"raster_p90_us":13464,"raster_max_us":76165,"raster_over_budget":151,"total_p50_us":12790,"total_p90_us":14766,"total_max_us":670110}}
+{"scroll_worst_frames":[{"total_us":670110,"build_us":176757,"raster_us":5041,"vsync_overhead_us":488184,"at_ms":65707,"after_mark":"extent 7113","mark_to_frame_ms":26},{"total_us":572196,"build_us":174690,"raster_us":5415,"vsync_overhead_us":392023,"at_ms":46357,"after_mark":"extent 7113","mark_to_frame_ms":25},{"total_us":423172,"build_us":112980,"raster_us":4812,"vsync_overhead_us":305256,"at_ms":33007,"after_mark":"extent 7113","mark_to_frame_ms":28},{"total_us":375282,"build_us":370250,"raster_us":4747,"vsync_overhead_us":155,"at_ms":65690,"after_mark":"extent 7113","mark_to_frame_ms":9},{"total_us":358135,"build_us":123835,"raster_us":5978,"vsync_overhead_us":228248,"at_ms":19073,"after_mark":"extent 7113","mark_to_frame_ms":25}]}
+{"offline_article_first_frame_ms":11}
+{"offline_article_frames":{"frames":25,"build_p50_us":455,"build_p90_us":1527,"build_p99_us":10769,"build_max_us":10769,"build_over_budget":0,"raster_p50_us":15173,"raster_p90_us":18034,"raster_max_us":20990,"raster_over_budget":6,"total_p50_us":16155,"total_p90_us":20330,"total_max_us":24150}}
+{"article_first_frame_ms":14}
+{"article_frames":{"frames":25,"build_p50_us":468,"build_p90_us":821,"build_p99_us":3107,"build_max_us":3107,"build_over_budget":0,"raster_p50_us":15087,"raster_p90_us":16784,"raster_max_us":18555,"raster_over_budget":3,"total_p50_us":16088,"total_p90_us":18829,"total_max_us":19476}}

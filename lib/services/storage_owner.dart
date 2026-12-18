@@ -64,6 +64,20 @@ abstract final class StorageOwner {
     }
   }
 
+  /// The UI isolate is going away (app detached): its last writes
+  /// ([flush]) land while it still owns the boxes, and only then does it
+  /// let go — a background task opening them meanwhile would write beside
+  /// those writes (TH-025). A failing flush still lets go.
+  static Future<void> releaseUiAfter(Future<void> Function() flush) async {
+    try {
+      await flush();
+    } catch (e) {
+      debugPrint('[storage] last writes before release failed: $e');
+    } finally {
+      releaseUi();
+    }
+  }
+
   /// The UI isolate is going away (app detached).
   static void releaseUi() {
     IsolateNameServer.removePortNameMapping(uiName);
@@ -74,6 +88,13 @@ abstract final class StorageOwner {
   static Future<void> _onUiMessage(Object? message) async {
     if (message is! SendPort) return;
     message.send('ack');
+    // A task that waited too long for this ack dropped our name (and
+    // skipped its pass): announce again, or its next pass would run beside
+    // this isolate (TH-026).
+    final port = _uiPort;
+    if (port != null && IsolateNameServer.lookupPortByName(uiName) == null) {
+      IsolateNameServer.registerPortWithName(port.sendPort, uiName);
+    }
     try {
       await onBackgroundTick?.call();
     } catch (e) {
@@ -82,9 +103,14 @@ abstract final class StorageOwner {
     message.send('done');
   }
 
-  /// Called by the background task first. True when the app's UI isolate
-  /// took the pass (and has run it); false when the task must run it — no
-  /// app, or a name left by a UI isolate that died, which is then dropped.
+  /// Called by the background task first. False when the task must run the
+  /// pass itself: no app. True when it must not: the app's UI isolate took
+  /// the pass (and has run it) — or did not answer in time. A live app too
+  /// busy to answer and a dead one leaving its name behind look the same
+  /// from here, so the pass is skipped rather than run beside a live app
+  /// (two isolates writing the same boxes corrupt them, TH-026); the name
+  /// is dropped, a live app announces itself again when it gets to the
+  /// request, and a dead one costs this single pass.
   static Future<bool> handOffToUi({
     Duration ackTimeout = const Duration(seconds: 3),
     Duration passTimeout = const Duration(minutes: 8),
@@ -101,7 +127,8 @@ abstract final class StorageOwner {
       );
       if (!acked) {
         IsolateNameServer.removePortNameMapping(uiName);
-        return false;
+        debugPrint('[storage] the app did not answer: pass skipped');
+        return true;
       }
       debugPrint('[storage] background pass handed to the app');
       await replies.moveNext().timeout(passTimeout, onTimeout: () => false);

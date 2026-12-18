@@ -239,7 +239,7 @@ class _FeedListItemState extends State<FeedListItem>
         ),
         unmetered: feedProvider.unmetered,
         status: feedProvider.articleStatus(widget.item),
-        statusLoaded: feedProvider.articleStatusesLoaded,
+        statusLoaded: feedProvider.articleStatusSettled(widget.item),
       ),
       builder: (context, state, child) {
         final bool isBookmarked = state.isBookmarked;

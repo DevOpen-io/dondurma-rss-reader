@@ -6,6 +6,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:provider/provider.dart';
 
 import 'package:ice_cream_rss_reader/l10n/app_localizations.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
 import 'package:ice_cream_rss_reader/providers/subscription_provider.dart';
@@ -33,6 +34,7 @@ void main() {
   setUp(() async {
     // Isolate each test — providers reload whatever prior tests persisted.
     await Hive.box('feeds').clear();
+    await clearListSnapshot(Hive.box('feeds'));
     subs = SubscriptionProvider();
     await subs.addFeed('https://x.com/f', 'X Feed', 'Cat');
   });

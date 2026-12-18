@@ -391,4 +391,87 @@ void main() {
     final reader = FeedBackoff()..loadSlots(box);
     expect(reader.isBackedOff('https://a.test/rss', now), isTrue);
   });
+
+  group('host buckets', () {
+    test('independent subdomains, ports and schemes cool separately', () {
+      final b = FeedBackoff();
+      b.recordFailure('https://example.com/feed', rateLimit(), now);
+      expect(b.isBackedOff('https://www.example.com/other', now), isTrue);
+      expect(b.isBackedOff('https://blog.example.com/feed', now), isFalse);
+      expect(b.isBackedOff('https://example.com:8443/feed', now), isFalse);
+      expect(b.isBackedOff('http://example.com/feed', now), isFalse);
+    });
+
+    test('IPv4 and IPv6 literals cool per address and port', () {
+      final b = FeedBackoff();
+      b.recordFailure('http://192.168.1.10:8080/rss', rateLimit(), now);
+      b.recordFailure('http://[::1]:8080/rss', rateLimit(), now);
+      expect(b.isBackedOff('http://192.168.1.10:8080/other', now), isTrue);
+      expect(b.isBackedOff('http://192.168.1.10/rss', now), isFalse);
+      expect(b.isBackedOff('http://192.168.1.11:8080/rss', now), isFalse);
+      expect(b.isBackedOff('http://[::1]:8080/other', now), isTrue);
+      expect(b.isBackedOff('http://[::1]/rss', now), isFalse);
+      // `::1:80` + default port must not collide with `::1` port 8080.
+      expect(b.isBackedOff('http://[::1:80]:80/rss', now), isFalse);
+    });
+
+    test('host cooldowns persisted under today\'s key shapes are honored', () {
+      // Literal on-disk shape — pins the persisted key format so a change
+      // to hostKey cannot silently orphan cooldowns written by an older
+      // build (that would weaken rate-limit protection after an update).
+      final until = now.add(const Duration(hours: 1)).millisecondsSinceEpoch;
+      final since = now.millisecondsSinceEpoch;
+      final b = FeedBackoff()
+        ..load({
+          'feeds': <String, dynamic>{},
+          'hosts': {
+            'reddit.com:443': {'u': until, 's': since, 'm': true},
+            '::1:8080': {'u': until, 's': since},
+            '192.168.1.10:8080': {'u': until, 's': since},
+          },
+          'cleared': <String, dynamic>{},
+        });
+      expect(b.isBackedOff('https://www.reddit.com/r/a/.rss', now), isTrue);
+      expect(b.isBackedOff('https://reddit.com/r/b/.rss', now), isTrue);
+      expect(b.isMandatedBackedOff('https://www.reddit.com/x', now), isTrue);
+      expect(b.isBackedOff('http://[::1]:8080/rss', now), isTrue);
+      expect(b.isBackedOff('http://192.168.1.10:8080/rss', now), isTrue);
+      expect(b.isBackedOff('http://192.168.1.10:8081/rss', now), isFalse);
+      // A round trip writes the same keys back.
+      expect(
+        (b.snapshot()['hosts'] as Map).keys,
+        unorderedEquals(['reddit.com:443', '::1:8080', '192.168.1.10:8080']),
+      );
+    });
+
+    test('a 429 answered at a learned redirect target cools that host too', () {
+      final b = FeedBackoff();
+      b.recordFailure(
+        'http://a.test/feed',
+        rateLimit(),
+        now,
+        fetchUrl: 'https://b.test/feed',
+      );
+      // The subscription's own feed and host keep their cooldown…
+      expect(b.isBackedOff('http://a.test/feed', now), isTrue);
+      expect(b.isBackedOff('http://a.test/other', now), isTrue);
+      // …and the host that actually answered is cooled for its siblings.
+      expect(b.isBackedOff('https://b.test/sibling', now), isTrue);
+      expect(b.isBackedOff('https://c.test/feed', now), isFalse);
+    });
+
+    test('a cooled redirect target holds back feeds fetched through it', () {
+      final b = FeedBackoff();
+      b.recordFailure('https://b.test/article', rateLimit(), now);
+      expect(b.isBackedOff('http://a.test/feed', now), isFalse);
+      expect(
+        b.isBackedOff(
+          'http://a.test/feed',
+          now,
+          fetchUrl: 'https://b.test/feed',
+        ),
+        isTrue,
+      );
+    });
+  });
 }

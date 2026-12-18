@@ -12,6 +12,9 @@ import '../providers/bookmark_provider.dart';
 import '../providers/feed_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
+import '../services/image_cache_service.dart';
+import '../services/restore_journal.dart';
+import 'restore_recovery_screen.dart';
 import '../services/app_backup.dart';
 import '../services/app_reset_service.dart';
 import '../services/lifecycle_gate.dart';
@@ -615,11 +618,15 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: l10n.clearCacheDesc,
                 iconColor: theme.colorScheme.error,
                 onTap: () async {
-                  await context.read<FeedProvider>().clearCache();
+                  final cleared = await context
+                      .read<FeedProvider>()
+                      .clearCache();
                   if (context.mounted) {
                     showAppToast(
-                      l10n.cacheClearedSuccess,
-                      type: AppToastType.success,
+                      cleared
+                          ? l10n.cacheClearedSuccess
+                          : l10n.cacheClearFailed,
+                      type: cleared ? AppToastType.success : AppToastType.error,
                     );
                   }
                 },
@@ -1073,19 +1080,28 @@ class SettingsScreen extends StatelessWidget {
 
               // One journaled reset: the intent is durable before anything
               // is deleted, and an interrupted reset finishes at next start.
-              feeds.discardStateForReset();
-              final bool wiped = await AppResetService.run(
+              // In-memory state is dropped only once it is durable.
+              final outcome = await AppResetService.start(
                 LifecycleGate.current,
                 AppResetService.appStages(
                   feedStorage: feeds.wipeStorageForReset,
                 ),
+                onStarted: feeds.discardStateForReset,
               );
+              if (outcome == ResetOutcome.notStarted) {
+                // Nothing was deleted: keep every provider as it is.
+                showAppToast(
+                  l10n.factoryResetNotStarted,
+                  type: AppToastType.error,
+                );
+                return;
+              }
               // Storage is empty now; providers reload their memory state.
               await bookmarks.factoryReset();
               subs.reloadAfterReset();
               feeds.finishReset();
               await settings.factoryReset();
-              if (!wiped) {
+              if (outcome == ResetOutcome.pending) {
                 // The sidecar wipe failed — durable claims may persist
                 // until the next reconcile. Say so instead of claiming a
                 // clean erase (#40).
@@ -1108,6 +1124,8 @@ class SettingsScreen extends StatelessWidget {
                       defaultTargetPlatform == TargetPlatform.macOS)) {
                 unawaited(WebViewCookieManager().clearCookies());
               }
+              // App-owned image caches remember what was read (#40).
+              if (!kIsWeb) unawaited(clearImageCaches());
 
               router.go('/onboarding');
             },
@@ -1130,7 +1148,12 @@ class SettingsScreen extends StatelessWidget {
 Future<void> _restoreBackup(BuildContext context) async {
   final l10n = AppLocalizations.of(context);
   void problem(BackupProblem problem) => showAppToast(
-    problem == BackupProblem.tooNew ? l10n.backupTooNew : l10n.backupInvalid,
+    switch (problem) {
+      BackupProblem.tooNew => l10n.backupTooNew,
+      BackupProblem.unreadable => l10n.backupUnreadable,
+      BackupProblem.tooLarge => l10n.backupTooLarge,
+      BackupProblem.notABackup => l10n.backupInvalid,
+    },
     type: AppToastType.error,
   );
   final String? json;
@@ -1164,6 +1187,28 @@ Future<void> _restoreBackup(BuildContext context) async {
     ),
   );
   if (confirmed != true || !context.mounted) return;
+  // Nothing else may write while the restore runs: its rollback would
+  // erase it (Phase 4 B.3). A modal that cannot be dismissed blocks the UI.
+  final navigator = Navigator.of(context);
+  unawaited(
+    showAdaptiveSheet<void>(
+      context,
+      PopScope(
+        canPop: false,
+        child: ActionSheet(
+          content: Row(
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 20),
+              Expanded(child: Text(l10n.restoreInProgress)),
+            ],
+          ),
+          actions: const [],
+        ),
+      ),
+      dismissible: false,
+    ),
+  );
   final RestoreSummary summary;
   try {
     summary = await restoreAppBackup(
@@ -1173,9 +1218,15 @@ Future<void> _restoreBackup(BuildContext context) async {
       bookmarks: context.read<BookmarkProvider>(),
       feed: context.read<FeedProvider>(),
     );
+  } on RestoreUnresolved {
+    // Half-restored boxes the rollback could not undo: stop writing them.
+    showRestoreRecovery(RestoreRecovery.failed);
+    return;
   } catch (_) {
+    navigator.pop();
     return showAppToast(l10n.restoreFailed, type: AppToastType.error);
   }
+  navigator.pop();
   // The backup may have switched the language.
   final done = context.mounted ? AppLocalizations.of(context) : l10n;
   showAppToast(

@@ -42,8 +42,11 @@ class ArticleStatus {
     required this.savedAt,
   });
 
-  factory ArticleStatus.fromRecord(ArticleRecord r) {
-    final hasBody = !r.tombstoned && (r.body?.isNotEmpty ?? false);
+  /// [hasStoredBody]: whether a body is stored, for a record listed without
+  /// its body (the indexed archive lists metadata only).
+  factory ArticleStatus.fromRecord(ArticleRecord r, {bool? hasStoredBody}) {
+    final hasBody =
+        !r.tombstoned && (hasStoredBody ?? (r.body?.isNotEmpty ?? false));
     // Body work only exists when there is a link to extract; otherwise the
     // RSS body already is the final state (mirrors _hasDueWork).
     final bodyDue = r.bodyState != MediaState.ready && r.link.isNotEmpty;
@@ -275,7 +278,10 @@ Future<Map<ArticleRef, ArticleStatus>> listArticleStatuses(
         record = record.copyWith(media: m);
       }
     }
-    map[ref] = ArticleStatus.fromRecord(record);
+    map[ref] = ArticleStatus.fromRecord(
+      record,
+      hasStoredBody: gc.withBody.contains(ref),
+    );
   }
   return map;
 }

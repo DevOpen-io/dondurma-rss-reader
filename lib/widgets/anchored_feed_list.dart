@@ -169,6 +169,32 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
         }
       }
     }
+    // Nothing changed up to the current center and the visible anchor
+    // (a page appended below, rows changed further down): keep the center
+    // and the offset as they are. Re-centering moved every child's index;
+    // the sliver then refilled the vacated indexes, building a screenful
+    // of far rows it dropped again — the longest frame of a page load
+    // (Phase 5 H).
+    final oldCenter = _centerId == null ? null : _indexes[_centerId];
+    final anchorIndex = anchor == null ? null : _indexes[anchor];
+    // Only when the rows changed: with the same IDs (text scale, new
+    // titles, row heights) the anchor is re-centered as before.
+    if (oldCenter != null &&
+        anchorIndex != null &&
+        !listEquals(oldWidget.rowIds, widget.rowIds)) {
+      final through = math.max(oldCenter, anchorIndex) + 1;
+      final old = oldWidget.rowIds;
+      final now = widget.rowIds;
+      var same = through <= old.length && through <= now.length;
+      for (var i = 0; same && i < through; i++) {
+        same = old[i] == now[i];
+      }
+      if (same) {
+        _pendingPixels = null;
+        _dropStale(remaining);
+        return;
+      }
+    }
     _centerId = anchor ?? widget.rowIds.firstOrNull;
     // At the top show the new head. If every visible article disappeared,
     // retain the previous distance from the head; layout clamps it to bounds.
@@ -177,6 +203,10 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
         : overscroll > 0
         ? -overscroll
         : distanceFromTop;
+    _dropStale(remaining);
+  }
+
+  void _dropStale(Set<Object> remaining) {
     // Disposed offscreen rows get a fresh key when rebuilt; dropping them
     // keeps the map bounded by mounted rows instead of rows ever seen.
     _rowKeys.removeWhere(

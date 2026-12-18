@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart'
+    show Uint8List, debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -14,6 +17,8 @@ import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
 import '../utils/platform_caps.dart';
 import 'device_files.dart';
+import 'restore_coordinator.dart';
+import 'restore_journal.dart';
 
 /// The JSON document of a whole-app backup (#65): subscriptions with their
 /// folders, settings, bookmarks with the article as saved, and read marks.
@@ -22,9 +27,15 @@ import 'device_files.dart';
 abstract final class AppBackup {
   static const format = 'dondurma-backup';
   static const version = 1;
+
+  /// A picked file larger than this is refused before it is decoded. Far
+  /// above real backups (5000 bookmarks with 4 KB bodies are ~23 MB).
+  static const maxBytes = 128 << 20;
 }
 
-enum BackupProblem { notABackup, tooNew }
+/// [unreadable] and [tooLarge]: the file could not be read whole, so
+/// nothing can be said about its content (D-2).
+enum BackupProblem { notABackup, tooNew, unreadable, tooLarge }
 
 class BackupException implements Exception {
   const BackupException(this.problem);
@@ -69,9 +80,15 @@ String exportAppBackup({
 }
 
 /// Restores [json] on top of the current data: feeds, folders, bookmarks
-/// and read marks are added where missing, settings are replaced. The whole
-/// document is validated first; a [BackupException] leaves everything as it
-/// was.
+/// and read marks are added where missing, settings are replaced.
+///
+/// All or nothing: the whole document is validated first (a
+/// [BackupException] changes nothing), then the pre-restore state is
+/// journaled ([RestoreJournal]) before the first write. A step that fails
+/// rolls every box back to that state, reloads the providers from it and
+/// rethrows; process death mid-restore is rolled back at the next start.
+/// Side effects that would outlive a rollback — the restored bookmarks'
+/// durable records — start only after the commit.
 Future<RestoreSummary> restoreAppBackup(
   String json, {
   required SettingsProvider settings,
@@ -80,20 +97,114 @@ Future<RestoreSummary> restoreAppBackup(
   required FeedProvider feed,
 }) async {
   final backup = _parse(json);
-  await settings.restoreBackupValues(backup.settings);
-  await subscriptions.restoreFolders(
-    custom: backup.customCategories,
-    icons: backup.categoryIcons,
-    order: backup.categoryOrder,
+  return RestoreCoordinator.run(
+    quiesce: feed.quiesceForRestore,
+    body: () => _restore(
+      backup,
+      settings: settings,
+      subscriptions: subscriptions,
+      bookmarks: bookmarks,
+      feed: feed,
+    ),
   );
-  final feeds = await subscriptions.importFeeds(backup.subscriptions);
-  final added = bookmarks.restoreBookmarks(backup.bookmarks);
-  for (final (item, tags) in backup.bookmarkTags) {
-    if (bookmarks.tagsOf(item).isEmpty) await bookmarks.setTags(item, tags);
+}
+
+Future<RestoreSummary> _restore(
+  _Backup backup, {
+  required SettingsProvider settings,
+  required SubscriptionProvider subscriptions,
+  required BookmarkProvider bookmarks,
+  required FeedProvider feed,
+}) async {
+  // Durable before the first write; when it cannot be written nothing
+  // changed.
+  await RestoreJournal.begin();
+  final committed = Completer<bool>();
+  try {
+    await _restoreStep(RestoreStep.folders);
+    await subscriptions.restoreFolders(
+      custom: backup.customCategories,
+      icons: backup.categoryIcons,
+      order: backup.categoryOrder,
+    );
+    await _restoreStep(RestoreStep.subscriptions);
+    final feeds = await subscriptions.importFeeds(backup.subscriptions);
+    await _restoreStep(RestoreStep.bookmarks);
+    final added = await bookmarks.restoreBookmarks(
+      backup.bookmarks,
+      registerAfter: committed.future,
+    );
+    await _restoreStep(RestoreStep.tags);
+    for (final (item, tags) in backup.bookmarkTags) {
+      if (bookmarks.tagsOf(item).isEmpty) await bookmarks.setTags(item, tags);
+    }
+    await _restoreStep(RestoreStep.readState);
+    feed.restoreReadRefs(backup.readItems);
+    await feed.flushReadStates();
+    // Settings last: restored bookmarks register under them (full text
+    // follows `autoFullText`).
+    await _restoreStep(RestoreStep.settings);
+    await settings.restoreBackupValues(backup.settings);
+    await _restoreStep(RestoreStep.commit);
+    await RestoreJournal.commit();
+    committed.complete(true);
+    return (feeds: feeds, bookmarks: added);
+  } catch (error) {
+    if (!committed.isCompleted) committed.complete(false);
+    if (debugSimulateCrashOnRestoreFailure) rethrow;
+    var rolledBack = false;
+    for (var attempt = 0; attempt < 2 && !rolledBack; attempt++) {
+      try {
+        await RestoreJournal.rollback();
+        rolledBack = true;
+      } catch (_) {
+        debugPrint('Restore rollback failed (attempt ${attempt + 1})');
+      }
+    }
+    // Memory follows storage: whatever the boxes hold now.
+    settings.reloadFromStorage();
+    subscriptions.reloadFromStorage();
+    bookmarks.reloadFromStorage();
+    feed.reloadReadStateFromStorage();
+    // Half-restored boxes with a record still present: the app must not go
+    // on writing them — a later rollback would erase those writes.
+    if (!rolledBack) throw const RestoreUnresolved();
+    rethrow;
   }
-  feed.restoreReadRefs(backup.readItems);
-  await feed.flushReadStates();
-  return (feeds: feeds, bookmarks: added);
+}
+
+/// A failed restore whose rollback failed too: the boxes are half restored
+/// and the record stays. The app must stop writing and resolve it
+/// (RestoreJournal.recover) before going on.
+class RestoreUnresolved implements Exception {
+  const RestoreUnresolved();
+  @override
+  String toString() => 'RestoreUnresolved';
+}
+
+/// Persistence boundaries of [restoreAppBackup], for fault injection.
+enum RestoreStep {
+  folders,
+  subscriptions,
+  bookmarks,
+  tags,
+  readState,
+  settings,
+  commit,
+}
+
+/// Test seam: runs before each [RestoreStep]; throwing there fails the
+/// restore at that boundary.
+@visibleForTesting
+Future<void> Function(RestoreStep step)? debugRestoreStepHook;
+
+/// Test seam: a failure skips the in-process rollback, leaving the journal
+/// and half-written boxes exactly as process death would.
+@visibleForTesting
+bool debugSimulateCrashOnRestoreFailure = false;
+
+Future<void> _restoreStep(RestoreStep step) async {
+  await debugRestoreStepHook?.call(step);
 }
 
 /// Throws the [BackupException] a restore of [json] would, without
@@ -243,10 +354,25 @@ Future<bool?> saveBackupFile(
 /// Lets the user pick a backup file and returns its text, or null when they
 /// cancel.
 Future<String?> pickBackupFile() async {
-  final file = await openFile(acceptedTypeGroups: [_backupTypeGroup]);
-  // Not `readAsString`: for the bytes the Android picker returns it decodes
-  // Latin-1 whatever encoding it is given.
-  return file == null ? null : utf8.decode(await file.readAsBytes());
+  final Uint8List? bytes;
+  try {
+    bytes = await DeviceFiles.pick(
+      _backupTypeGroup,
+      maxBytes: AppBackup.maxBytes,
+    );
+  } on DeviceFileException catch (e) {
+    throw BackupException(switch (e.problem) {
+      DeviceFileProblem.tooLarge => BackupProblem.tooLarge,
+      DeviceFileProblem.unreadable => BackupProblem.unreadable,
+    });
+  }
+  if (bytes == null) return null;
+  // Not `readAsString`-style Latin-1: backups are UTF-8.
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    throw const BackupException(BackupProblem.notABackup);
+  }
 }
 
 // Messengers and mail apps often label a saved .json as plain text or

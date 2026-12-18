@@ -1,0 +1,14 @@
+{
+ "records": 10000,
+ "modified_in_log": 0,
+ "source_bytes": 213955582,
+ "peak_directory_bytes_sampled": 480798662,
+ "database_bytes": 234975232,
+ "migrate_with_verification_us": 5440398,
+ "ui_stall_us": 3292,
+ "rss_before": 202838016,
+ "max_rss_before": 202178560,
+ "max_rss_after": 288014336,
+ "rss_after": 284880896,
+ "mode": "flutter test (host VM, JIT), phase=migrate"
+}

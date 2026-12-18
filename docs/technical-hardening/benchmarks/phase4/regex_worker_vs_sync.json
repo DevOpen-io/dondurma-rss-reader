@@ -1,0 +1,32 @@
+[
+ {
+  "language": "en",
+  "rule": "/^\\d+ (deals|offers)$/",
+  "articles": 10000,
+  "matches": 1000,
+  "sync_us": 2475,
+  "sync_ui_stall_us": 2788,
+  "worker_settle_us": 172262,
+  "worker_ui_stall_us": 15961
+ },
+ {
+  "language": "tr",
+  "rule": "/(fırsat)+ haberi/",
+  "articles": 10000,
+  "matches": 1000,
+  "sync_us": 131062,
+  "sync_ui_stall_us": 131102,
+  "worker_settle_us": 227207,
+  "worker_ui_stall_us": 10930
+ },
+ {
+  "language": "es",
+  "rule": "/ofertas? de \\w+/",
+  "articles": 10000,
+  "matches": 1000,
+  "sync_us": 15617,
+  "sync_ui_stall_us": 15661,
+  "worker_settle_us": 117134,
+  "worker_ui_stall_us": 11413
+ }
+]

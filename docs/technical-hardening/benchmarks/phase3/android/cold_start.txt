@@ -1,0 +1,19 @@
+# Before fix (feeds.hive grows per launch)
+run1 TotalTime: 1206 WaitTime: 1208 "first_frame_ms":364 "list_usable_ms":694 
+run2 TotalTime: 1262 WaitTime: 1268 "first_frame_ms":436 "list_usable_ms":757 
+run3 TotalTime: 1306 WaitTime: 1308 "first_frame_ms":463 "list_usable_ms":799 
+run4 TotalTime: 1370 WaitTime: 1374 "first_frame_ms":537 "list_usable_ms":858 
+run5 TotalTime: 1489 WaitTime: 1491 "first_frame_ms":593 "list_usable_ms":918 
+run6 TotalTime: 1530 WaitTime: 1532 "first_frame_ms":698 "list_usable_ms":1019 
+# Before fix, with file sizes
+launch 1 TotalTime 1633 list 1111 feeds.hive 60945060
+launch 2 TotalTime 1037 list 522 feeds.hive 5541181
+launch 3 TotalTime 1073 list 566 feeds.hive 11081588
+launch 4 TotalTime 1159 list 622 feeds.hive 16621995
+# After fix
+launch 1 TotalTime: 1260 list="list_usable_ms":627 feeds.hive=11081397
+launch 2 TotalTime: 1149 list="list_usable_ms":576 feeds.hive=11081555
+launch 3 TotalTime: 1119 list="list_usable_ms":587 feeds.hive=11081713
+launch 4 TotalTime: 1116 list="list_usable_ms":770 feeds.hive=11081871
+launch 5 TotalTime: 1161 list="list_usable_ms":920 feeds.hive=11082029
+launch 6 TotalTime: 1146 list="list_usable_ms":786 feeds.hive=11082187

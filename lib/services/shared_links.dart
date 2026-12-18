@@ -25,14 +25,19 @@ abstract final class SharedLinks {
 /// with it — without the punctuation that closes a sentence around it. A
 /// closing parenthesis stays when the address opened one.
 String? sharedUrl(String text) {
-  var url = RegExp(r'https?://[^\s<>"]+').firstMatch(text)?.group(0);
+  final url = RegExp(r'https?://[^\s<>"]+').firstMatch(text)?.group(0);
   if (url == null) return null;
-  while (url!.isNotEmpty) {
-    final last = url[url.length - 1];
-    final unbalanced =
-        last == ')' && '('.allMatches(url).length < ')'.allMatches(url).length;
+  // Counted once and kept current while trimming: recounting per trimmed
+  // mark was quadratic in what another app chose to share.
+  final opened = '('.allMatches(url).length;
+  var closed = ')'.allMatches(url).length;
+  var end = url.length;
+  while (end > 0) {
+    final last = url[end - 1];
+    final unbalanced = last == ')' && opened < closed;
     if (!'.,;:!?]'.contains(last) && !unbalanced) break;
-    url = url.substring(0, url.length - 1);
+    if (last == ')') closed--;
+    end--;
   }
-  return url;
+  return url.substring(0, end);
 }

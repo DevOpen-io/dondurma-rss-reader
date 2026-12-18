@@ -31,6 +31,8 @@ gradle.taskGraph.whenReady {
     }
 }
 
+val acceptanceBuild = project.findProperty("acceptance") == "true"
+
 android {
     namespace = "io.devopen.dondurma"
     compileSdk = flutter.compileSdkVersion
@@ -57,6 +59,16 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Phase 5 I: an isolated acceptance build (Gradle property
+        // acceptance=true) gets its own application id and label, so it
+        // installs beside — never over — an installed Dondurma, with its
+        // own data. Store builds never set it.
+        if (acceptanceBuild) {
+            applicationIdSuffix = ".acceptance"
+            manifestPlaceholders["appLabel"] = "Dondurma (test)"
+        } else {
+            manifestPlaceholders["appLabel"] = "Dondurma RSS Reader"
+        }
     }
 
     buildTypes {
@@ -85,4 +97,5 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    testImplementation("junit:junit:4.13.2")
 }

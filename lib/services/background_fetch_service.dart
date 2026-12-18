@@ -15,12 +15,14 @@ import 'feed_schedule.dart';
 import 'article_record_store.dart';
 import 'temp_cache_membership.dart';
 import 'feed_cache_policy.dart';
+import 'feed_fetch_metadata.dart';
 import 'feed_service.dart';
 import '../utils/async_semaphore.dart';
 import '../utils/host_pacer.dart';
 import 'full_text_extraction_service.dart';
 import 'app_lifecycle_gate.dart';
 import 'storage_owner.dart';
+import 'restore_journal.dart';
 import 'notification_delivery_policy.dart';
 import 'notification_service.dart';
 import 'observed_article_store.dart';
@@ -47,7 +49,15 @@ void callbackDispatcher() {
       ]);
       // This isolate's gate; an interrupted reset finishes before any read.
       await installAppLifecycleGate();
-      await runBgFetch();
+      // A restore journal means a restore is running in the app (a slow
+      // handoff can leave both alive) or was cut short: never roll it back
+      // from here, and never read its half-written boxes. The app's next
+      // start rolls an interrupted one back; this pass is simply skipped.
+      if (RestoreJournal.pending) {
+        debugPrint('[WM] restore pending — skipping this pass');
+      } else {
+        await runBgFetch();
+      }
     } catch (e) {
       debugPrint('[WM] task error: $e');
     } finally {
@@ -57,6 +67,27 @@ void callbackDispatcher() {
     // exponential backoff retry; the next periodic run will try again.
     return true;
   });
+}
+
+/// A publication of the background pass: refused once the app's UI
+/// isolate has appeared (it owns the boxes then). Checked again after the
+/// lifecycle gate is held — waiting for it can take as long as the app
+/// waits for this task to let go (both 10 s), and a write starting then
+/// would run beside the app's (TH-026).
+@visibleForTesting
+Future<bool> publishFromBackground(
+  LifecycleGate? gate,
+  LifecycleTicket? ticket,
+  Future<void> Function() action,
+) async {
+  if (StorageOwner.uiAppeared) return false;
+  var ran = false;
+  final published = await publishInEra(gate, ticket, () async {
+    if (StorageOwner.uiAppeared) return;
+    ran = true;
+    await action();
+  });
+  return published && ran;
 }
 
 /// Registers the periodic background fetch task. Idempotent — `keep` policy
@@ -90,10 +121,8 @@ Future<void> runBgFetch() async {
     }
     // The app opened mid-pass: it owns the boxes now, this pass writes
     // nothing more.
-    Future<bool> publish(Future<void> Function() action) async {
-      if (StorageOwner.uiAppeared) return false;
-      return publishInEra(gate, ticket, action);
-    }
+    Future<bool> publish(Future<void> Function() action) =>
+        publishFromBackground(gate, ticket, action);
 
     await Hive.initFlutter();
     await Future.wait([
@@ -171,15 +200,7 @@ Future<void> runBgFetch() async {
 
     // Fetch all feeds — at learned redirect URLs when the foreground learned
     // one, so background passes skip the 301 hop too.
-    final rawRedirects = feedsBox.get('feedRedirects');
-    final redirects = <String, String>{};
-    if (rawRedirects is String && rawRedirects.isNotEmpty) {
-      try {
-        for (final e in (jsonDecode(rawRedirects) as Map).entries) {
-          redirects[e.key.toString()] = e.value.toString();
-        }
-      } catch (_) {}
-    }
+    final redirects = FeedFetchMetadata.loadRedirects(feedsBox);
     // Shared cooldown policy — deadlines written by the foreground refresher
     // are honored here, and limits hit here are persisted back so the next
     // foreground pass does not re-hammer a rate-limited feed either.
@@ -187,16 +208,13 @@ Future<void> runBgFetch() async {
     final schedule = FeedSchedule()..loadSlots(feedsBox);
     final validators = <String, dynamic>{};
     try {
-      final rawValidators = feedsBox.get('feedValidators');
       // An older version's trimmed snapshot: fetch every feed in full once.
       final trimmedSnapshot = FeedCachePolicy.isTrimmedLegacySnapshot(
-        snapshot: feedsBox.get('cachedItemsJson'),
+        snapshot: readListSnapshot(feedsBox),
         wholeFeedMarker: feedsBox.get(wholeFeedSnapshotKey),
       );
-      if (!trimmedSnapshot &&
-          rawValidators is String &&
-          rawValidators.isNotEmpty) {
-        validators.addAll(jsonDecode(rawValidators) as Map<String, dynamic>);
+      if (!trimmedSnapshot) {
+        validators.addAll(FeedFetchMetadata.loadValidators(feedsBox));
       }
     } catch (_) {}
 
@@ -214,7 +232,11 @@ Future<void> runBgFetch() async {
         // A feed inside its cooldown, or whose own refresh interval is not
         // up (#68), keeps its durable articles — the merge only replaces
         // feeds with an authoritative fresh response anyway.
-        if (backoff.isBackedOff(sub.url, DateTime.now()) ||
+        if (backoff.isBackedOff(
+              sub.url,
+              DateTime.now(),
+              fetchUrl: redirects[sub.url],
+            ) ||
             !schedule.isDue(sub, DateTime.now())) {
           return (
             subscription: sub,
@@ -231,7 +253,11 @@ Future<void> runBgFetch() async {
           // Recheck after the queue wait: a same-host sibling may have
           // learned a 429 while this request waited its turn — a spacing
           // gap alone does not mean the previous request finished.
-          if (backoff.isBackedOff(sub.url, DateTime.now())) {
+          if (backoff.isBackedOff(
+            sub.url,
+            DateTime.now(),
+            fetchUrl: fetchUrl,
+          )) {
             return (
               subscription: sub,
               items: <FeedItem>[],
@@ -272,7 +298,7 @@ Future<void> runBgFetch() async {
           );
         } catch (e) {
           debugPrint('[BG] fetch failed for ${sub.url}: $e');
-          backoff.recordFailure(sub.url, e, DateTime.now());
+          backoff.recordFailure(sub.url, e, DateTime.now(), fetchUrl: fetchUrl);
           return (
             subscription: sub,
             items: <FeedItem>[],
@@ -287,7 +313,7 @@ Future<void> runBgFetch() async {
     );
     feedService.dispose();
     await publish(() async {
-      await feedsBox.put('feedValidators', jsonEncode(validators));
+      await FeedFetchMetadata.saveValidators(feedsBox, validators);
       await backoff.saveSlot(feedsBox, FeedBackoff.backgroundSlot);
       await schedule.saveSlot(
         feedsBox,
@@ -519,18 +545,15 @@ Future<List<FeedItem>?> _persistBgCache(
       return;
     }
     final maps = snapshot.map((e) => e.toJson()).toList();
-    await feedsBox.putAll({
-      'cachedItemsJson': jsonEncode(maps),
-      wholeFeedSnapshotKey: true,
-    });
+    await putListSnapshot(feedsBox, jsonEncode(maps));
     published = snapshot;
   });
   return published;
 }
 
 List<FeedItem> _readBgCache(Box feedsBox) {
-  final raw = feedsBox.get('cachedItemsJson');
-  if (raw is! String || raw.isEmpty) return const [];
+  final raw = readListSnapshot(feedsBox);
+  if (raw == null || raw.isEmpty) return const [];
   try {
     final decoded = jsonDecode(raw) as List<dynamic>;
     return decoded

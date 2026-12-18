@@ -1,0 +1,21 @@
+round 1: killed at 898 ms (active); MIGRATE_VERIFY ok
+round 2: killed at 530 ms (active); MIGRATE_VERIFY ok
+round 3: killed at 700 ms (active); MIGRATE_VERIFY ok
+round 4: killed at 449 ms (building); MIGRATE_VERIFY ok
+round 5: killed at 1245 ms (active); MIGRATE_VERIFY ok
+round 6: killed at 807 ms (active); MIGRATE_VERIFY ok
+round 7: killed at 1271 ms (active); MIGRATE_VERIFY ok
+round 8: killed at 559 ms (active); MIGRATE_VERIFY ok
+round 9: killed at 622 ms (active); MIGRATE_VERIFY ok
+round 10: killed at 300 ms (building); MIGRATE_VERIFY ok
+round 11: killed at 1261 ms (active); MIGRATE_VERIFY ok
+round 12: killed at 90 ms (building); MIGRATE_VERIFY ok
+round 13: killed at 1382 ms (active); MIGRATE_VERIFY ok
+round 14: killed at 526 ms (active); MIGRATE_VERIFY ok
+round 15: killed at 752 ms (active); MIGRATE_VERIFY ok
+round 16: killed at 826 ms (active); MIGRATE_VERIFY ok
+round 17: killed at 1374 ms (active); MIGRATE_VERIFY ok
+round 18: killed at 724 ms (active); MIGRATE_VERIFY ok
+round 19: killed at 1215 ms (active); MIGRATE_VERIFY ok
+round 20: killed at 611 ms (active); MIGRATE_VERIFY ok
+passed 20/20

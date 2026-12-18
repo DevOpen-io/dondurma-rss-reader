@@ -727,6 +727,12 @@ abstract class AppLocalizations {
   /// **'Cache cleared successfully.'**
   String get cacheClearedSuccess;
 
+  /// No description provided for @cacheClearFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t clear the whole cache. Please try again.'**
+  String get cacheClearFailed;
+
   /// No description provided for @syncBackground.
   ///
   /// In en, this message translates to:
@@ -834,6 +840,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This backup comes from a newer version of the app. Update the app first.'**
   String get backupTooNew;
+
+  /// No description provided for @backupUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'The file could not be read. Try picking it again.'**
+  String get backupUnreadable;
+
+  /// No description provided for @backupTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is too large to be a Dondurma backup.'**
+  String get backupTooLarge;
 
   /// No description provided for @restoreFailed.
   ///
@@ -1597,6 +1615,18 @@ abstract class AppLocalizations {
   /// **'Reset completed, but some offline data could not be erased. It will be cleaned up automatically later.'**
   String get factoryResetPartialError;
 
+  /// No description provided for @factoryResetNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start the reset. Nothing was deleted; try again.'**
+  String get factoryResetNotStarted;
+
+  /// No description provided for @lifecycleProtectionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage protection couldn\'t start. Refreshing and offline saving are paused until it recovers; your data is unchanged.'**
+  String get lifecycleProtectionUnavailable;
+
   /// No description provided for @articleStatusReadyInCache.
   ///
   /// In en, this message translates to:
@@ -1716,6 +1746,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Current text is only readable in this session; the persistent save failed'**
   String get articleSessionOnlyNote;
+
+  /// No description provided for @articleArchiveMigrating.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline library is being upgraded. Saved articles will appear when it finishes.'**
+  String get articleArchiveMigrating;
+
+  /// No description provided for @articleArchiveUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The offline library cannot be opened right now. Saved articles were not deleted.'**
+  String get articleArchiveUnavailable;
 
   /// No description provided for @browserMode.
   ///
@@ -2413,6 +2455,18 @@ abstract class AppLocalizations {
   /// **'This pattern is not valid.'**
   String get invalidKeywordRule;
 
+  /// No description provided for @keywordRuleInvalidStored.
+  ///
+  /// In en, this message translates to:
+  /// **'This rule can\'t be applied. Tap to edit it, or remove it.'**
+  String get keywordRuleInvalidStored;
+
+  /// No description provided for @keywordRuleTooSlow.
+  ///
+  /// In en, this message translates to:
+  /// **'This pattern took too long and is paused. Tap to simplify it, or remove it.'**
+  String get keywordRuleTooSlow;
+
   /// No description provided for @readKeywords.
   ///
   /// In en, this message translates to:
@@ -2748,6 +2802,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Changes the Dock icon while the app is open. Finder keeps the classic icon.'**
   String get appIconNoteMacos;
+
+  /// No description provided for @restoreRecoveryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A backup restore was interrupted'**
+  String get restoreRecoveryTitle;
+
+  /// No description provided for @restoreRecoveryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The app could not finish undoing an interrupted backup restore. Your data stays as it is and nothing is changed until this is resolved. If the device is low on storage, free some space, then try again.'**
+  String get restoreRecoveryFailed;
+
+  /// No description provided for @restoreRecoveryCorrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'The record needed to undo an interrupted backup restore is damaged. Your data may be partly restored. You can keep the data as it is now; the damaged record is set aside, not deleted.'**
+  String get restoreRecoveryCorrupted;
+
+  /// No description provided for @restoreRecoveryUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'An interrupted backup restore was recorded by a different version of the app, so this version cannot undo it. Update the app and try again, or keep the data as it is now; the record is set aside, not deleted.'**
+  String get restoreRecoveryUnsupported;
+
+  /// No description provided for @restoreRecoveryStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'The app\'s storage cannot be read right now. Nothing has been changed. Try again.'**
+  String get restoreRecoveryStorage;
+
+  /// No description provided for @restoreRecoveryRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get restoreRecoveryRetry;
+
+  /// No description provided for @restoreRecoveryKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep current data'**
+  String get restoreRecoveryKeep;
+
+  /// No description provided for @restoreRecoveryKeepConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your data as it is now? The interrupted restore will not be undone.'**
+  String get restoreRecoveryKeepConfirm;
+
+  /// No description provided for @restoreInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring backup…'**
+  String get restoreInProgress;
 }
 
 class _AppLocalizationsDelegate

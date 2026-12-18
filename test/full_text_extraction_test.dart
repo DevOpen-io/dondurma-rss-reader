@@ -726,6 +726,36 @@ void main() {
       expect(counts['/story'], 1);
     });
 
+    test('an oversized redirect answer is dropped mid-stream', () async {
+      // Any host can serve an /articles/ stub; its batchexecute answer must
+      // be capped like every other response, not buffered whole.
+      handlers['/rss/articles/CBMiBig'] = (request) {
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(stub('CBMiBig'));
+      };
+      var pushed = 0;
+      handlers[batchPath] = (request) async {
+        await request.drain<void>();
+        final chunk = List<int>.filled(1 << 20, 0x41);
+        try {
+          for (var i = 0; i < 64; i++) {
+            request.response.add(chunk);
+            await request.response.flush();
+            pushed += chunk.length;
+          }
+        } catch (_) {}
+      };
+
+      final result = await FullTextExtractionService.instance.extract(
+        url('/rss/articles/CBMiBig'),
+      );
+
+      expect(result.status, FullTextStatus.failed);
+      // The client stops reading at the cap; socket buffers let the server
+      // push a little more, never the whole 64 MiB.
+      expect(pushed, lessThan(32 << 20));
+    });
+
     test('a publisher page under /articles/ is extracted as itself', () async {
       // nature.com, ign.com: their own article paths start with /articles/.
       handlers['/articles/plain-story'] = (request) {

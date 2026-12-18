@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
@@ -198,11 +199,7 @@ void main() {
   test(
     'cache save requests made before the queued save starts join it',
     () async {
-      final writes = <Object?>[];
-      final sub = Hive.box(
-        'feeds',
-      ).watch(key: 'cachedItemsJson').listen((e) => writes.add(e.value));
-      addTearDown(sub.cancel);
+      final writesBefore = debugListSnapshotWrites;
       final first = feed.saveCachedItems();
       final second = feed.saveCachedItems();
       final third = feed.saveCachedItems();
@@ -210,7 +207,7 @@ void main() {
       await third;
       await feed.idle;
       await Future<void>.delayed(Duration.zero);
-      expect(writes, hasLength(1));
+      expect(debugListSnapshotWrites - writesBefore, 1);
     },
   );
 
@@ -279,7 +276,7 @@ void main() {
       timers.single.fire();
       expect(feed.items.single.id, 'fast');
       expect(feed.isLoading, isTrue);
-      expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+      expect(readListSnapshot(Hive.box('feeds')), isNull);
       b.complete('slow');
       await done;
       expect(feed.items.map((i) => i.id), containsAll(['fast', 'slow']));
@@ -334,7 +331,7 @@ void main() {
       expect(feed.isSyncing, isFalse);
       if (action == 'reset') expect(feed.hasLoadedOnce, isFalse);
       if (action != 'unsubscribe') {
-        expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+        expect(readListSnapshot(Hive.box('feeds')), isNull);
       }
     });
   }
@@ -396,7 +393,7 @@ void main() {
         b.complete('stale-b');
         await clearing;
         await done;
-        expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+        expect(readListSnapshot(Hive.box('feeds')), isNull);
       },
     );
   }

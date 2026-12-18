@@ -34,6 +34,7 @@ Dondurma RSS Reader belgeleri konu ve kullanım amacına göre düzenlenir. Proj
 | [Durable identity takibi](audits/durable-identity-followup.md) | Kaynak bazlı kimlik ve archive schema 2 kararları |
 | [Reset yayın protokolü denetimi](audits/reset-publication-protocol-audit.md) | Reset ile eşzamanlı yayınların çakışma analizi |
 | [Lifecycle coordinator Phase 1](audits/lifecycle-coordinator-phase1.md) | Native mutex, reset journal'ı ve ticket'lı yayın uygulaması |
+| [Teknik sağlamlaştırma — 2026-12](technical-hardening/README.md) | Baseline, bulgular, düzeltmeler, storage/güvenlik/platform/CI analizi ve benchmark'lar |
 
 Bu belgelerdeki commit, test sayısı, sürüm ve platform değerlendirmeleri kendi inceleme zamanlarına aittir.
 

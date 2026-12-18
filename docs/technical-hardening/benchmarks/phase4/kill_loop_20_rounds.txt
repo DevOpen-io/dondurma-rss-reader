@@ -1,0 +1,21 @@
+round 1: killed after 294 acks; VERIFY ok 294 acknowledged, 590 present
+round 2: killed after 760 acks; VERIFY ok 1054 acknowledged, 2110 present
+round 3: killed after 576 acks; VERIFY ok 1630 acknowledged, 3266 present
+round 4: killed after 140 acks; VERIFY ok 1770 acknowledged, 3546 present
+round 5: killed after 330 acks; VERIFY ok 2100 acknowledged, 4209 present
+round 6: killed after 288 acks; VERIFY ok 2388 acknowledged, 4790 present
+round 7: killed after 440 acks; VERIFY ok 2828 acknowledged, 5675 present
+round 8: killed after 419 acks; VERIFY ok 3247 acknowledged, 6515 present
+round 9: killed after 280 acks; VERIFY ok 3527 acknowledged, 7080 present
+round 10: killed after 104 acks; VERIFY ok 3631 acknowledged, 7293 present
+round 11: killed after 320 acks; VERIFY ok 3951 acknowledged, 7937 present
+round 12: killed after 391 acks; VERIFY ok 4342 acknowledged, 8720 present
+round 13: killed after 108 acks; VERIFY ok 4450 acknowledged, 8940 present
+round 14: killed after 170 acks; VERIFY ok 4620 acknowledged, 9282 present
+round 15: killed after 84 acks; VERIFY ok 4704 acknowledged, 9450 present
+round 16: killed after 116 acks; VERIFY ok 4820 acknowledged, 9686 present
+round 17: killed after 136 acks; VERIFY ok 4956 acknowledged, 9963 present
+round 18: killed after 162 acks; VERIFY ok 5118 acknowledged, 10290 present
+round 19: killed after 66 acks; VERIFY ok 5184 acknowledged, 10425 present
+round 20: killed after 304 acks; VERIFY ok 5488 acknowledged, 11033 present
+passed 20/20

@@ -357,6 +357,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheClearedSuccess => 'Cache cleared successfully.';
 
   @override
+  String get cacheClearFailed =>
+      'Couldn\'t clear the whole cache. Please try again.';
+
+  @override
   String get syncBackground => 'Automatic Sync';
 
   @override
@@ -416,6 +420,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get backupTooNew =>
       'This backup comes from a newer version of the app. Update the app first.';
+
+  @override
+  String get backupUnreadable =>
+      'The file could not be read. Try picking it again.';
+
+  @override
+  String get backupTooLarge =>
+      'This file is too large to be a Dondurma backup.';
 
   @override
   String get restoreFailed =>
@@ -850,6 +862,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Reset completed, but some offline data could not be erased. It will be cleaned up automatically later.';
 
   @override
+  String get factoryResetNotStarted =>
+      'Couldn\'t start the reset. Nothing was deleted; try again.';
+
+  @override
+  String get lifecycleProtectionUnavailable =>
+      'Storage protection couldn\'t start. Refreshing and offline saving are paused until it recovers; your data is unchanged.';
+
+  @override
   String get articleStatusReadyInCache => 'Ready in cache';
 
   @override
@@ -914,6 +934,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get articleSessionOnlyNote =>
       'Current text is only readable in this session; the persistent save failed';
+
+  @override
+  String get articleArchiveMigrating =>
+      'Offline library is being upgraded. Saved articles will appear when it finishes.';
+
+  @override
+  String get articleArchiveUnavailable =>
+      'The offline library cannot be opened right now. Saved articles were not deleted.';
 
   @override
   String get browserMode => 'Browser Mode';
@@ -1289,6 +1317,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get invalidKeywordRule => 'This pattern is not valid.';
 
   @override
+  String get keywordRuleInvalidStored =>
+      'This rule can\'t be applied. Tap to edit it, or remove it.';
+
+  @override
+  String get keywordRuleTooSlow =>
+      'This pattern took too long and is paused. Tap to simplify it, or remove it.';
+
+  @override
   String get readKeywords => 'Mark read automatically';
 
   @override
@@ -1466,4 +1502,36 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appIconNoteMacos =>
       'Changes the Dock icon while the app is open. Finder keeps the classic icon.';
+
+  @override
+  String get restoreRecoveryTitle => 'A backup restore was interrupted';
+
+  @override
+  String get restoreRecoveryFailed =>
+      'The app could not finish undoing an interrupted backup restore. Your data stays as it is and nothing is changed until this is resolved. If the device is low on storage, free some space, then try again.';
+
+  @override
+  String get restoreRecoveryCorrupted =>
+      'The record needed to undo an interrupted backup restore is damaged. Your data may be partly restored. You can keep the data as it is now; the damaged record is set aside, not deleted.';
+
+  @override
+  String get restoreRecoveryUnsupported =>
+      'An interrupted backup restore was recorded by a different version of the app, so this version cannot undo it. Update the app and try again, or keep the data as it is now; the record is set aside, not deleted.';
+
+  @override
+  String get restoreRecoveryStorage =>
+      'The app\'s storage cannot be read right now. Nothing has been changed. Try again.';
+
+  @override
+  String get restoreRecoveryRetry => 'Try again';
+
+  @override
+  String get restoreRecoveryKeep => 'Keep current data';
+
+  @override
+  String get restoreRecoveryKeepConfirm =>
+      'Keep your data as it is now? The interrupted restore will not be undone.';
+
+  @override
+  String get restoreInProgress => 'Restoring backup…';
 }

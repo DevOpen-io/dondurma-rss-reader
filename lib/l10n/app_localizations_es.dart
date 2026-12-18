@@ -360,6 +360,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get cacheClearedSuccess => 'Caché vaciada correctamente.';
 
   @override
+  String get cacheClearFailed =>
+      'No se pudo vaciar toda la caché. Inténtalo de nuevo.';
+
+  @override
   String get syncBackground => 'Sincronización automática';
 
   @override
@@ -422,6 +426,14 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get backupTooNew =>
       'Esta copia es de una versión más nueva de la app. Actualiza la app primero.';
+
+  @override
+  String get backupUnreadable =>
+      'No se pudo leer el archivo. Intenta elegirlo de nuevo.';
+
+  @override
+  String get backupTooLarge =>
+      'Este archivo es demasiado grande para ser una copia de seguridad de Dondurma.';
 
   @override
   String get restoreFailed =>
@@ -861,6 +873,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'El restablecimiento se completó, pero algunos datos sin conexión no se pudieron borrar. Se limpiarán automáticamente más tarde.';
 
   @override
+  String get factoryResetNotStarted =>
+      'No se pudo iniciar el restablecimiento. No se borró nada; inténtalo de nuevo.';
+
+  @override
+  String get lifecycleProtectionUnavailable =>
+      'No se pudo iniciar la protección del almacenamiento. La actualización y el guardado sin conexión están en pausa hasta que se recupere; tus datos no cambiaron.';
+
+  @override
   String get articleStatusReadyInCache => 'Listo en caché';
 
   @override
@@ -926,6 +946,14 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get articleSessionOnlyNote =>
       'El texto actual solo se puede leer en esta sesión; falló el guardado permanente';
+
+  @override
+  String get articleArchiveMigrating =>
+      'La biblioteca sin conexión se está actualizando. Los artículos guardados aparecerán al terminar.';
+
+  @override
+  String get articleArchiveUnavailable =>
+      'La biblioteca sin conexión no se puede abrir ahora. Los artículos guardados no se eliminaron.';
 
   @override
   String get browserMode => 'Modo de navegador';
@@ -1308,6 +1336,14 @@ class AppLocalizationsEs extends AppLocalizations {
   String get invalidKeywordRule => 'Este patrón no es válido.';
 
   @override
+  String get keywordRuleInvalidStored =>
+      'Esta regla no se puede aplicar. Tócala para editarla o elimínala.';
+
+  @override
+  String get keywordRuleTooSlow =>
+      'Este patrón tardó demasiado y está en pausa. Tócalo para simplificarlo o elimínalo.';
+
+  @override
   String get readKeywords => 'Marcar como leído automáticamente';
 
   @override
@@ -1486,4 +1522,37 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get appIconNoteMacos =>
       'Cambia el icono del Dock mientras la app está abierta. Finder mantiene el icono clásico.';
+
+  @override
+  String get restoreRecoveryTitle =>
+      'Se interrumpió la restauración de una copia';
+
+  @override
+  String get restoreRecoveryFailed =>
+      'La app no pudo terminar de deshacer una restauración interrumpida. Tus datos se mantienen como están y no se cambia nada hasta resolverlo. Si el dispositivo tiene poco espacio, libera algo y vuelve a intentarlo.';
+
+  @override
+  String get restoreRecoveryCorrupted =>
+      'El registro necesario para deshacer la restauración interrumpida está dañado. Puede que tus datos estén restaurados en parte. Puedes conservar los datos como están; el registro dañado se aparta, no se borra.';
+
+  @override
+  String get restoreRecoveryUnsupported =>
+      'La restauración interrumpida la registró otra versión de la app, y esta versión no puede deshacerla. Actualiza la app y vuelve a intentarlo, o conserva los datos como están; el registro se aparta, no se borra.';
+
+  @override
+  String get restoreRecoveryStorage =>
+      'No se puede leer el almacenamiento de la app ahora. No se ha cambiado nada. Vuelve a intentarlo.';
+
+  @override
+  String get restoreRecoveryRetry => 'Reintentar';
+
+  @override
+  String get restoreRecoveryKeep => 'Conservar los datos actuales';
+
+  @override
+  String get restoreRecoveryKeepConfirm =>
+      '¿Conservar tus datos como están ahora? La restauración interrumpida no se deshará.';
+
+  @override
+  String get restoreInProgress => 'Restaurando la copia…';
 }

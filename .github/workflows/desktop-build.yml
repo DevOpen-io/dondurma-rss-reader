@@ -9,6 +9,19 @@ on:
   push:
     branches: [main, 'feature/*']
   workflow_dispatch:
+    inputs:
+      runtime_acceptance:
+        description: >-
+          Release-binary runtime acceptance with SQLite on (Windows, macOS,
+          iOS Simulator); no signing, no uploads beyond run artifacts
+        type: boolean
+        default: false
+      repeat_timing_tests:
+        description: >-
+          Run the timing- and lock-sensitive tests 20 times each on Linux,
+          Windows and macOS runners (evidence only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,6 +85,20 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get --enforce-lockfile
+      # The archive journal (ADR-002) depends on platform file semantics:
+      # the kernel locks (exclusive, shared reader, writer gate), replacing
+      # a log another reader has open, and the free-space query.
+      - run: >-
+          flutter test test/article_archive_journal_test.dart
+          test/journal_visibility_test.dart test/journal_fold_test.dart
+          test/journal_maintenance_test.dart
+          test/membership_write_failure_test.dart
+      # The file lock's stale recovery: Windows refuses to delete a file a
+      # contender has open, which once left the guard stuck (every writer
+      # timed out). Runs on Windows only here; Linux runs it in analyze-test.
+      - run: >-
+          flutter test test/release_readiness_regression_test.dart
+          --plain-name "stale-lock recovery keeps 400 contending actions exclusive"
       - run: flutter build windows --release
       - name: Package portable ZIP
         shell: pwsh
@@ -95,9 +122,24 @@ jobs:
           cache: true
       - run: flutter config --enable-macos-desktop
       - run: flutter pub get --enforce-lockfile
+      # The archive journal (ADR-002) depends on platform file semantics:
+      # the kernel locks (exclusive, shared reader, writer gate), replacing
+      # a log another reader has open, and the free-space query.
+      - run: >-
+          flutter test test/article_archive_journal_test.dart
+          test/journal_visibility_test.dart test/journal_fold_test.dart
+          test/journal_maintenance_test.dart
+          test/membership_write_failure_test.dart
       # Unsigned debug-signed release build — artifact runs locally but is not
       # notarized. Signing/notarization secrets are a follow-up release task.
       - run: flutter build macos --release
+      # The privacy manifest must reach the built bundle (Phase 4 L).
+      - name: Privacy manifest is in the app bundle
+        run: |
+          manifest="build/macos/Build/Products/Release/Dondurma RSS Reader.app/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$manifest"
+          plutil -lint "$manifest"
+          plutil -p "$manifest"
       - name: Package .app artifact
         run: |
           cd "build/macos/Build/Products/Release"
@@ -109,3 +151,181 @@ jobs:
           name: dondurma-macos
           path: dondurma-macos.zip
           if-no-files-found: error
+
+  # Final acceptance (docs/technical-hardening/FINAL-ACCEPTANCE-TASK.md):
+  # the real release binaries on a throwaway VM — clean start, a second
+  # instance, Journal -> SQLite migration of seeded bookmarks, restart, file
+  # handle release, resources. Only on a manual dispatch with the input set.
+  runtime-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_acceptance
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get --enforce-lockfile
+      - name: SQLite storage, migration, worker and backup tests (flag on)
+        run: >-
+          flutter test --dart-define=DONDURMA_INDEXED_STORAGE=true
+          test/sqlite_platform_test.dart test/storage_contract_test.dart
+          test/indexed_migration_test.dart
+          test/indexed_backend_identity_test.dart
+          test/indexed_worker_lifecycle_test.dart
+          test/app_backup_file_test.dart test/keyword_rules_test.dart
+      - name: Release builds, Journal and SQLite, under a Unicode path
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Dondurma Çevrimdışı İ'
+          flutter build windows --release
+          Copy-Item -Recurse build\windows\x64\runner\Release "$root\journal"
+          flutter build windows --release --dart-define=DONDURMA_INDEXED_STORAGE=true
+          Copy-Item -Recurse build\windows\x64\runner\Release "$root\sqlite"
+          Get-ChildItem -Recurse "$root\sqlite" -Filter 'sqlite3*.dll' |
+            Format-Table FullName, Length
+          if (-not (Get-ChildItem -Recurse "$root\sqlite" -Filter 'sqlite3*.dll')) {
+            throw 'sqlite3.dll missing'
+          }
+      - run: python -m pip install psutil
+      - name: Runtime acceptance
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Dondurma Çevrimdışı İ'
+          python tool/ci/runtime_acceptance.py `
+            --journal "$root\journal\dondurma.exe" `
+            --sqlite "$root\sqlite\dondurma.exe" `
+            --out "$env:RUNNER_TEMP\ra"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-acceptance-windows
+          path: ${{ runner.temp }}/ra
+          if-no-files-found: warn
+
+  runtime-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_acceptance
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter pub get --enforce-lockfile
+      - name: SQLite storage, migration, worker and backup tests (flag on)
+        run: >-
+          flutter test --dart-define=DONDURMA_INDEXED_STORAGE=true
+          test/sqlite_platform_test.dart test/storage_contract_test.dart
+          test/indexed_migration_test.dart
+          test/indexed_backend_identity_test.dart
+          test/indexed_worker_lifecycle_test.dart
+          test/app_backup_file_test.dart test/keyword_rules_test.dart
+      - name: Release builds, Journal and SQLite
+        run: |
+          out="build/macos/Build/Products/Release/Dondurma RSS Reader.app"
+          flutter build macos --release
+          ditto "$out" "$RUNNER_TEMP/journal/Dondurma RSS Reader.app"
+          flutter build macos --release --dart-define=DONDURMA_INDEXED_STORAGE=true
+          ditto "$out" "$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
+      - name: 'Bundle: privacy manifest, system SQLite, sandbox'
+        run: |
+          app="$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
+          manifest="$app/Contents/Resources/PrivacyInfo.xcprivacy"
+          plutil -lint "$manifest"
+          plutil -p "$manifest"
+          if find "$app" -iname '*sqlite3*' | grep .; then
+            echo 'a bundled SQLite: the system one was expected'; exit 1
+          fi
+          codesign -d --entitlements - "$app" 2>&1 | grep -A1 app-sandbox
+          otool -L "$app/Contents/MacOS/Dondurma RSS Reader" | grep -i sqlite || true
+          sw_vers; sqlite3 --version
+      - run: python3 -m pip install --break-system-packages psutil
+      - name: Runtime acceptance
+        run: >-
+          python3 tool/ci/runtime_acceptance.py
+          --journal "$RUNNER_TEMP/journal/Dondurma RSS Reader.app"
+          --sqlite "$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
+          --out "$RUNNER_TEMP/ra"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-acceptance-macos
+          path: ${{ runner.temp }}/ra
+          if-no-files-found: warn
+
+  # The simulator runs debug builds only: this is a simulator, debug-mode
+  # check of start-up, SQLite activation with seeded bookmarks, background
+  # and foreground, and the privacy manifest — not a release or device run.
+  runtime-ios-simulator:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_acceptance
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: >-
+          flutter build ios --simulator --debug
+          --dart-define=DONDURMA_INDEXED_STORAGE=true
+      - name: Simulator run (prompt left unanswered first)
+        run: tool/ci/ios_simulator_acceptance.sh build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/ra"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-acceptance-ios-simulator
+          path: ${{ runner.temp }}/ra
+          if-no-files-found: warn
+
+  repeat-timing-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.repeat_timing_tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: 20 runs of each test (every run counted, none retried)
+        shell: bash
+        run: |
+          set -u
+          tests=(
+            "test/journal_visibility_test.dart|a stream of writers does not starve a reader"
+            "test/journal_fold_test.dart|a reader catches up a long unseen suffix exactly"
+            "test/journal_maintenance_test.dart|compaction without room is refused, retried only after more log, and no write is lost"
+            "test/release_readiness_regression_test.dart|stale-lock recovery keeps 400 contending actions exclusive"
+            "test/lifecycle_coordinator_test.dart|four real isolates serialize publication over the same storage path"
+            "test/read_rules_test.dart|mark-read rules mark matching articles"
+          )
+          failed=0
+          for t in "${tests[@]}"; do
+            file=${t%%|*}; name=${t#*|}; pass=0
+            for i in $(seq 20); do
+              if flutter test "$file" --plain-name "$name" > run.log 2>&1; then
+                pass=$((pass+1))
+              else
+                echo "::group::FAIL $file #$i"; tail -40 run.log; echo "::endgroup::"
+              fi
+            done
+            echo "$pass/20  $file :: $name" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ $pass -eq 20 ] || failed=1
+          done
+          exit $failed

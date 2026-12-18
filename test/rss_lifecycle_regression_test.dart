@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/models/refresh_progress.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
@@ -27,6 +28,7 @@ import 'package:ice_cream_rss_reader/services/observed_article_store.dart';
 import 'package:ice_cream_rss_reader/services/read_state.dart';
 import 'package:ice_cream_rss_reader/utils/host_pacer.dart';
 import 'package:ice_cream_rss_reader/services/storage_owner.dart';
+import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
 typedef RequestHandler = FutureOr<void> Function(HttpRequest request);
 
@@ -123,8 +125,15 @@ Future<void> _waitForRefresh(FeedProvider feed) async {
   if (feed.isSyncing) await _waitUntil(() => !feed.isSyncing);
 }
 
+/// The start-up refresh of a fresh provider has finished: it has synced
+/// (online) and is not syncing. [_waitForRefresh] guesses with a 20 ms
+/// pause, which returns before a refresh that starts later than that —
+/// under load it did (Phase 5 E).
+Future<void> _waitForStartupRefresh(FeedProvider feed) =>
+    _waitUntil(() => feed.lastSyncTime != null && !feed.isSyncing);
+
 List<FeedItem> _persistedItems() {
-  final raw = Hive.box('feeds').get('cachedItemsJson') as String?;
+  final raw = readListSnapshot(Hive.box('feeds'));
   if (raw == null) return [];
   return (jsonDecode(raw) as List<dynamic>)
       .map((entry) => FeedItem.fromJson(entry as Map<String, dynamic>))
@@ -194,6 +203,7 @@ void main() {
   setUp(() async {
     await Hive.box('settings').clear();
     await Hive.box('feeds').clear();
+    await clearListSnapshot(Hive.box('feeds'));
     await Hive.box('bookmarks').clear();
     // The durable record/seen sidecar lives outside the boxes — wipe it too,
     // or members from earlier tests would leak slots into this one.
@@ -738,6 +748,41 @@ void main() {
       providers.feed.dispose();
     },
   );
+
+  // Phase 4 D (TH-029): the reset generation was checked before the
+  // subscription write but not after the observation claim; a reset landing
+  // while the claim ran let the add write its errors and article cache into
+  // the wiped box.
+  test('a reset during a new subscription\'s claim leaves the wiped box '
+      'wiped', () async {
+    final url = server.url('/added-during-reset.xml');
+    server.handlers['/added-during-reset.xml'] = (request) =>
+        _respond200(request, _rss('Added', ['added-article']));
+    final subscriptions = SubscriptionProvider();
+    final settings = SettingsProvider();
+    final bookmarks = BookmarkProvider();
+    final observed = _PausingClaims(Hive.box('feeds'));
+    final feed = FeedProvider(observedArticleStore: observed);
+    feed.update(subscriptions, settings, bookmarks);
+    await _waitForRefresh(feed);
+
+    final adding = feed.addSubscriptionAndRefresh(url, 'Added', 'Test');
+    await observed.claiming.future;
+    expect(await feed.factoryReset(), isTrue);
+    final wiped = Map.of(Hive.box('feeds').toMap());
+    observed.release.complete();
+    final added = await adding;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(added, isFalse);
+    expect(
+      _persistedItems().map((i) => i.id),
+      isNot(contains('added-article')),
+    );
+    expect(Hive.box('feeds').get('feedErrors'), wiped['feedErrors']);
+    expect(feed.items.map((i) => i.id), isNot(contains('added-article')));
+    feed.dispose();
+  });
 
   test('an add without a name takes the feed\'s own title', () async {
     final url = server.url('/rss/index.xml');
@@ -1435,7 +1480,7 @@ void main() {
     test('the cache limit trims offline members, then every feed '
         'answers 304', () async {
       final first = _providers();
-      await _waitForRefresh(first.feed);
+      await _waitForStartupRefresh(first.feed);
       expect(slowShown(first.feed), slowIds);
       await first.feed.idle;
       final records = ArticleRecordStore.forBox(Hive.box('feeds'));
@@ -1452,7 +1497,7 @@ void main() {
       first.feed.dispose();
 
       final restarted = _providers();
-      await _waitForRefresh(restarted.feed);
+      await _waitForStartupRefresh(restarted.feed);
       expect(server.counts['/slow-feed.xml'], 2, reason: 'one 304');
       expect(slowShown(restarted.feed), slowIds);
       restarted.feed.dispose();
@@ -1475,14 +1520,14 @@ void main() {
           }),
         );
         final providers = _providers();
-        await _waitForRefresh(providers.feed);
+        await _waitForStartupRefresh(providers.feed);
         expect(slowShown(providers.feed), slowIds);
         await providers.feed.idle;
         providers.feed.dispose();
 
         // Healed once: the next start may use 304s again.
         final restarted = _providers();
-        await _waitForRefresh(restarted.feed);
+        await _waitForStartupRefresh(restarted.feed);
         expect(slowShown(restarted.feed), slowIds);
         expect(server.counts['/slow-feed.xml'], 2);
         restarted.feed.dispose();
@@ -1495,7 +1540,7 @@ void main() {
       expect(ids, containsAll([...slowIds, ...fastIds]));
 
       final providers = _providers();
-      await _waitForRefresh(providers.feed);
+      await _waitForStartupRefresh(providers.feed);
       expect(server.counts['/slow-feed.xml'], 2, reason: 'one 304');
       expect(slowShown(providers.feed), slowIds);
       providers.feed.dispose();
@@ -2132,7 +2177,7 @@ void main() {
       // Voided apply: no items, no snapshot, no validators — the wiped
       // box stays wiped.
       expect(providers.feed.items, isEmpty);
-      expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+      expect(readListSnapshot(Hive.box('feeds')), isNull);
       expect(Hive.box('feeds').get('feedValidators'), isNull);
       providers.feed.dispose();
     },
@@ -2166,7 +2211,7 @@ void main() {
       expect(await addFuture, isFalse);
       expect(providers.subscriptions.hasFeedUrl(url), isFalse);
       expect(providers.feed.items, isEmpty);
-      expect(Hive.box('feeds').get('cachedItemsJson'), isNull);
+      expect(readListSnapshot(Hive.box('feeds')), isNull);
       providers.feed.dispose();
     },
   );
@@ -2198,7 +2243,7 @@ void main() {
       recordStore: ArticleRecordStore.forBox(Hive.box('feeds')),
       mediaStore: ArticleMediaStore(),
       // Deterministic: no real network for extraction or media.
-      extractFullText: (_) async => null,
+      extractFullText: (_) async => const FullTextResult.failed(),
     );
 
     test('status map reports loaded only after the first read', () async {
@@ -2247,6 +2292,64 @@ void main() {
         feed.dispose();
       },
     );
+
+    // Web acceptance: right after a backup restore every restored row read
+    // "Could not save" until the records registered after the commit had
+    // landed and the status map had been read again.
+    for (final commits in [true, false]) {
+      test('a restored bookmark reads "could not save" only once settled '
+          '(restore ${commits ? 'commits' : 'rolls back'})', () async {
+        final prep = newPrep();
+        final providers = _providers(wire: false);
+        providers.feed.dispose();
+        final bookmarks = BookmarkProvider(preparation: prep);
+        final feed = FeedProvider(preparation: prep);
+        feed.update(providers.subscriptions, providers.settings, bookmarks);
+        void wire() =>
+            feed.update(providers.subscriptions, providers.settings, bookmarks);
+        bookmarks.addListener(wire);
+        await _waitUntil(() => feed.articleStatusesLoaded);
+
+        final restored = _item(server.url('/f.xml'), 'restored1');
+        bool couldNotSave() =>
+            bookmarks.isBookmarked(restored.id, feedUrl: restored.feedUrl) &&
+            feed.articleStatusSettled(restored) &&
+            feed.articleStatus(restored) == null;
+        final falseFailures = <String>[];
+        final commit = Completer<bool>();
+        void watch() {
+          if (!commit.isCompleted && couldNotSave()) {
+            falseFailures.add('before the commit');
+          }
+        }
+
+        feed.addListener(watch);
+        bookmarks.addListener(watch);
+        await bookmarks.restoreBookmarks([
+          restored,
+        ], registerAfter: commit.future);
+        watch();
+        // Status reads that ran meanwhile must not settle the row either.
+        await feed.refreshArticleStatuses();
+        watch();
+        expect(falseFailures, isEmpty);
+
+        commit.complete(commits);
+        if (commits) {
+          await _waitUntil(() => feed.articleStatus(restored) != null);
+          expect(feed.articleStatus(restored)!.hasBookmark, isTrue);
+          expect(couldNotSave(), isFalse);
+        } else {
+          // Nothing registers: the bookmark has no durable record, and
+          // the row must say so once that is known.
+          await _waitUntil(couldNotSave);
+        }
+        feed.removeListener(watch);
+        bookmarks.removeListener(watch);
+        bookmarks.removeListener(wire);
+        feed.dispose();
+      });
+    }
 
     test('retrySaveArticle keeps the feed full-text preference', () async {
       // Per-feed fullTextEnabled=false with global extraction ON — the
@@ -2318,4 +2421,36 @@ void main() {
       feed.dispose();
     });
   });
+}
+
+/// Holds the first feed claim until [release] completes.
+class _PausingClaims extends ObservedArticleStore {
+  _PausingClaims(super.box) : super.forBox();
+  final claiming = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<ObservedClaimResult> claimFeedBatch({
+    required String feedUrl,
+    String observationEpoch = 'legacy-v1',
+    required Iterable<FeedItem> items,
+    bool allowInitialization = true,
+    DateTime? observedAt,
+    bool Function()? claimCheck,
+    LifecycleTicket? ticket,
+  }) async {
+    if (!claiming.isCompleted && feedUrl.contains('added-during-reset')) {
+      claiming.complete();
+      await release.future;
+    }
+    return super.claimFeedBatch(
+      feedUrl: feedUrl,
+      observationEpoch: observationEpoch,
+      items: items,
+      allowInitialization: allowInitialization,
+      observedAt: observedAt,
+      claimCheck: claimCheck,
+      ticket: ticket,
+    );
+  }
 }

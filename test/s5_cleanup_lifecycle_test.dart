@@ -14,6 +14,7 @@ import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_store.dart';
 import 'package:ice_cream_rss_reader/services/temp_cache_membership.dart';
+import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
 /// Store that lets a test run [onMutate] once right before the next
 /// [mutate] — simulates a competing isolate writing between the sweep's
@@ -35,6 +36,22 @@ class _HookedStore extends ArticleRecordStore {
       await hook();
     }
     return super.mutate(ref, update, expectedEpoch: expectedEpoch);
+  }
+
+  // The sweep batches its locked mutations; the hook fires just before
+  // that batch takes the lock, the same ordering as a single mutate.
+  @override
+  Future<StoreWriteResult> mutateMany(
+    Iterable<ArticleRef> refs,
+    ArticleRecord? Function(ArticleRef ref, ArticleRecord? current) update, {
+    int? expectedEpoch,
+  }) async {
+    final hook = onMutate;
+    if (hook != null) {
+      onMutate = null;
+      await hook();
+    }
+    return super.mutateMany(refs, update, expectedEpoch: expectedEpoch);
   }
 }
 
@@ -597,7 +614,7 @@ void main() {
           if (!fetchStarted.isCompleted) fetchStarted.complete();
           return gate.future;
         }),
-        extractFullText: (_) async => null,
+        extractFullText: (_) async => const FullTextResult.failed(),
       );
 
       final running = prep.prepareArticle(ref('a'));

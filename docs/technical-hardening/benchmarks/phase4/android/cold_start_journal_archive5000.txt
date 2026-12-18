@@ -1,0 +1,5 @@
+journal launch 1 TotalTime: 2168 "list_usable_ms":865 "max_rss_bytes":631701504 pss_kb=236538
+journal launch 2 TotalTime: 1144 "list_usable_ms":586 "max_rss_bytes":648699904 pss_kb=241292
+journal launch 3 TotalTime: 1092 "list_usable_ms":568 "max_rss_bytes":636682240 pss_kb=244007
+journal launch 4 TotalTime: 1084 "list_usable_ms":586 "max_rss_bytes":639586304 pss_kb=242285
+journal launch 5 TotalTime: 1114 "list_usable_ms":594 "max_rss_bytes":620519424 pss_kb=242077

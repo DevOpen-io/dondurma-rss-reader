@@ -1,0 +1,366 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "os": "linux Linux 7.3.7-2-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:41:20 +0000",
+  "cpus": 20,
+  "mode": "flutter test (host VM, JIT)",
+  "bench_root_fs": "btrfs rw,noatime,compress=zstd:1,ssd,discard=async,space_cache=v2,subvolid=257,subvol=/@home",
+  "variants": [
+    "current"
+  ],
+  "sizes": [
+    10000
+  ],
+  "current_rss_at_start": 138104832,
+  "max_rss_at_end": 3870040064,
+  "datasets": [
+    {
+      "records": 10000,
+      "body_len_unit": "UTF-16 code units",
+      "body_len_min": 4096,
+      "body_len_median": 16267,
+      "body_len_mean": 19351,
+      "body_len_p95": 43841,
+      "body_len_max": 65536,
+      "body_len_total": 193511677
+    }
+  ],
+  "results": [
+    {
+      "name": "current.layout n=10000",
+      "variant": "current",
+      "records": 10000,
+      "state_file_bytes": 213955557,
+      "files": 1,
+      "current_rss_after_seed": 154877952
+    },
+    {
+      "name": "current.cold_read n=10000",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 1427890,
+      "p95_us": 1438573,
+      "q1_us": 1421992,
+      "q3_us": 1438573,
+      "iqr_us": 16581,
+      "min_us": 1421992,
+      "max_us": 1438573,
+      "mean_us": 1429485,
+      "samples_us": [
+        1421992,
+        1427890,
+        1438573
+      ],
+      "stall_max_us": 1352292,
+      "stall_median_us": 1350102,
+      "stall_samples_us": [
+        1350102,
+        1352292,
+        1349836
+      ],
+      "current_rss_before": 1101713408,
+      "current_rss_after": 1135083520,
+      "current_rss_delta": 33370112,
+      "max_rss": 1150758912
+    },
+    {
+      "name": "current.warm_read n=10000",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 5,
+      "median_us": 824872,
+      "p95_us": 837844,
+      "q1_us": 821474,
+      "q3_us": 834375,
+      "iqr_us": 12901,
+      "min_us": 810541,
+      "max_us": 837844,
+      "mean_us": 825821,
+      "samples_us": [
+        810541,
+        824872,
+        821474,
+        834375,
+        837844
+      ],
+      "stall_max_us": 729296,
+      "stall_median_us": 711690,
+      "stall_samples_us": [
+        706215,
+        708929,
+        711690,
+        715033,
+        729296
+      ],
+      "current_rss_before": 1703641088,
+      "current_rss_after": 2171666432,
+      "current_rss_delta": 468025344,
+      "max_rss": 2186625024
+    },
+    {
+      "name": "current.update_meta n=10000",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 5,
+      "median_us": 2369477,
+      "p95_us": 2407753,
+      "q1_us": 2362957,
+      "q3_us": 2393196,
+      "iqr_us": 30239,
+      "min_us": 2316281,
+      "max_us": 2407753,
+      "mean_us": 2369933,
+      "samples_us": [
+        2369477,
+        2393196,
+        2407753,
+        2316281,
+        2362957
+      ],
+      "stall_max_us": 1584063,
+      "stall_median_us": 1580378,
+      "stall_samples_us": [
+        1556033,
+        1584063,
+        1580378,
+        1563798,
+        1581559
+      ],
+      "current_rss_before": 1766313984,
+      "current_rss_after": 1658728448,
+      "current_rss_delta": -107585536,
+      "max_rss": 2696798208,
+      "bytes_written_per_op": 213955557,
+      "state_file_bytes": 213955557
+    },
+    {
+      "name": "current.update_body n=10000",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 5,
+      "median_us": 2423669,
+      "p95_us": 2479856,
+      "q1_us": 2407760,
+      "q3_us": 2424889,
+      "iqr_us": 17129,
+      "min_us": 2397735,
+      "max_us": 2479856,
+      "mean_us": 2426782,
+      "samples_us": [
+        2407760,
+        2423669,
+        2479856,
+        2397735,
+        2424889
+      ],
+      "stall_max_us": 1627326,
+      "stall_median_us": 1592626,
+      "stall_samples_us": [
+        1592626,
+        1564368,
+        1627326,
+        1557185,
+        1599107
+      ],
+      "current_rss_before": 1646116864,
+      "current_rss_after": 1661509632,
+      "current_rss_delta": 15392768,
+      "max_rss": 2696798208,
+      "bytes_written_per_op": 213955667,
+      "state_file_bytes": 213955667
+    },
+    {
+      "name": "current.batch_meta_x20 n=10000",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 2471038,
+      "p95_us": 2533525,
+      "q1_us": 2419743,
+      "q3_us": 2533525,
+      "iqr_us": 113782,
+      "min_us": 2419743,
+      "max_us": 2533525,
+      "mean_us": 2474769,
+      "samples_us": [
+        2471038,
+        2419743,
+        2533525
+      ],
+      "stall_max_us": 1664023,
+      "stall_median_us": 1589013,
+      "stall_samples_us": [
+        1589013,
+        1576533,
+        1664023
+      ],
+      "current_rss_before": 1625714688,
+      "current_rss_after": 1651470336,
+      "current_rss_delta": 25755648,
+      "max_rss": 2696798208,
+      "bytes_written_per_op": 213955667,
+      "state_file_bytes": 213955667
+    },
+    {
+      "name": "current.list_records n=10000",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 849901,
+      "p95_us": 911179,
+      "q1_us": 846212,
+      "q3_us": 911179,
+      "iqr_us": 64967,
+      "min_us": 846212,
+      "max_us": 911179,
+      "mean_us": 869097,
+      "samples_us": [
+        846212,
+        911179,
+        849901
+      ],
+      "stall_max_us": 793298,
+      "stall_median_us": 786510,
+      "stall_samples_us": [
+        786510,
+        793298,
+        774386
+      ],
+      "current_rss_before": 1418268672,
+      "current_rss_after": 1428869120,
+      "current_rss_delta": 10600448,
+      "max_rss": 2696798208
+    },
+    {
+      "name": "current n=10000.sync.utf8_decode",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 681904,
+      "p95_us": 683584,
+      "q1_us": 647462,
+      "q3_us": 683584,
+      "iqr_us": 36122,
+      "min_us": 647462,
+      "max_us": 683584,
+      "mean_us": 670983,
+      "samples_us": [
+        681904,
+        647462,
+        683584
+      ],
+      "stall_max_us": 683613,
+      "stall_median_us": 681951,
+      "stall_samples_us": [
+        681951,
+        647493,
+        683613
+      ],
+      "current_rss_before": 3471478784,
+      "current_rss_after": 3721744384,
+      "current_rss_delta": 250265600,
+      "max_rss": 3870040064
+    },
+    {
+      "name": "current n=10000.sync.json_decode",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 741882,
+      "p95_us": 744684,
+      "q1_us": 741243,
+      "q3_us": 744684,
+      "iqr_us": 3441,
+      "min_us": 741243,
+      "max_us": 744684,
+      "mean_us": 742603,
+      "samples_us": [
+        741243,
+        744684,
+        741882
+      ],
+      "stall_max_us": 744725,
+      "stall_median_us": 741914,
+      "stall_samples_us": [
+        741278,
+        744725,
+        741914
+      ],
+      "current_rss_before": 2819624960,
+      "current_rss_after": 3393679360,
+      "current_rss_delta": 574054400,
+      "max_rss": 3870040064
+    },
+    {
+      "name": "current n=10000.sync.json_encode",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 868387,
+      "p95_us": 869511,
+      "q1_us": 824769,
+      "q3_us": 869511,
+      "iqr_us": 44742,
+      "min_us": 824769,
+      "max_us": 869511,
+      "mean_us": 854222,
+      "samples_us": [
+        868387,
+        824769,
+        869511
+      ],
+      "stall_max_us": 869542,
+      "stall_median_us": 868423,
+      "stall_samples_us": [
+        868423,
+        824812,
+        869542
+      ],
+      "current_rss_before": 3187367936,
+      "current_rss_after": 3273715712,
+      "current_rss_delta": 86347776,
+      "max_rss": 3870040064
+    },
+    {
+      "name": "current n=10000.sync.utf8_encode",
+      "variant": "current",
+      "records": 10000,
+      "warmup": 1,
+      "n": 3,
+      "median_us": 543325,
+      "p95_us": 702663,
+      "q1_us": 506381,
+      "q3_us": 702663,
+      "iqr_us": 196282,
+      "min_us": 506381,
+      "max_us": 702663,
+      "mean_us": 584123,
+      "samples_us": [
+        543325,
+        702663,
+        506381
+      ],
+      "stall_max_us": 702690,
+      "stall_median_us": 543360,
+      "stall_samples_us": [
+        543360,
+        702690,
+        506409
+      ],
+      "current_rss_before": 2943152128,
+      "current_rss_after": 2731556864,
+      "current_rss_delta": -211595264,
+      "max_rss": 3870040064,
+      "file_bytes": 213955667
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# tool/crash/run_migration_kill_loop.sh 20 on feat/indexed-storage at cdbacb7 (+ ADR-003 doc edit), 2026-12-11
+round 1: killed at 1045 ms (active); MIGRATE_VERIFY ok
+round 2: killed at 334 ms (building); MIGRATE_VERIFY ok
+round 3: killed at 920 ms (active); MIGRATE_VERIFY ok
+round 4: killed at 426 ms (building); MIGRATE_VERIFY ok
+round 5: killed at 505 ms (active); MIGRATE_VERIFY ok
+round 6: killed at 1483 ms (active); MIGRATE_VERIFY ok
+round 7: killed at 1190 ms (active); MIGRATE_VERIFY ok
+round 8: killed at 417 ms (active); MIGRATE_VERIFY ok
+round 9: killed at 712 ms (active); MIGRATE_VERIFY ok
+round 10: killed at 613 ms (active); MIGRATE_VERIFY ok
+round 11: killed at 853 ms (active); MIGRATE_VERIFY ok
+round 12: killed at 123 ms (building); MIGRATE_VERIFY ok
+round 13: killed at 233 ms (building); MIGRATE_VERIFY ok
+round 14: killed at 62 ms (not-started); MIGRATE_VERIFY ok
+round 15: killed at 274 ms (building); MIGRATE_VERIFY ok
+round 16: killed at 267 ms (building); MIGRATE_VERIFY ok
+round 17: killed at 697 ms (active); MIGRATE_VERIFY ok
+round 18: killed at 831 ms (active); MIGRATE_VERIFY ok
+round 19: killed at 1299 ms (active); MIGRATE_VERIFY ok
+round 20: killed at 1012 ms (active); MIGRATE_VERIFY ok
+passed 20/20

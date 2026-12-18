@@ -27,7 +27,10 @@ import 'services/article_record_store.dart';
 import 'services/background_fetch_service.dart';
 import 'services/desktop_window_service.dart';
 import 'services/feed_backoff.dart';
+import 'services/feed_cache_policy.dart';
 import 'services/notification_service.dart';
+import 'services/restore_journal.dart';
+import 'screens/restore_recovery_screen.dart';
 import 'services/shared_links.dart';
 import 'services/widget_update_service.dart';
 import 'models/feed_item.dart';
@@ -59,6 +62,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
   if (PlatformCaps.isDesktop) {
+    // One process per storage: a second instance exits before it opens it.
+    await claimAppStorageOrExit();
     await windowManager.ensureInitialized();
   }
   if (PlatformCaps.supportsHomeWidget) {
@@ -71,8 +76,32 @@ void main() async {
   await Hive.openBox('settings');
   await Hive.openBox('feeds');
   await Hive.openBox('bookmarks');
-  // Before any box is read: an interrupted factory reset finishes first.
+  // Before any box is read: an interrupted factory reset finishes first,
+  // and a restore cut short by process death is rolled back.
   await installAppLifecycleGate();
+  // An interrupted restore is rolled back before anything reads or writes
+  // the boxes. When that cannot be done (Phase 4 B.1) the app does not
+  // start writable: a later rollback would erase whatever it wrote. A
+  // minimal recovery screen offers a retry instead.
+  startAppAfterRecovery = _startApp;
+  final recovery = await RestoreJournal.recover();
+  if (recovery.blocksStartup) {
+    showRestoreRecovery(recovery);
+    return;
+  }
+  await _startApp();
+}
+
+var _servicesStarted = false;
+
+/// Everything after a resolved restore record: one-time services, then the
+/// app. Called again (app only) after an in-app recovery.
+Future<void> _startApp() async {
+  if (_servicesStarted) {
+    _runMainApp();
+    return;
+  }
+  _servicesStarted = true;
   await _migrateHiveBoxes();
   await NotificationService.instance.init();
 
@@ -117,6 +146,10 @@ void main() async {
   // Ağır işleri arka plana fırlatıyoruz
   _initHeavyServicesInBackground();
 
+  _runMainApp();
+}
+
+void _runMainApp() {
   runApp(
     MultiProvider(
       providers: [
@@ -274,12 +307,11 @@ void _openArticleFromWidget(Uri? uri) {
 
 /// Searches the feed and bookmark caches for an item with [id].
 FeedItem? _findCachedItemById(String id) {
-  const sources = [
-    ('feeds', 'cachedItemsJson'),
-    ('bookmarks', 'bookmarkedItemsJson'),
+  final sources = [
+    readListSnapshot(Hive.box('feeds')),
+    Hive.box('bookmarks').get('bookmarkedItemsJson') as String?,
   ];
-  for (final (boxName, key) in sources) {
-    final raw = Hive.box(boxName).get(key) as String?;
+  for (final raw in sources) {
     if (raw == null) continue;
     try {
       final list = jsonDecode(raw) as List<dynamic>;
@@ -288,7 +320,7 @@ FeedItem? _findCachedItemById(String id) {
         if (map['id'] == id) return FeedItem.fromJson(map);
       }
     } catch (e) {
-      debugPrint('Widget article lookup failed in $boxName: $e');
+      debugPrint('Widget article lookup failed: $e');
     }
   }
   return null;
@@ -329,10 +361,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached && !kIsWeb) {
-      StorageOwner.releaseUi();
-    }
     final feed = context.read<FeedProvider>();
+    if (state == AppLifecycleState.detached && !kIsWeb) {
+      // Batched read marks first, while this isolate still owns the boxes
+      // (TH-025); the flush in the branch below then finds nothing left.
+      unawaited(StorageOwner.releaseUiAfter(feed.flushReadStates));
+    }
     if (state == AppLifecycleState.resumed) {
       // Announce again: a detached that did not end the isolate must not
       // leave background tasks writing beside it.
@@ -390,9 +424,42 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         // skeletonizer still reads the legacy Material theme.
         // ignore: deprecated_member_use
         child: MaterialUiCompatibilityBridge(
-          child: child ?? const SizedBox.shrink(),
+          child: _LifecycleProtectionNotice(
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Says once per launch, when the lifecycle gate could not open, why
+/// refreshing and offline saving are paused (they fail closed until it
+/// opens).
+class _LifecycleProtectionNotice extends StatefulWidget {
+  const _LifecycleProtectionNotice({required this.child});
+  final Widget child;
+
+  @override
+  State<_LifecycleProtectionNotice> createState() =>
+      _LifecycleProtectionNoticeState();
+}
+
+class _LifecycleProtectionNoticeState
+    extends State<_LifecycleProtectionNotice> {
+  @override
+  void initState() {
+    super.initState();
+    if (!lifecycleProtectionUnavailable) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showAppToast(
+        AppLocalizations.of(context).lifecycleProtectionUnavailable,
+        type: AppToastType.error,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -12,6 +12,7 @@ import 'package:ice_cream_rss_reader/services/article_preparation_service.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/article_status.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
+import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
 
 void main() {
   late Directory tempDir;
@@ -469,7 +470,8 @@ void main() {
           recordStore: newStore(),
           mediaStore: ArticleMediaStore(root: mediaDir),
           client: client,
-          extractFullText: (_) async => '<p>full</p>',
+          extractFullText: (_) async =>
+              const FullTextResult.extracted('<p>full</p>'),
         );
 
     test('manual retry bypasses local backoff wait on media', () async {
@@ -539,7 +541,9 @@ void main() {
         extractFullText: (_) async {
           extracted++;
           // Longer than the RSS body, so it counts as full text.
-          return '<p>full</p><p>${'Story paragraph. ' * 20}</p>';
+          return FullTextResult.extracted(
+            '<p>full</p><p>${'Story paragraph. ' * 20}</p>',
+          );
         },
       );
       await store.write(

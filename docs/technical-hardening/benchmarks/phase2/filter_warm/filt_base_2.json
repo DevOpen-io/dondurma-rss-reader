@@ -1,0 +1,41 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "os": "linux Linux 7.3.7-2-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:41:20 +0000",
+  "cpus": 20,
+  "mode": "flutter test (host VM, JIT)",
+  "results": [
+    {
+      "name": "filter.all n=10000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 29664,
+      "p95_us": 30558,
+      "p99_us": 30857,
+      "min_us": 29249,
+      "max_rss_bytes": 245157888,
+      "items": 10000
+    },
+    {
+      "name": "filter.unread n=10000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 20557,
+      "p95_us": 21684,
+      "p99_us": 23198,
+      "min_us": 19980,
+      "max_rss_bytes": 245157888,
+      "items": 10000
+    },
+    {
+      "name": "search.query n=10000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 33193,
+      "p95_us": 34923,
+      "p99_us": 35627,
+      "min_us": 31372,
+      "max_rss_bytes": 245157888,
+      "items": 10000
+    }
+  ]
+}

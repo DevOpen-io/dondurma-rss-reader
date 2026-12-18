@@ -37,6 +37,20 @@ Iterable<FeedItem> _filter(
 );
 
 void main() {
+  Future<bool> settledMatches(
+    String rule,
+    String title, [
+    String body = '',
+  ]) async {
+    final excluder = KeywordExcluder(
+      globalKeywords: [rule],
+      feedKeywordsMap: const {},
+    );
+    final text = (title: title, description: body, feedUrl: 'f');
+    await excluder.settle([text]);
+    return excluder.excludes(title: title, description: body, feedUrl: 'f');
+  }
+
   bool matches(String rule, String title, [String body = '']) =>
       KeywordRule.tryParse(rule)!.matches(title: title, description: body);
 
@@ -46,11 +60,14 @@ void main() {
     expect(matches('crypto', 'Markets', 'a crypto story'), isTrue);
   });
 
-  test('/regex/ is a case-insensitive regular expression', () {
+  test('/regex/ is a case-insensitive regular expression', () async {
     expect(matches(r'/^\[ad\]/', '[AD] Buy now'), isTrue);
     expect(matches(r'/^\[ad\]/', 'Read [ad] later'), isFalse);
     expect(matches('/iphone 1[5-7]/', 'iPhone 16 review'), isTrue);
-    expect(matches('/a{1,3}b/', 'aab'), isTrue);
+    // A variable quantifier runs in the worker (Phase 4 C.5): settled.
+    expect(await settledMatches('/a{1,3}b/', 'aab'), isTrue);
+    expect(await settledMatches('/a{1,3}b/', 'AAB'), isTrue);
+    expect(await settledMatches('/a{1,3}b/', 'b'), isFalse);
   });
 
   test('title: looks at the title only', () {
@@ -112,24 +129,171 @@ void main() {
     );
   });
 
-  test('unsafe patterns are refused: empty matches, nested repeats', () {
-    for (final rule in [
-      '/.*/',
-      '/a*/',
-      '/x|/',
-      '/^/',
-      r'/(\w+\s?)+$/',
-      '/(a+)+b/',
-    ]) {
+  test('patterns that match empty text are refused', () {
+    for (final rule in ['/.*/', '/a*/', '/x|/', '/^/']) {
       expect(KeywordRule.tryParse(rule), isNull, reason: rule);
     }
     expect(KeywordRule.tryParse(r'/^\d+ (deals|offers)$/'), isNotNull);
+  });
+
+  test('patterns that can backtrack are kept and run under a time budget', () {
+    // Formerly refused (or accepted and run directly): every one is valid
+    // and keeps applying, but off the UI isolate with a per-match budget.
+    for (final rule in [
+      r'/(\w+\s?)+$/',
+      '/(a+)+b/',
+      r'/((a+))+$/',
+      r'/(?:(a+))+$/',
+      r'/(a|aa)+$/',
+      r'/(\w|\d)+$/',
+      r'/(?:x|y)*z/',
+      r'/(a+){2,}b/',
+      r'/(a+){12}$/',
+      r'/(a|aa){20}$/',
+      r'title: /((a+)b?)+$/',
+      '/(foo|bar)+/',
+      '/(colou?r)+/',
+      '/a*a*x/',
+      r'/\d+-\d+/',
+      r'/\w+\s*\w+x/',
+      // Conservative: two quantifiers on disjoint characters cannot blow
+      // up, but the classifier does not prove that; the budget costs only
+      // a worker round trip.
+      r'/\(a+\)+x/',
+    ]) {
+      final parsed = KeywordRule.tryParse(rule);
+      expect(parsed, isNotNull, reason: rule);
+      expect(parsed!.debugBudgeted, isTrue, reason: rule);
+    }
+    // Phase 4 C.5: the old heuristic ran a pattern with one variable
+    // quantifier directly, and let backreferences through — `(a*)\1\1b`
+    // took 22 ms per 1,000-character text on the UI isolate. Any variable
+    // quantifier or backreference now runs under the budget (same
+    // verdicts, off the UI isolate).
+    for (final rule in [
+      r'/^\d+ (deals|offers)$/',
+      r'/(sponsored)+ post/',
+      r'/[(a+)]+x/',
+      r'/a{1,3}b/',
+      r'/a+?b/',
+      r'/(a*)\1\1b/',
+      r'/(?<w>a)\k<w>/',
+    ]) {
+      final parsed = KeywordRule.tryParse(rule);
+      expect(parsed, isNotNull, reason: rule);
+      expect(parsed!.debugBudgeted, isTrue, reason: rule);
+    }
+    // No variable quantifier and no backreference: matched directly.
+    for (final rule in [
+      r'/(ab)?c/',
+      r'/colou?r/',
+      r'/x{3}y/',
+      r'/[*+]x/',
+      r'/\*\+/',
+      r'/^(deals|offers)$/',
+      'crypto',
+      'title: news',
+    ]) {
+      final parsed = KeywordRule.tryParse(rule);
+      expect(parsed, isNotNull, reason: rule);
+      expect(parsed!.debugBudgeted, isFalse, reason: rule);
+    }
   });
 
   test('whole words work beyond ASCII', () {
     expect(matches('çay', 'Bir çay molası'), isTrue);
     expect(matches('çay', 'Çaykur haberleri'), isFalse);
     expect(matches('москва', 'Новости: Москва сегодня'), isTrue);
+  });
+
+  // D-4, policy in docs/technical-hardening/D4-D5-RESOLUTION-REPORT.md:
+  // dotted `i`/`İ` and dotless `ı` are different letters; ASCII `I` is
+  // ambiguous (English capital of `i`, Turkish capital of `ı`) and matches
+  // both. `/regex/` rules keep the engine's own case folding.
+  test('Turkish dotted and dotless I match by the policy (D-4)', () {
+    for (final (rule, text) in [
+      ('istanbul', 'İSTANBUL'),
+      ('istanbul', 'İstanbul'),
+      ('istanbul', 'ISTANBUL'),
+      ('İstanbul', 'istanbul'),
+      ('İstanbul', 'İSTANBUL'),
+      ('İstanbul', 'ISTANBUL haberleri'),
+      ('İSTANBUL', 'istanbul'),
+      ('izmir', 'İZMİR'),
+      ('İZMİR', 'izmir'),
+      ('ılık', 'ILIK'),
+      ('ılık', 'Ilık hava'),
+      ('ılık', '(ILIK).'),
+      ('ILIK', 'ılık'),
+      ('ILIK', 'ilik'),
+      ('IĞDIR', 'Iğdır'),
+      ('ığdır', 'IĞDIR'),
+      ('sınır', 'SINIR'),
+      ('info', 'INFO'),
+      ('INFO', 'info'),
+      ('información', 'INFORMACIÓN'),
+      ('río', 'RÍO'),
+    ]) {
+      expect(matches(rule, text), isTrue, reason: '$rule ~ $text');
+      expect(matches(rule, 'x', 'y $text z'), isTrue, reason: '$rule in body');
+    }
+    for (final (rule, text) in [
+      ('ılık', 'ilik'),
+      ('ilik', 'ılık'),
+      ('sınır', 'sinir'),
+      ('sinir', 'sınır'),
+      ('info', 'ınfo'),
+      ('İzmir', 'ızmır'),
+      ('istanbul', 'İstanbullu'),
+      ('ilik', 'kemik iliği'),
+      ('ılık', 'xILIK'),
+      ('ılık', 'ILIKI'),
+      ('ılık', 'İILIK'),
+    ]) {
+      expect(matches(rule, text), isFalse, reason: '$rule !~ $text');
+    }
+  });
+
+  test('D-4 keeps title-only rules, the scan and regex meaning', () {
+    expect(matches('title: istanbul', 'İSTANBUL'), isTrue);
+    expect(matches('title: istanbul', 'x', 'İSTANBUL'), isFalse);
+    expect(KeywordRule.tryParse('info')!.debugScanned, isTrue);
+    expect(KeywordRule.tryParse('ILIK')!.debugScanned, isTrue);
+    // A regex keeps the engine's folding; it says `[iİ]` to mean both.
+    expect(matches('/istanbul/', 'İSTANBUL'), isFalse);
+    expect(matches('/[iİ]stanbul/', 'İSTANBUL'), isTrue);
+  });
+
+  test('D-4 applies to global, per-feed and "only show" rules', () {
+    final items = [
+      _item('1', 'İZMİR haberleri'),
+      _item('2', 'Ankara haberleri'),
+      _item('3', 'Bugün ILIK bir gün', feed: 'b'),
+      _item('4', 'Yağmurlu gün', feed: 'b'),
+    ];
+    expect(_ids(_filter(items, global: ['izmir'])), ['2', '3', '4']);
+    expect(
+      _ids(
+        _filter(
+          items,
+          feed: {
+            'https://b.test/feed': ['ılık'],
+          },
+        ),
+      ),
+      ['1', '2', '4'],
+    );
+    expect(
+      _ids(
+        _filter(
+          items,
+          only: {
+            'https://a.test/feed': ['İzmir'],
+          },
+        ),
+      ),
+      ['1', '3', '4'],
+    );
   });
 
   test('typed input splits at commas but keeps a pattern whole', () {

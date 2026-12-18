@@ -11,10 +11,13 @@ import '../models/feed_item.dart';
 import '../models/feed_subscription.dart';
 import '../models/refresh_progress.dart';
 import '../models/saved_search.dart';
+import '../services/restore_coordinator.dart';
 import '../services/article_identity.dart';
 import '../services/feed_backoff.dart';
 import '../services/app_reset_service.dart';
 import '../services/feed_cache_policy.dart';
+import '../services/bounded_regex_matcher.dart';
+import '../services/feed_fetch_metadata.dart';
 import '../services/lifecycle_gate.dart';
 import '../services/read_state.dart';
 import '../services/feed_date_groups.dart';
@@ -202,6 +205,23 @@ class FeedProvider extends ChangeNotifier {
   bool _articleStatusesLoaded = false;
   bool get articleStatusesLoaded => _articleStatusesLoaded;
 
+  /// The bookmark [BookmarkProvider.claimVersion] the status map was read
+  /// at: a claim that landed later is not in it yet.
+  int _statusClaimVersion = 0;
+
+  /// Whether a missing status for [item] is settled — a bookmarked row
+  /// without one then reads "could not save" (#41 honesty). Not while its
+  /// record is still being registered, nor before the map was read again
+  /// after a claim landed (a restore registers its bookmarks after the
+  /// commit, one by one).
+  bool articleStatusSettled(FeedItem item) {
+    final book = bookmarkProvider;
+    return _articleStatusesLoaded &&
+        (book == null ||
+            (!book.isClaimPending(item) &&
+                _statusClaimVersion >= book.claimVersion));
+  }
+
   /// Current transport verdict from the connectivity plugin; `true` until
   /// the first check lands.
   bool _unmetered = true;
@@ -277,6 +297,10 @@ class FeedProvider extends ChangeNotifier {
   Future<void> refreshArticleStatuses() => _refreshArticleStatuses();
 
   Future<void> _refreshArticleStatuses() {
+    // Disposed: no one shows labels any more — no storage read either.
+    // (Returned before the slot is set: a refresh that ends without an
+    // await would otherwise leave its completed future there for good.)
+    if (_disposed) return Future.value();
     if (_statusRefresh != null) {
       _statusGeneration++;
       _statusRefreshQueued = true;
@@ -290,6 +314,7 @@ class FeedProvider extends ChangeNotifier {
       do {
         _statusRefreshQueued = false;
         final gen = ++_statusGeneration;
+        final claims = bookmarkProvider?.claimVersion ?? 0;
         final map = await listArticleStatuses(
           ArticleRecordStore.of(_box),
           // Files that vanished or are truncated must not back a "ready"
@@ -299,9 +324,12 @@ class FeedProvider extends ChangeNotifier {
         if (_disposed) return;
         if (gen != _statusGeneration) continue;
         final changed =
-            !_articleStatusesLoaded || !mapEquals(map, _articleStatuses);
+            !_articleStatusesLoaded ||
+            claims != _statusClaimVersion ||
+            !mapEquals(map, _articleStatuses);
         _articleStatuses = map;
         _articleStatusesLoaded = true;
+        _statusClaimVersion = claims;
         if (changed) notifyListeners();
       } while (_statusRefreshQueued);
     } finally {
@@ -391,6 +419,7 @@ class FeedProvider extends ChangeNotifier {
        _ownsPreparation = preparation == null,
        _hostPacer = hostPacer ?? HostPacer(),
        _feedBackoff = backoff ?? FeedBackoff() {
+    BoundedRegexMatcher.instance.version.addListener(_onRegexVerdicts);
     _preparation =
         preparation ??
         ArticlePreparationService(
@@ -566,6 +595,11 @@ class FeedProvider extends ChangeNotifier {
     _knownFullTextPrefs = nextFullText;
 
     if (filterChanged) _keywordHidden = Expando<bool>();
+    // Rows without a status wait for a read that saw the latest landed
+    // claim (articleStatusSettled) — make sure one comes.
+    if (claimsChanged && book.claimVersion > _statusClaimVersion) {
+      unawaited(_refreshArticleStatuses());
+    }
     if (isFirstUpdate) {
       refreshAll();
       _manageCacheTimer();
@@ -695,7 +729,7 @@ class FeedProvider extends ChangeNotifier {
       ]);
     }
 
-    final String? cachedItemsData = _box.get('cachedItemsJson');
+    final String? cachedItemsData = readListSnapshot(_box);
     if (_box.containsKey('feedValidators') &&
         FeedCachePolicy.isTrimmedLegacySnapshot(
           snapshot: cachedItemsData,
@@ -769,6 +803,19 @@ class FeedProvider extends ChangeNotifier {
     return changed;
   }
 
+  /// Budgeted keyword rules (see [BoundedRegexMatcher]) answered or were
+  /// paused as too slow: their verdicts are filter inputs, so the list and
+  /// the "mark read" rules are worked out again.
+  void _onRegexVerdicts() {
+    if (_disposed) return;
+    _applyReadRules();
+    // Badge counts cache each item's keyword verdict; a pending one was
+    // cached as "not hidden".
+    _keywordHidden = Expando<bool>();
+    _invalidateFilterCache();
+    notifyListeners();
+  }
+
   /// Gives unresolved legacy read ids to the instances now in view (items
   /// and bookmarks), once; persists when that changed anything.
   void _bindLegacyReads() {
@@ -820,25 +867,6 @@ class FeedProvider extends ChangeNotifier {
     await _box.put('readItemRefs', _readState.toStored());
   }
 
-  /// Loads persisted per-feed HTTP cache validators (ETag / Last-Modified),
-  /// stored as a JSON object `{ feedUrl: {etag, lastModified} }`. Returns an
-  /// empty map when absent or corrupt — a missing validator just means the next
-  /// fetch is unconditional.
-  Map<String, dynamic> _loadFeedValidators() {
-    final raw = _box.get('feedValidators');
-    if (raw is String && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) return decoded.cast<String, dynamic>();
-      } catch (_) {}
-    }
-    return {};
-  }
-
-  void _saveFeedValidators(Map<String, dynamic> validators) {
-    _box.put('feedValidators', jsonEncode(validators));
-  }
-
   /// Loads persisted cooldown snapshots written by either isolate. Each
   /// writer owns its own slot (`feedBackoffUntil` for the foreground,
   /// `feedBackoffUntil.bg` for the background isolate) and every reader
@@ -866,26 +894,6 @@ class FeedProvider extends ChangeNotifier {
 
   /// Last fetch per feed (#68), persisted next to the cooldowns.
   final _feedSchedule = FeedSchedule();
-
-  /// Learned per-feed redirect map (`{ canonicalUrl: resolvedUrl }`). A 301'd
-  /// feed keeps answering at its new location; fetching it directly skips a
-  /// redirect round-trip on every sync.
-  Map<String, String> _loadFeedRedirects() {
-    final raw = _box.get('feedRedirects');
-    if (raw is String && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          return decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
-        }
-      } catch (_) {}
-    }
-    return {};
-  }
-
-  void _saveFeedRedirects(Map<String, String> redirects) {
-    _box.put('feedRedirects', jsonEncode(redirects));
-  }
 
   /// Merges one refresh pass into the per-feed error map: recorded failures
   /// are written, successes clear, and feeds in [unproven] (connectivity-only
@@ -1291,6 +1299,24 @@ class FeedProvider extends ChangeNotifier {
   /// Adds read marks from a backup; articles need not be loaded. Stops at
   /// the hard cap: above it the next save keeps only marks of loaded
   /// articles, which right after a restore would drop the restored ones.
+  /// Replaces the in-memory read marks with what storage holds now (after a
+  /// rolled-back restore); a pending batched write is dropped, never
+  /// flushed over the rolled-back marks.
+  void reloadReadStateFromStorage() {
+    _readSaveTimer?.cancel();
+    _readSaveTimer = null;
+    final storedReads = _box.get('readItemRefs');
+    _readState = ReadState.migrate(
+      legacyIds:
+          (_box.get('readItemIds') as List<dynamic>?)?.cast<String>() ??
+          const [],
+      stored: storedReads is Map ? storedReads : null,
+    );
+    _bindLegacyReads();
+    _invalidateFilterCache();
+    if (!_disposed) notifyListeners();
+  }
+
   void restoreReadRefs(Iterable<(String, String)> refs) {
     final room = _readIdsHardCap - _readState.refs.length;
     if (room <= 0 || !_readState.markRefs(refs.take(room))) return;
@@ -1409,7 +1435,15 @@ class FeedProvider extends ChangeNotifier {
       final subscription = subscriptions.subscriptions.firstWhere(
         (item) => item.url == url,
       );
-      await _applyNewSubscriptionResult(subscription, prefetched, ticket);
+      if (!await _applyNewSubscriptionResult(
+        subscription,
+        prefetched,
+        ticket,
+        resetGeneration,
+      )) {
+        _knownSubscriptionUrls = previousKnownUrls;
+        return false;
+      }
       return true;
     } catch (e) {
       debugPrint('Failed to add feed $url: $e');
@@ -1430,11 +1464,42 @@ class FeedProvider extends ChangeNotifier {
     return host == null || host.isEmpty ? url : host;
   }
 
-  Future<void> _applyNewSubscriptionResult(
+  /// False when a factory reset landed meanwhile: the add belongs to the
+  /// wiped era and writes nothing more.
+  Future<bool> _applyNewSubscriptionResult(
     FeedSubscription subscription,
     FeedFetchResult result,
     LifecycleTicket? ticket,
+    int resetGeneration,
   ) async {
+    final validators = FeedFetchMetadata.loadValidators(_box);
+    if (result.etag != null || result.lastModified != null) {
+      validators[subscription.url] = {
+        'etag': result.etag,
+        'lastModified': result.lastModified,
+      };
+    } else {
+      validators.remove(subscription.url);
+    }
+    FeedFetchMetadata.saveValidators(_box, validators);
+
+    if (result.finalUrl != null) {
+      final redirects = FeedFetchMetadata.loadRedirects(_box);
+      redirects[subscription.url] = result.finalUrl!;
+      FeedFetchMetadata.saveRedirects(_box, redirects);
+    }
+
+    await _observedArticleStore.claimFeedBatch(
+      feedUrl: subscription.url,
+      observationEpoch: subscription.notificationEpoch,
+      items: result.items,
+      allowInitialization: true,
+      ticket: ticket,
+    );
+    // Phase 4 D (TH-029): a reset that landed during the claim wiped the
+    // box; nothing below (articles, errors, list snapshot) may be written.
+    if (resetGeneration != _resetGeneration) return false;
+
     final merged = _items
         .where((item) => item.feedUrl != subscription.url)
         .toList();
@@ -1445,31 +1510,6 @@ class FeedProvider extends ChangeNotifier {
     _items = merged;
     _bindLegacyReads();
     _applyReadRules();
-
-    final validators = _loadFeedValidators();
-    if (result.etag != null || result.lastModified != null) {
-      validators[subscription.url] = {
-        'etag': result.etag,
-        'lastModified': result.lastModified,
-      };
-    } else {
-      validators.remove(subscription.url);
-    }
-    _saveFeedValidators(validators);
-
-    if (result.finalUrl != null) {
-      final redirects = _loadFeedRedirects();
-      redirects[subscription.url] = result.finalUrl!;
-      _saveFeedRedirects(redirects);
-    }
-
-    await _observedArticleStore.claimFeedBatch(
-      feedUrl: subscription.url,
-      observationEpoch: subscription.notificationEpoch,
-      items: result.items,
-      allowInitialization: true,
-      ticket: ticket,
-    );
 
     _isOffline = false;
     // A successful add proves the feed is reachable — drop any stale error a
@@ -1487,6 +1527,7 @@ class FeedProvider extends ChangeNotifier {
     notifyListeners();
     await _saveCachedItems();
     WidgetUpdateService.updateFeedWidgets(_items).ignore();
+    return true;
   }
 
   /// Fetches all subscribed feeds with bounded concurrency, merges bookmarks,
@@ -1509,6 +1550,9 @@ class FeedProvider extends ChangeNotifier {
   }) async {
     await _initialization;
     if (_disposed || subscriptionProvider == null) return;
+    // A restore's rollback would erase what a pass writes meanwhile
+    // (read marks); its timers and connectivity triggers simply skip.
+    if (RestoreCoordinator.active) return;
 
     if (_isSyncing) {
       // An automatic pass may skip feeds whose own interval is not up; a
@@ -1542,6 +1586,19 @@ class FeedProvider extends ChangeNotifier {
         _passSubscriptionUrls = null;
         await _performRefresh();
       } while (_refreshQueued || (_connectivityReturnedMidPass && _isOffline));
+    } on LifecycleResetPending catch (error) {
+      // The lifecycle gate refused the pass (a reset is pending, or storage
+      // protection is unavailable): the pass is void, not a fault. Timers,
+      // connectivity and resume call this fire-and-forget; rethrowing would
+      // surface an unhandled error on every tick.
+      debugPrint('Refresh skipped: $error');
+      if (!_disposed) {
+        refreshProgress.value = refreshProgress.value.copyWith(
+          phase: RefreshPhase.failed,
+          inFlight: 0,
+          completedAt: DateTime.now(),
+        );
+      }
     } catch (error, stackTrace) {
       failure = error;
       failureStack = stackTrace;
@@ -1579,17 +1636,19 @@ class FeedProvider extends ChangeNotifier {
     // Fixed when the pass starts: a user request joining later is served by
     // the trailing pass refreshAll queues for it.
     final honorIntervals = !_refreshIsUserInitiated;
-    _isLoading = true;
-    notifyListeners();
-
-    final stopwatch = Stopwatch()..start();
     // A factoryReset landing mid-fetch must void the whole apply phase:
     // subscriptions, items, validators, notifications, and the widget all
     // belong to the era being wiped (#40).
     final resetGeneration = _resetGeneration;
     // Lifecycle ticket before any input snapshot or HTTP: observation
-    // claims of this pass publish only while its era is current.
+    // claims of this pass publish only while its era is current. Taken
+    // before the loading state: a gate refusing the pass (reset pending)
+    // must not leave the list loading for the rest of the session.
     final ticket = await _gate?.beginWork();
+    _isLoading = true;
+    notifyListeners();
+
+    final stopwatch = Stopwatch()..start();
 
     // Pick up cooldowns the background isolate wrote since the last
     // pass — a stale in-memory snapshot must never bypass a fresh 429.
@@ -1642,9 +1701,9 @@ class FeedProvider extends ChangeNotifier {
       result = await _refresher.refresh(
         subscriptions: subscriptions,
         existingItems: _items,
-        validators: _loadFeedValidators(),
+        validators: FeedFetchMetadata.loadValidators(_box),
         bookmarkedItems: bookmarkProvider?.bookmarkedItems ?? const [],
-        redirects: _loadFeedRedirects(),
+        redirects: FeedFetchMetadata.loadRedirects(_box),
         ticket: ticket,
         honorIntervals: honorIntervals,
         // Observation survives cache eviction, but not a factory reset or
@@ -1720,8 +1779,8 @@ class FeedProvider extends ChangeNotifier {
       return;
     }
 
-    _saveFeedValidators(result.validators);
-    _saveFeedRedirects(result.redirects);
+    FeedFetchMetadata.saveValidators(_box, result.validators);
+    FeedFetchMetadata.saveRedirects(_box, result.redirects);
     _saveFeedBackoff();
     _updateFeedErrors(
       result.feedErrors,
@@ -1914,7 +1973,10 @@ class FeedProvider extends ChangeNotifier {
       final chain = _saveChain;
       await chain;
       await _preparation.idle;
-      if (identical(chain, _saveChain)) return;
+      // A status refresh a save started reads the record store too.
+      final statuses = _statusRefresh;
+      if (statuses != null) await statuses.catchError((_) {});
+      if (identical(chain, _saveChain) && _statusRefresh == null) return;
     }
   }
 
@@ -2016,18 +2078,34 @@ class FeedProvider extends ChangeNotifier {
     final String encodedData = await compute(_encodeCachedItems, maps);
     // A reset landed while encoding — dropping the write preserves the wipe.
     if (generation != _cacheGeneration) return;
-    await _box.putAll({
-      'cachedItemsJson': encodedData,
-      wholeFeedSnapshotKey: true,
-    });
+    await putListSnapshot(_box, encodedData);
     // Membership/ownership settled for this pass — refresh row labels.
     unawaited(_refreshArticleStatuses());
   }
 
+  /// Drains work that writes the keys a restore rolls back: the running
+  /// refresh pass (new ones are refused while [RestoreCoordinator.active])
+  /// and the queued list-snapshot writes. Read marks are flushed so the
+  /// restore journals their current value.
+  Future<void> quiesceForRestore() async {
+    while (_isSyncing) {
+      try {
+        await (_refreshWaiter ??= Completer<void>()).future;
+      } catch (_) {
+        // A failed pass is still over.
+      }
+    }
+    await _saveChain;
+    await flushReadStates();
+  }
+
   /// Clears all cached offline articles — temp membership included (#40):
   /// records keep other owners and contents; the sweep reclaims the bytes
-  /// that lose their last owner.
-  Future<void> clearCache() async {
+  /// that lose their last owner. Returns false when a temp claim could not
+  /// be durably removed (even after the pass's retry): the caller must not
+  /// report the cache as cleared.
+  Future<bool> clearCache() async {
+    if (RestoreCoordinator.active) return false;
     _cacheGeneration++;
     _refreshPublishTimer?.cancel();
     _refreshPublishTimer = null;
@@ -2040,12 +2118,12 @@ class FeedProvider extends ChangeNotifier {
     // still lose to the delete, so the second bump fences it entirely —
     // the same pattern factoryReset uses around box.clear().
     await _bumpCacheEpoch();
-    await _box.delete('cachedItemsJson');
+    await clearListSnapshot(_box);
     await _bumpCacheEpoch();
     // Cross-isolate fence on the RECORD side too: a background task's
     // fenced mutations captured before this bump are now rejected, so an
     // in-flight bg reconcile can't re-add owners the strip removes (#40).
-    await ArticleRecordStore.of(_box).bumpEpoch();
+    final fenced = await ArticleRecordStore.of(_box).bumpEpoch();
     // The strip rides the save chain: an in-flight write's step-4
     // registrations must finish BEFORE owners are removed, or a queued
     // registerArticle would resurrect the owner the strip just dropped.
@@ -2065,8 +2143,11 @@ class FeedProvider extends ChangeNotifier {
         epoch: stripEpoch,
       );
     });
-    _saveChain = run.catchError((_) => <ArticleRef>{});
-    await run.catchError((_) => <ArticleRef>{});
+    _saveChain = run.then((_) {}, onError: (_) {});
+    final pass = await run.then<MembershipPass?>(
+      (pass) => pass,
+      onError: (_) => null,
+    );
     // The strip just released every tempCache claim — collect the bytes
     // that are now unreferenced (#40: clearCache frees temp-only media).
     // The predicate reads the LIVE bookmark set at commit time so a claim
@@ -2079,6 +2160,9 @@ class FeedProvider extends ChangeNotifier {
         .ignore();
     unawaited(_refreshArticleStatuses());
     if (!_disposed) notifyListeners();
+    // A pass fenced by a racing reset also counts as not cleared: its
+    // epoch read may itself have failed, refusing every strip.
+    return fenced && pass != null && pass.settled;
   }
 
   /// Clears all feed data, caches, and read states, resetting to default.
@@ -2087,12 +2171,17 @@ class FeedProvider extends ChangeNotifier {
   /// a lifecycle gate the wipe is a journaled reset: a failure leaves it
   /// pending, so no new work starts until startup recovery finishes it.
   Future<bool> factoryReset() async {
-    discardStateForReset();
-    final wiped = await AppResetService.run(_gate, [
-      (AppResetService.feeds, wipeStorageForReset),
-    ]);
-    finishReset();
-    return wiped;
+    // A restore's rollback would put the wiped data back.
+    if (RestoreCoordinator.active) return false;
+    final outcome = await AppResetService.start(
+      _gate,
+      [(AppResetService.feeds, wipeStorageForReset)],
+      // Only once the reset is durable: a reset that cannot begin deletes
+      // nothing, so the loaded state stays as it is.
+      onStarted: discardStateForReset,
+    );
+    if (outcome != ResetOutcome.notStarted) finishReset();
+    return outcome == ResetOutcome.completed;
   }
 
   /// In-memory half of a reset, run BEFORE the storage stages: voids every
@@ -2158,6 +2247,7 @@ class FeedProvider extends ChangeNotifier {
     _cacheTimer?.cancel();
     _refreshPublishTimer?.cancel();
     _connectivitySub?.cancel();
+    BoundedRegexMatcher.instance.version.removeListener(_onRegexVerdicts);
     refreshProgress.dispose();
     _feedService.dispose();
     if (_ownsPreparation) _preparation.dispose();

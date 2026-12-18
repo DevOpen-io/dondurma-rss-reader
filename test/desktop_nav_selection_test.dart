@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
 import 'package:ice_cream_rss_reader/l10n/app_localizations.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
 import 'package:ice_cream_rss_reader/providers/settings_provider.dart';
@@ -16,6 +17,7 @@ import 'package:ice_cream_rss_reader/providers/subscription_provider.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
 import 'package:ice_cream_rss_reader/models/feed_subscription.dart';
 import 'package:ice_cream_rss_reader/models/refresh_progress.dart';
+import 'package:ice_cream_rss_reader/screens/desktop/desktop_article_list.dart';
 import 'package:ice_cream_rss_reader/screens/desktop/desktop_home_screen.dart';
 import 'package:ice_cream_rss_reader/screens/desktop/desktop_sidebar.dart';
 import 'package:ice_cream_rss_reader/screens/home_screen.dart';
@@ -39,6 +41,8 @@ void main() {
     for (final channel in const [
       MethodChannel('dev.fluttercommunity.plus/connectivity'),
       MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+      // Refresh ends by updating the home-screen widgets (mobile tests).
+      MethodChannel('home_widget'),
     ]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (_) async => null);
@@ -90,18 +94,35 @@ void main() {
     ),
   );
 
+  /// Drops the test's subscriptions and cache so later tests start empty;
+  /// runs outside the fake-async zone so the write completes.
+  void clearFeedsOnTearDown(WidgetTester tester) => addTearDown(
+    () => tester.runAsync(() async {
+      await Hive.box('feeds').clear();
+      await clearListSnapshot(Hive.box('feeds'));
+    }),
+  );
+
   Future<void> seed(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(sidebarApp());
+    clearFeedsOnTearDown(tester);
+    // Providers are created and the feeds written outside the fake-async
+    // zone: Hive I/O started inside it never completes, and a write left
+    // pending there blocks every later write to the box. Pumping inside
+    // runAsync also starts the subscription-change refresh out there.
+    await tester.runAsync(() => tester.pumpWidget(sidebarApp()));
     final ctx = tester.element(find.byType(DesktopSidebar));
     final subs = ctx.read<SubscriptionProvider>();
-    await subs.addFeedsBatch([
-      (url: 'https://a.example/feed', name: 'Feed A1', category: 'Tech'),
-      (url: 'https://a2.example/feed', name: 'Feed A2', category: 'Tech'),
-      (url: 'https://b.example/feed', name: 'Feed B1', category: 'Science'),
-    ]);
+    await tester.runAsync(() async {
+      await subs.addFeedsBatch([
+        (url: 'https://a.example/feed', name: 'Feed A1', category: 'Tech'),
+        (url: 'https://a2.example/feed', name: 'Feed A2', category: 'Tech'),
+        (url: 'https://b.example/feed', name: 'Feed B1', category: 'Science'),
+      ]);
+      await tester.pump();
+    });
     await tester.pumpAndSettle();
   }
 
@@ -134,7 +155,7 @@ void main() {
     // Selected feed is visible: the collapsed parent auto-expanded.
     expect(find.text('Feed A1'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('switching feed to another category moves the indicator', (
     tester,
@@ -153,7 +174,7 @@ void main() {
     expect(ancestorBars(tester), 1);
     expect(find.text('Feed B1'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('direct category selection uses primary state, no ancestor', (
     tester,
@@ -167,7 +188,7 @@ void main() {
     expect(feedOf(tester).selectedFeedParentCategory, isNull);
     expect(ancestorBars(tester), 0);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('All Articles clears feed and category scope', (tester) async {
     if (!PlatformCaps.isDesktop) return;
@@ -186,7 +207,7 @@ void main() {
     expect(feedOf(tester).selectedFeedParentCategory, isNull);
     expect(ancestorBars(tester), 0);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('moving the selected feed reparents the ancestor', (
     tester,
@@ -199,15 +220,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(feedOf(tester).selectedFeedParentCategory, 'Tech');
 
-    await ctx.read<SubscriptionProvider>().moveFeedToCategory(
-      'https://a.example/feed',
-      'Science',
+    // Real Hive I/O completes only outside the fake-async zone.
+    await tester.runAsync(
+      () => ctx.read<SubscriptionProvider>().moveFeedToCategory(
+        'https://a.example/feed',
+        'Science',
+      ),
     );
     await tester.pumpAndSettle();
 
     expect(feedOf(tester).selectedFeedParentCategory, 'Science');
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('All Articles tile is pinned above the scrollable tree', (
     tester,
@@ -238,7 +262,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('All Articles'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('All Articles tap clears scope and shows selected state', (
     tester,
@@ -266,7 +290,7 @@ void main() {
     );
     expect(tile.properties.selected, isTrue);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('status-only notifications do not rebuild the mobile list', (
     tester,
@@ -275,36 +299,32 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     // The refresh on first update keeps cached items of subscribed feeds
-    // only; Hive's in-memory view updates synchronously.
-    final box = Hive.box('feeds');
-    box.put(
-      'subscriptions',
-      jsonEncode([
-        FeedSubscription(
-          url: 'https://x/feed',
-          name: 'Feed',
-          category: 'News',
-        ).toJson(),
-      ]),
+    // only. Written outside the fake-async zone: a Hive write started
+    // inside it never completes and holds the box's write lock for every
+    // later write in this file.
+    await tester.runAsync(
+      () => Hive.box('feeds').putAll({
+        'subscriptions': jsonEncode([
+          FeedSubscription(
+            url: 'https://x/feed',
+            name: 'Feed',
+            category: 'News',
+          ).toJson(),
+        ]),
+        'cachedItemsJson': jsonEncode([
+          FeedItem(
+            id: 'row-1',
+            siteName: 'Feed',
+            title: 'Stable row',
+            description: 'body',
+            link: 'https://x/row-1',
+            feedUrl: 'https://x/feed',
+            pubDate: DateTime.now().toUtc(),
+          ).toJson(),
+        ]),
+      }),
     );
-    box.put(
-      'cachedItemsJson',
-      jsonEncode([
-        FeedItem(
-          id: 'row-1',
-          siteName: 'Feed',
-          title: 'Stable row',
-          description: 'body',
-          link: 'https://x/row-1',
-          feedUrl: 'https://x/feed',
-          pubDate: DateTime.now().toUtc(),
-        ).toJson(),
-      ]),
-    );
-    addTearDown(() {
-      // Not awaited: file I/O cannot complete inside the fake-async zone.
-      box.deleteAll(['cachedItemsJson', 'subscriptions']);
-    });
+    clearFeedsOnTearDown(tester);
 
     // The cache decodes via compute(), which completes only when the
     // provider is created outside the fake-async zone.
@@ -352,13 +372,17 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: providers(),
-        child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const HomeScreen(),
+    // Providers start outside the fake-async zone so their startup Hive
+    // writes complete instead of blocking later tests in this file.
+    await tester.runAsync(
+      () => tester.pumpWidget(
+        MultiProvider(
+          providers: providers(),
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const HomeScreen(),
+          ),
         ),
       ),
     );
@@ -397,7 +421,10 @@ void main() {
       tester.view.physicalSize = const Size(1600, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(homeApp());
+      // Providers start outside the fake-async zone so their startup Hive
+      // writes complete instead of holding the box's write lock for later
+      // tests in this file.
+      await tester.runAsync(() => tester.pumpWidget(homeApp()));
       await tester.pumpAndSettle();
     }
 
@@ -412,7 +439,7 @@ void main() {
 
       expect(find.byType(DesktopHomeScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('Escape pops the pushed Settings route', (tester) async {
       if (!PlatformCaps.isDesktop) return;
@@ -432,28 +459,67 @@ void main() {
 
       expect(find.byType(DesktopHomeScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('Focus Read Mode toggles and Escape exits it', (tester) async {
       if (!PlatformCaps.isDesktop) return;
 
-      Hive.box('feeds').put(
-        'cachedItemsJson',
-        jsonEncode([
-          FeedItem(
-            id: 'a1',
-            siteName: 'Feed',
-            title: 'Article One',
-            description: 'body',
-            link: 'https://x/a1',
-            feedUrl: 'https://x/feed',
-            pubDate: DateTime.utc(2026, 10, 17),
-          ).toJson(),
-        ]),
+      // The refresh on first update keeps cached items of subscribed
+      // feeds only, so the article's feed must be subscribed.
+      // Written outside the fake-async zone: a Hive write started inside it
+      // never completes and holds the box's write lock for every later one.
+      await tester.runAsync(
+        () => Hive.box('feeds').putAll({
+          'subscriptions': jsonEncode([
+            FeedSubscription(
+              url: 'https://x/feed',
+              name: 'Feed',
+              category: 'News',
+            ).toJson(),
+          ]),
+          'cachedItemsJson': jsonEncode([
+            FeedItem(
+              id: 'a1',
+              siteName: 'Feed',
+              title: 'Article One',
+              description: 'body',
+              link: 'https://x/a1',
+              feedUrl: 'https://x/feed',
+              pubDate: DateTime.utc(2026, 10, 17),
+            ).toJson(),
+          ]),
+        }),
       );
-      await pumpDesktop(tester);
+      clearFeedsOnTearDown(tester);
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // The cache decodes via compute(), which completes only when the
+      // provider is created outside the fake-async zone.
+      await tester.runAsync(() => tester.pumpWidget(homeApp()));
+      for (
+        var i = 0;
+        i < 100 && find.text('Article One').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
 
       await tester.tap(find.text('Article One').first);
+      await tester.pump();
+      // Opening marks the article read; write the batched mark now, out of
+      // the fake-async zone, instead of from a fake timer whose Hive write
+      // would never complete and would block the teardown's clear.
+      await tester.runAsync(
+        () => tester
+            .element(find.byType(DesktopHomeScreen))
+            .read<FeedProvider>()
+            .flushReadStates(),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('Focus Read Mode'));
@@ -464,7 +530,224 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Focus Read Mode'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('Tab never focuses the panes Focus Read Mode hides', (
+      tester,
+    ) async {
+      if (!PlatformCaps.isDesktop) return;
+
+      // The refresh on first update keeps cached items of subscribed
+      // feeds only, so the article's feed must be subscribed.
+      // Written outside the fake-async zone: a Hive write started inside it
+      // never completes and holds the box's write lock for every later one.
+      await tester.runAsync(
+        () => Hive.box('feeds').putAll({
+          'subscriptions': jsonEncode([
+            FeedSubscription(
+              url: 'https://x/feed',
+              name: 'Feed',
+              category: 'News',
+            ).toJson(),
+          ]),
+          'cachedItemsJson': jsonEncode([
+            FeedItem(
+              id: 'a1',
+              siteName: 'Feed',
+              title: 'Article One',
+              description: 'body',
+              link: 'https://x/a1',
+              feedUrl: 'https://x/feed',
+              pubDate: DateTime.utc(2026, 10, 17),
+            ).toJson(),
+          ]),
+        }),
+      );
+      clearFeedsOnTearDown(tester);
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      // The cache decodes via compute(), which completes only when the
+      // provider is created outside the fake-async zone.
+      await tester.runAsync(() => tester.pumpWidget(homeApp()));
+      for (
+        var i = 0;
+        i < 100 && find.text('Article One').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+
+      await tester.tap(find.text('Article One').first);
+      await tester.pump();
+      // Opening marks the article read; write the batched mark now, out of
+      // the fake-async zone, instead of from a fake timer whose Hive write
+      // would never complete and would block the teardown's clear.
+      await tester.runAsync(
+        () => tester
+            .element(find.byType(DesktopHomeScreen))
+            .read<FeedProvider>()
+            .flushReadStates(),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Focus Read Mode'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
+
+      // Phase 4 D: the hidden panes stay mounted at width 0; keyboard
+      // traversal must not land in them.
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final ctx = FocusManager.instance.primaryFocus?.context;
+        if (ctx == null) continue;
+        expect(
+          ctx.findAncestorWidgetOfExactType<DesktopSidebar>() == null &&
+              ctx.findAncestorWidgetOfExactType<DesktopArticleListPane>() ==
+                  null,
+          isTrue,
+          reason:
+              'Tab $i focused a hidden pane: '
+              '${FocusManager.instance.primaryFocus}',
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets(
+      'search focused, Focus Read Mode by mouse, Escape: shortcuts survive',
+      (tester) async {
+        if (!PlatformCaps.isDesktop) return;
+
+        // The refresh on first update keeps cached items of subscribed
+        // feeds only, so the article's feed must be subscribed.
+        // Written outside the fake-async zone: a Hive write started inside it
+        // never completes and holds the box's write lock for every later one.
+        await tester.runAsync(
+          () => Hive.box('feeds').putAll({
+            'subscriptions': jsonEncode([
+              FeedSubscription(
+                url: 'https://x/feed',
+                name: 'Feed',
+                category: 'News',
+              ).toJson(),
+            ]),
+            'cachedItemsJson': jsonEncode([
+              FeedItem(
+                id: 'a1',
+                siteName: 'Feed',
+                title: 'Article One',
+                description: 'body',
+                link: 'https://x/a1',
+                feedUrl: 'https://x/feed',
+                pubDate: DateTime.utc(2026, 10, 17),
+              ).toJson(),
+            ]),
+          }),
+        );
+        clearFeedsOnTearDown(tester);
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        // The cache decodes via compute(), which completes only when the
+        // provider is created outside the fake-async zone.
+        await tester.runAsync(() => tester.pumpWidget(homeApp()));
+        for (
+          var i = 0;
+          i < 100 && find.text('Article One').evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+        }
+
+        await tester.tap(find.text('Article One').first);
+        await tester.pump();
+        // Opening marks the article read; write the batched mark now, out of
+        // the fake-async zone, instead of from a fake timer whose Hive write
+        // would never complete and would block the teardown's clear.
+        await tester.runAsync(
+          () => tester
+              .element(find.byType(DesktopHomeScreen))
+              .read<FeedProvider>()
+              .flushReadStates(),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        bool searchFocused() => tester
+            .widgetList<EditableText>(find.byType(EditableText))
+            .any((e) => e.focusNode.hasFocus);
+        expect(searchFocused(), isTrue);
+        await tester.tap(find.byTooltip('Focus Read Mode'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit Focus Mode'), findsOneWidget);
+
+        // The search field is now inside a pane that takes no focus.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('Focus Read Mode'),
+          findsOneWidget,
+          reason: 'Escape did not exit Focus Read Mode',
+        );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(searchFocused(), isTrue, reason: 'Ctrl+F after Escape');
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
+    // Phase 4 D: after Ctrl+F then Escape, focus must stay inside the shell
+    // so its shortcuts keep working (REMAINING-RISKS: "focus may leave the
+    // shell").
+    testWidgets('Ctrl+F, Escape, Ctrl+F: the shortcuts keep working', (
+      tester,
+    ) async {
+      if (!PlatformCaps.isDesktop) return;
+      await pumpDesktop(tester);
+      bool searchFocused() => tester
+          .widgetList<EditableText>(find.byType(EditableText))
+          .any((e) => e.focusNode.hasFocus);
+
+      for (var round = 0; round < 2; round++) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(searchFocused(), isTrue, reason: 'Ctrl+F round $round');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(searchFocused(), isFalse, reason: 'Escape round $round');
+        final primary = FocusManager.instance.primaryFocus;
+        final shell = tester.element(find.byType(DesktopHomeScreen));
+        expect(
+          primary?.context != null &&
+              (primary!.context == shell ||
+                  primary.context!
+                          .findAncestorWidgetOfExactType<DesktopHomeScreen>() !=
+                      null),
+          isTrue,
+          reason: 'focus left the shell: $primary',
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('consecutive Escape presses stay safe', (tester) async {
       if (!PlatformCaps.isDesktop) return;
@@ -479,7 +762,7 @@ void main() {
 
       expect(find.byType(DesktopHomeScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   testWidgets('a category literally named All News stays a normal node', (
@@ -489,11 +772,21 @@ void main() {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(sidebarApp());
+    clearFeedsOnTearDown(tester);
+    // Providers are created and the subscription written outside the
+    // fake-async zone, where real Hive I/O can complete.
+    await tester.runAsync(() => tester.pumpWidget(sidebarApp()));
     final ctx = tester.element(find.byType(DesktopSidebar));
-    await ctx.read<SubscriptionProvider>().addFeedsBatch([
-      (url: 'https://n.example/feed', name: 'News Feed', category: 'All News'),
-    ]);
+    await tester.runAsync(() async {
+      await ctx.read<SubscriptionProvider>().addFeedsBatch([
+        (
+          url: 'https://n.example/feed',
+          name: 'News Feed',
+          category: 'All News',
+        ),
+      ]);
+      await tester.pump();
+    });
     await tester.pumpAndSettle();
 
     // Selecting the user category must not resolve to the global scope.
@@ -501,5 +794,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctx.read<FeedProvider>().selectedCategory, 'All News');
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

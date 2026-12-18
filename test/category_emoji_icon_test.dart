@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:ice_cream_rss_reader/providers/subscription_provider.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,6 +18,7 @@ void main() {
 
   setUp(() async {
     await Hive.box('feeds').clear();
+    await clearListSnapshot(Hive.box('feeds'));
   });
 
   test('setCategoryEmoji stores and returns the emoji', () async {

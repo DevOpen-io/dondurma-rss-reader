@@ -1,0 +1,23 @@
+== journal 1000 rerun
+append+fsync median 877 us p95 1010 us
+{"variant":"journal","records":1000,"seed_us":325104,"disk_bytes":21135367,"cold_list_us":195198,"cold_list_stall_us":18075,"list_rows":1000,"rss_after_list_delta":102891520,"cold_lookup_us":158860,"w
+== sqlite n=1000
+append+fsync median 880 us p95 1173 us
+{"variant":"sqlite_meta+body_table","records":1000,"sqlite_version":"3.54.1","seed_us":369668,"disk_bytes":22921216,"cold_list_us":9778,"list_rows":1000,"rss_after_list_delta":8192,"cold_lookup_us":31
+{"variant":"sqlite_meta+body_files","records":1000,"sqlite_version":"3.54.1","seed_us":312538,"disk_bytes":21211030,"cold_list_us":9253,"list_rows":1000,"rss_after_list_delta":8192,"cold_lookup_us":32
+== sqlite n=10000
+append+fsync median 876 us p95 1063 us
+{"variant":"sqlite_meta+body_table","records":10000,"sqlite_version":"3.54.1","seed_us":3335247,"disk_bytes":232439808,"cold_list_us":31539,"list_rows":10000,"rss_after_list_delta":122880,"cold_lookup
+{"variant":"sqlite_meta+body_files","records":10000,"sqlite_version":"3.54.1","seed_us":2600314,"disk_bytes":214822386,"cold_list_us":27657,"list_rows":10000,"rss_after_list_delta":1384448,"cold_looku
+== sqlite n=25000
+append+fsync median 3710 us p95 20036 us
+{"variant":"sqlite_meta+body_table","records":25000,"sqlite_version":"3.54.1","seed_us":8704346,"disk_bytes":582389760,"cold_list_us":65684,"list_rows":25000,"rss_after_list_delta":811008,"cold_lookup
+{"variant":"sqlite_meta+body_files","records":25000,"sqlite_version":"3.54.1","seed_us":6246659,"disk_bytes":539211295,"cold_list_us":69598,"list_rows":25000,"rss_after_list_delta":33300480,"cold_look
+== sqlite n=50000
+append+fsync median 916 us p95 1137 us
+{"variant":"sqlite_meta+body_table","records":50000,"sqlite_version":"3.54.1","seed_us":18986628,"disk_bytes":1168732160,"cold_list_us":147188,"list_rows":50000,"rss_after_list_delta":28012544,"cold_l
+{"variant":"sqlite_meta+body_files","records":50000,"sqlite_version":"3.54.1","seed_us":12519245,"disk_bytes":1083043814,"cold_list_us":151266,"list_rows":50000,"rss_after_list_delta":33443840,"cold_l
+== sqlite n=100000
+append+fsync median 924 us p95 1082 us
+{"variant":"sqlite_meta+body_table","records":100000,"sqlite_version":"3.54.1","seed_us":40731712,"disk_bytes":2332606464,"cold_list_us":301528,"list_rows":100000,"rss_after_list_delta":48443392,"cold
+{"variant":"sqlite_meta+body_files","records":100000,"sqlite_version":"3.54.1","seed_us":25362033,"disk_bytes":2162005866,"cold_list_us":291750,"list_rows":100000,"rss_after_list_delta":6348800,"cold_

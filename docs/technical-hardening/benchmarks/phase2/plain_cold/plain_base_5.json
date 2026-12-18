@@ -1,0 +1,18 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "mode": "flutter test (host VM, JIT)",
+  "results": [
+    {
+      "name": "plain_words_20000",
+      "items": 20000,
+      "rules": [
+        "sponsored",
+        "giveaway"
+      ],
+      "first_pass_sync_ms": 65.341,
+      "longest_ui_stall_ms": 67.664,
+      "visible_first_pass": 20000,
+      "visible_after_settle": 20000
+    }
+  ]
+}

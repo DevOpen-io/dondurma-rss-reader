@@ -22,6 +22,10 @@ class WidgetUpdateService {
   }
 
   /// Updates the feed-based widgets (Latest, Category).
+  /// The Kotlin package of the widget receivers (`namespace` in
+  /// android/app/build.gradle.kts), not the application id.
+  static const _androidWidgets = 'io.devopen.dondurma.widgets';
+
   static Future<void> updateFeedWidgets(List<FeedItem> allItems) async {
     if (!PlatformCaps.supportsHomeWidget) return;
     if (!_initialized) initialize();
@@ -35,12 +39,14 @@ class WidgetUpdateService {
 
       await Future.wait([_saveLatest(sorted), _saveCategory(sorted)]);
       await Future.wait([
+        // Full class names: a bare name is resolved against the application
+        // id, which an id suffix (the acceptance build) changes (D-3).
         HomeWidget.updateWidget(
-          androidName: 'widgets.LatestNewsWidgetReceiver',
+          qualifiedAndroidName: '$_androidWidgets.LatestNewsWidgetReceiver',
           iOSName: 'LatestNewsWidget',
         ),
         HomeWidget.updateWidget(
-          androidName: 'widgets.CategoryWidgetReceiver',
+          qualifiedAndroidName: '$_androidWidgets.CategoryWidgetReceiver',
           iOSName: 'CategoryWidget',
         ),
       ]);

@@ -1,0 +1,40 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "mode": "flutter test (host VM, JIT)",
+  "results": [
+    {
+      "name": "alternation_2000",
+      "items": 2000,
+      "rules": [
+        "/(foo|bar)+ news/"
+      ],
+      "first_pass_sync_ms": 16.625,
+      "longest_ui_stall_ms": 18.95,
+      "visible_first_pass": 1000,
+      "visible_after_settle": 1000
+    },
+    {
+      "name": "polynomial_40x300",
+      "items": 40,
+      "rules": [
+        "/\\w+\\s*\\w+x/"
+      ],
+      "first_pass_sync_ms": 2396.974,
+      "longest_ui_stall_ms": 2399.141,
+      "visible_first_pass": 40,
+      "visible_after_settle": 40
+    },
+    {
+      "name": "plain_words_20000",
+      "items": 20000,
+      "rules": [
+        "sponsored",
+        "giveaway"
+      ],
+      "first_pass_sync_ms": 45.342,
+      "longest_ui_stall_ms": 47.527,
+      "visible_first_pass": 20000,
+      "visible_after_settle": 20000
+    }
+  ]
+}

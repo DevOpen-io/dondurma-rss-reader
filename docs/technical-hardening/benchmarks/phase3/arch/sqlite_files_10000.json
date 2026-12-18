@@ -1,0 +1,35 @@
+{
+ "variant": "sqlite_meta+body_files",
+ "records": 10000,
+ "sqlite_version": "3.54.1",
+ "seed_us": 2600314,
+ "disk_bytes": 214822386,
+ "cold_list_us": 27657,
+ "list_rows": 10000,
+ "rss_after_list_delta": 1384448,
+ "cold_lookup_us": 375,
+ "warm_lookup": {
+  "median_us": 16,
+  "p95_us": 31,
+  "max_us": 2161
+ },
+ "body_fetch": {
+  "median_us": 52,
+  "p95_us": 308,
+  "max_us": 1613
+ },
+ "update_meta": {
+  "median_us": 3513,
+  "p95_us": 29859,
+  "max_us": 50018
+ },
+ "update_body": {
+  "median_us": 3563,
+  "p95_us": 6689,
+  "max_us": 6689
+ },
+ "wal_bytes_before_checkpoint": 164832,
+ "checkpoint_us": 6281,
+ "rss_steady": 269807616,
+ "max_rss": 324919296
+}

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import '../models/feed_item.dart';
+import '../services/restore_coordinator.dart';
 import '../services/article_identity.dart';
 import '../services/article_preparation_service.dart';
 import '../services/article_record_store.dart';
@@ -46,7 +47,41 @@ class BookmarkProvider extends ChangeNotifier {
   int _claimVersion = 0;
   int get claimVersion => _claimVersion;
 
+  /// Bookmarks whose durable record is still being registered: until that
+  /// settles, a missing record is not yet a failed save (#41 honesty).
+  final Set<(String, String)> _claimsInFlight = {};
+  bool isClaimPending(FeedItem item) =>
+      _claimsInFlight.contains((item.feedUrl, item.id));
+
   bool _disposed = false;
+
+  /// Record-store work started without awaiting it (owner strips, delayed
+  /// registrations): [idle] waits for it.
+  final _inFlight = <Future<void>>{};
+
+  void _track(Future<void> work) {
+    final guarded = work.catchError((Object e) {
+      debugPrint('[bookmarks] background record work failed: $e');
+    });
+    _inFlight.add(guarded);
+    guarded.whenComplete(() => _inFlight.remove(guarded)).ignore();
+  }
+
+  /// Completes once the record-store work this provider started — and the
+  /// preparation queue it fed — has finished (a test's teardown, or a
+  /// caller that must not race it).
+  @visibleForTesting
+  Future<void> get idle async {
+    // The startup re-registration of saved bookmarks reads the store
+    // before it reaches the preparation queue.
+    await restoration.catchError((_) {});
+    while (true) {
+      final pending = [..._inFlight];
+      await Future.wait(pending);
+      await _preparation?.idle;
+      if (_inFlight.isEmpty) return;
+    }
+  }
   int _restoreGeneration = 0;
 
   /// Startup restoration writes only local records; automatic downloads keep
@@ -201,7 +236,7 @@ class BookmarkProvider extends ChangeNotifier {
           expectedEpoch: epoch,
           claimCheck: claimStillLive,
         );
-        if (result == StoreWriteResult.failed && claimStillLive()) {
+        if (result.retryable && claimStillLive()) {
           result = await prep.registerArticle(
             item,
             const {'bookmark'},
@@ -236,14 +271,14 @@ class BookmarkProvider extends ChangeNotifier {
   /// queued registerArticle can never re-add the owner being stripped.
   void _stripBookmarkOwner(ArticleRef ref) {
     final prep = _preparation;
-    unawaited(() async {
+    _track(() async {
       for (var attempt = 0; attempt < 2; attempt++) {
         final result = prep != null
             ? await prep.mutateRecord(ref, _stripBookmarkMutation(ref))
             : await _recordStore.mutate(ref, _stripBookmarkMutation(ref));
         // Fenced by a reset: nothing landed, and the new era owns cleanup.
         if (result == StoreWriteResult.rejected) return;
-        if (result != StoreWriteResult.failed) {
+        if (result == StoreWriteResult.applied) {
           // Claim is durable now — listeners may re-derive status labels.
           _claimLanded();
           // The record may have just become ownerless — release its bytes.
@@ -298,6 +333,9 @@ class BookmarkProvider extends ChangeNotifier {
   /// [isBookmarked] set to `true`. Persistence is fire-and-forget
   /// (not awaited) to keep the UI responsive.
   void toggleBookmark(FeedItem originalItem) {
+    // A running restore's rollback would erase the toggle (the UI is
+    // blocked then; this covers any other caller).
+    if (RestoreCoordinator.active) return;
     final String id = originalItem.id;
     final bool isPresent = isBookmarked(id, feedUrl: originalItem.feedUrl);
     bool matches(FeedItem b) => b.id == id && b.feedUrl == originalItem.feedUrl;
@@ -319,29 +357,39 @@ class BookmarkProvider extends ChangeNotifier {
       // article in a single pass (the explicit-action metered permit).
       final prep = _preparation;
       if (prep != null) {
+        final key = (updatedItem.feedUrl, id);
+        _claimsInFlight.add(key);
         // claimCheck runs INSIDE the store lock at mutation time: an
         // un-bookmark racing this delayed registration leaves no ghost
         // 'bookmark' owner behind — including on the retry.
         bool claimStillLive() =>
             !_disposed && isBookmarked(id, feedUrl: updatedItem.feedUrl);
         final fullText = _fullTextFor?.call(updatedItem.feedUrl) ?? true;
-        unawaited(() async {
-          var result = await prep.registerArticle(
-            updatedItem,
-            const {'bookmark'},
-            fullText: fullText,
-            claimCheck: claimStillLive,
-          );
-          // One immediate retry on storage failure — a rejected/failed
-          // register would otherwise leave a bookmark with no durable
-          // record and no later reconciliation.
-          if (result == StoreWriteResult.failed && claimStillLive()) {
+        _track(() async {
+          StoreWriteResult result;
+          try {
             result = await prep.registerArticle(
               updatedItem,
               const {'bookmark'},
               fullText: fullText,
               claimCheck: claimStillLive,
             );
+            // One immediate retry on storage failure — a rejected/failed
+            // register would otherwise leave a bookmark with no durable
+            // record and no later reconciliation.
+            if (result.retryable && claimStillLive()) {
+              result = await prep.registerArticle(
+                updatedItem,
+                const {'bookmark'},
+                fullText: fullText,
+                claimCheck: claimStillLive,
+              );
+            }
+          } finally {
+            _claimsInFlight.remove(key);
+          }
+          if (result != StoreWriteResult.applied || !claimStillLive()) {
+            if (!_disposed) notifyListeners();
           }
           if (result == StoreWriteResult.applied && claimStillLive()) {
             // The claim landed — labels may already read "save requested".
@@ -371,44 +419,80 @@ class BookmarkProvider extends ChangeNotifier {
   /// write. Like bookmarks restored at startup they only get their durable
   /// record here; the unmetered preparation sweep downloads their text and
   /// images later — a restore never spends mobile data on its own.
-  /// Returns how many were added.
-  int restoreBookmarks(Iterable<FeedItem> items) {
-    final added = <FeedItem>[];
+  /// Completes with how many were added once they are written; a failed
+  /// write fails the returned future. Their durable records register once
+  /// [registerAfter] completes with true — a whole-app restore passes its
+  /// commit, after the settings each record's full-text choice follows are
+  /// in place; false (a rolled-back restore) registers nothing.
+  Future<int> restoreBookmarks(
+    Iterable<FeedItem> items, {
+    Future<bool>? registerAfter,
+  }) async {
     final seen = <(String, String)>{};
-    for (final item in items) {
-      if (isBookmarked(item.id, feedUrl: item.feedUrl) ||
-          !seen.add((item.feedUrl, item.id))) {
-        continue;
-      }
+    // Decide against the bookmarks saved before this restore: adding one
+    // source's copy marks its id bookmarked before the snapshot index
+    // knows the source, which would hide another feed's article with the
+    // same id.
+    final fresh = [
+      for (final item in items)
+        if (!isBookmarked(item.id, feedUrl: item.feedUrl) &&
+            seen.add((item.feedUrl, item.id)))
+          item,
+    ];
+    final added = <FeedItem>[];
+    final prep = _preparation;
+    for (final item in fresh) {
       final saved = item.copyWith(isBookmarked: true);
       _bookmarkedItemIds.add(item.id);
       _savedBookmarks.add(saved);
       added.add(saved);
+      if (prep != null) _claimsInFlight.add((item.feedUrl, item.id));
     }
     if (added.isEmpty) return 0;
     _indexSnapshots();
     notifyListeners();
-    _saveBookmarkStates();
-    final prep = _preparation;
+    void settle() {
+      for (final item in added) {
+        _claimsInFlight.remove((item.feedUrl, item.id));
+      }
+    }
+
+    // Captured before the write: a reset landing during it must fence off
+    // the durable records registered below.
+    final generation = _restoreGeneration;
+    try {
+      await _saveBookmarkStates();
+    } catch (_) {
+      settle();
+      rethrow;
+    }
     if (prep != null) {
-      final generation = _restoreGeneration;
-      unawaited(() async {
+      _track(() async {
         var registered = false;
-        for (final item in added) {
-          bool claimStillLive() =>
-              !_disposed &&
-              generation == _restoreGeneration &&
-              isBookmarked(item.id, feedUrl: item.feedUrl);
-          if (!claimStillLive()) continue;
-          final result = await prep.registerArticle(
-            item,
-            const {'bookmark'},
-            fullText: _fullTextFor?.call(item.feedUrl) ?? true,
-            claimCheck: claimStillLive,
-          );
-          registered = registered || result == StoreWriteResult.applied;
+        try {
+          if (registerAfter != null && !await registerAfter) return;
+          for (final item in added) {
+            bool claimStillLive() =>
+                !_disposed &&
+                generation == _restoreGeneration &&
+                isBookmarked(item.id, feedUrl: item.feedUrl);
+            if (!claimStillLive()) continue;
+            final result = await prep.registerArticle(
+              item,
+              const {'bookmark'},
+              fullText: _fullTextFor?.call(item.feedUrl) ?? true,
+              claimCheck: claimStillLive,
+            );
+            registered = registered || result == StoreWriteResult.applied;
+          }
+        } finally {
+          settle();
+          if (registered && !_disposed) {
+            _claimLanded();
+          } else if (!_disposed) {
+            notifyListeners();
+          }
         }
-        if (registered && !_disposed) _claimLanded();
       }());
     }
     return added.length;
@@ -462,9 +546,22 @@ class BookmarkProvider extends ChangeNotifier {
     return feeds == null || feeds.contains(feedUrl);
   }
 
+  /// Replaces the in-memory bookmarks and tags with what storage holds now
+  /// (after a rolled-back restore). Pending restore registrations are
+  /// fenced off.
+  void reloadFromStorage() {
+    _restoreGeneration++;
+    _claimsInFlight.clear();
+    _savedBookmarks = [];
+    _bookmarkedItemIds = {};
+    _tags.clear();
+    _loadBookmarks();
+  }
+
   /// Clears all bookmarks and resets to default state.
   Future<void> factoryReset() async {
     _restoreGeneration++;
+    _claimsInFlight.clear();
     _savedBookmarks.clear();
     _bookmarkedItemIds.clear();
     _tags.clear();

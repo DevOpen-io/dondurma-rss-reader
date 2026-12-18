@@ -9,6 +9,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:provider/provider.dart';
 
 import 'package:ice_cream_rss_reader/l10n/app_localizations.dart';
+import 'package:ice_cream_rss_reader/services/feed_cache_policy.dart';
 import 'package:ice_cream_rss_reader/providers/bookmark_provider.dart';
 import 'package:ice_cream_rss_reader/providers/feed_provider.dart';
 import 'package:ice_cream_rss_reader/providers/settings_provider.dart';
@@ -141,6 +142,7 @@ void main() {
     // Real async zone: awaiting Hive writes in a widget test body hangs.
     setUp(() async {
       await Hive.box('feeds').clear();
+      await clearListSnapshot(Hive.box('feeds'));
       subs = SubscriptionProvider();
       await subs.addFeed('https://x.com/f', 'X Feed', 'News');
     });

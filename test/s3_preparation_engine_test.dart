@@ -32,8 +32,8 @@ void main() {
     stateFile = File('${tempDir.path}/prep_$stamp.json');
     mediaDir = Directory('${tempDir.path}/media_$stamp')
       ..createSync(recursive: true);
-    // Session-scoped extraction state (deferred markers, failure
-    // cooldowns) is process-wide — isolate each test.
+    // Session-scoped extraction state (failure cooldowns) is
+    // process-wide — isolate each test.
     FullTextExtractionService.debugClearSession();
   });
 
@@ -67,6 +67,7 @@ void main() {
   ArticlePreparationService service({
     http_testing.MockClient? client,
     Future<String?> Function(String url)? extract,
+    Future<FullTextResult> Function(String url)? extractResult,
     Duration? minHostGap,
     FeedBackoff? backoff,
     DateTime Function()? now,
@@ -75,7 +76,14 @@ void main() {
     mediaStore: ArticleMediaStore(root: mediaDir),
     client:
         client ?? http_testing.MockClient((_) async => http.Response('', 404)),
-    extractFullText: extract,
+    extractFullText:
+        extractResult ??
+        (extract == null
+            ? null
+            : (url) async => switch (await extract(url)) {
+                final String html => FullTextResult.extracted(html),
+                null => const FullTextResult.failed(),
+              }),
     minHostGap: minHostGap ?? Duration.zero,
     backoff: backoff,
     now: now,
@@ -511,11 +519,11 @@ void main() {
       final backoff = FeedBackoff();
       var extractCalls = 0;
       final svc = service(
-        extract: (_) async {
+        extractResult: (_) async {
           extractCalls++;
           // The extraction's own pace wait spanned a sibling request's
-          // 429 — it saw the shared cooldown and returned null without
-          // fetching, marking the URL deferred the way the real service
+          // 429 — it saw the shared cooldown and returned without
+          // fetching, reporting the call deferred the way the real service
           // does. By the time prep inspects the result the host is
           // already cooled, so the attempt must be deferred, not failed.
           backoff.recordFailure(
@@ -527,10 +535,7 @@ void main() {
             ),
             DateTime.now(),
           );
-          FullTextExtractionService.debugMarkDeferred(
-            'https://example.com/article/1',
-          );
-          return null;
+          return const FullTextResult.deferred();
         },
         backoff: backoff,
       );
@@ -677,6 +682,73 @@ void main() {
       ]);
       expect(calls, 1);
     });
+  });
+
+  test('control: the same download without the removal is stored ready',
+      () async {
+    final client = http_testing.MockClient(
+      (req) async => req.url.path.endsWith('.png')
+          ? http.Response(
+              'image bytes',
+              200,
+              headers: {'content-type': 'image/png'},
+            )
+          : http.Response('', 404),
+    );
+    final svc = service(client: client, extract: (_) async => null);
+    await svc.registerArticle(item(imageUrl: 'https://e.com/i.png'), const {
+      'bookmark',
+    });
+    await svc.prepareArticle(ref('art-1'));
+    final record = await newStore().read(ref('art-1'));
+    expect(record?.media['https://e.com/i.png']?.state, MediaState.ready);
+    expect(mediaDir.listSync(recursive: true).whereType<File>(), isNotEmpty);
+  });
+
+  // Phase 5 D: the bookmark is removed while its image downloads. The
+  // finished download must neither write a file nor mark the piece ready
+  // for a record nobody owns any more.
+  test('a bookmark removed during its media download leaves no file and '
+      'no ready piece', () async {
+    final requested = Completer<void>();
+    final respond = Completer<void>();
+    final client = http_testing.MockClient((req) async {
+      if (!req.url.path.endsWith('.png')) return http.Response('', 404);
+      requested.complete();
+      await respond.future;
+      return http.Response(
+        'image bytes',
+        200,
+        headers: {'content-type': 'image/png'},
+      );
+    });
+    final svc = service(client: client, extract: (_) async => null);
+    await svc.registerArticle(item(imageUrl: 'https://e.com/i.png'), const {
+      'bookmark',
+    });
+    final preparing = svc.prepareArticle(ref('art-1'));
+    await requested.future;
+    // The user removes the bookmark mid-download; the sweep runs.
+    await svc.mutateRecord(
+      ref('art-1'),
+      (current) => current?.copyWith(
+        owners: {...current.owners}..remove('bookmark'),
+      ),
+    );
+    await svc.sweepCleanup();
+    respond.complete();
+    await preparing;
+    final record = await newStore().read(ref('art-1'));
+    expect(
+      record?.media['https://e.com/i.png']?.state,
+      isNot(MediaState.ready),
+    );
+    expect(
+      mediaDir.listSync(recursive: true).whereType<File>().where(
+        (f) => !f.path.contains('.tmp'),
+      ),
+      isEmpty,
+    );
   });
 
   group('permanent failures', () {
@@ -990,7 +1062,7 @@ void main() {
         recordStore: newStore(),
         mediaStore: ArticleMediaStore(root: mediaDir),
         client: client,
-        extractFullText: (_) async => 'ok',
+        extractFullText: (_) async => const FullTextResult.extracted('ok'),
         now: () => now,
       );
       await svc.registerArticle(item(imageUrl: 'https://e.com/r.png'), const {
@@ -1013,7 +1085,7 @@ void main() {
         recordStore: newStore(),
         mediaStore: ArticleMediaStore(root: mediaDir),
         client: client,
-        extractFullText: (_) async => 'ok',
+        extractFullText: (_) async => const FullTextResult.extracted('ok'),
         now: () => now,
       );
       await svc.registerArticle(item(imageUrl: 'https://e.com/r.png'), const {

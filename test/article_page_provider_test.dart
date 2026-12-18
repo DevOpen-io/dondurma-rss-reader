@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ice_cream_rss_reader/models/feed_item.dart';
@@ -11,9 +12,50 @@ import 'package:ice_cream_rss_reader/services/article_identity.dart';
 import 'package:ice_cream_rss_reader/services/article_media_store.dart';
 import 'package:ice_cream_rss_reader/services/article_record_store.dart';
 import 'package:ice_cream_rss_reader/services/full_text_extraction_service.dart';
+import 'package:ice_cream_rss_reader/services/indexed_archive.dart';
 import 'package:ice_cream_rss_reader/services/observed_article_persistence_io.dart';
 
 void main() {
+  test('a missing record in an archive that cannot be opened is reported '
+      'as unavailable, not as "no saved copy" (Phase 5 B)', () async {
+    final dir = Directory.systemTemp.createTempSync('archive_unavailable_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/feeds.hive$indexedArchiveSuffix';
+    // A database a newer app wrote: this build must not open or replace it.
+    sqlite3.open(path)
+      ..execute('CREATE TABLE t(x)')
+      ..execute('PRAGMA user_version=9')
+      ..close();
+    final records = ArticleRecordStore.migratingTo(
+      IndexedArchive(path: path),
+      journal: ArticleRecordStore(
+        KernelLockedArchivePersistence(
+          stateFile: File('${dir.path}/feeds.hive.article-archive.v3.json'),
+        ),
+      ),
+      journalBase: '${dir.path}/feeds.hive.article-archive.v3.json',
+      create: false,
+    );
+    final page = ArticlePageProvider(
+      item: FeedItem(
+        id: 'kept',
+        siteName: 'Example',
+        title: 'Saved',
+        description: '',
+        link: 'https://unavailable.test/a',
+        feedUrl: 'https://unavailable.test/feed',
+        isBookmarked: true,
+      ),
+    );
+    addTearDown(page.dispose);
+    await page.loadSavedCopy(
+      records: records,
+      media: ArticleMediaStore(root: Directory('${dir.path}/media')),
+    );
+    expect(page.recordStatus, isNull);
+    expect(page.archiveAvailability, ArchiveAvailability.unavailable);
+  });
+
   test('a manual full-text failure is recorded', () async {
     final page = ArticlePageProvider(
       item: FeedItem(

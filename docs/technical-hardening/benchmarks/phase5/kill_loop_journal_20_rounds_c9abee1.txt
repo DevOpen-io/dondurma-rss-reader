@@ -1,0 +1,22 @@
+# tool/crash/run_kill_loop.sh 20 (journal) on feat/indexed-storage at c9abee1, 2026-12-12
+round 1: killed after 645 acks; VERIFY ok 645 acknowledged, 1294 present
+round 2: killed after 608 acks; VERIFY ok 1253 acknowledged, 2514 present
+round 3: killed after 388 acks; VERIFY ok 1641 acknowledged, 3290 present
+round 4: killed after 255 acks; VERIFY ok 1896 acknowledged, 3802 present
+round 5: killed after 262 acks; VERIFY ok 2158 acknowledged, 4329 present
+round 6: killed after 129 acks; VERIFY ok 2287 acknowledged, 4590 present
+round 7: killed after 348 acks; VERIFY ok 2635 acknowledged, 5291 present
+round 8: killed after 318 acks; VERIFY ok 2953 acknowledged, 5930 present
+round 9: killed after 145 acks; VERIFY ok 3098 acknowledged, 6224 present
+round 10: killed after 191 acks; VERIFY ok 3289 acknowledged, 6608 present
+round 11: killed after 397 acks; VERIFY ok 3686 acknowledged, 7406 present
+round 12: killed after 176 acks; VERIFY ok 3862 acknowledged, 7762 present
+round 13: killed after 320 acks; VERIFY ok 4182 acknowledged, 8406 present
+round 14: killed after 228 acks; VERIFY ok 4410 acknowledged, 8867 present
+round 15: killed after 248 acks; VERIFY ok 4658 acknowledged, 9363 present
+round 16: killed after 44 acks; VERIFY ok 4702 acknowledged, 9455 present
+round 17: killed after 72 acks; VERIFY ok 4774 acknowledged, 9603 present
+round 18: killed after 140 acks; VERIFY ok 4914 acknowledged, 9883 present
+round 19: killed after 286 acks; VERIFY ok 5200 acknowledged, 10458 present
+round 20: killed after 176 acks; VERIFY ok 5376 acknowledged, 10814 present
+passed 20/20

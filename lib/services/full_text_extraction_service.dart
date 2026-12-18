@@ -13,6 +13,43 @@ import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' show parse;
 import 'package:html/dom.dart';
 
+/// What one [FullTextExtractionService.extract] call did.
+enum FullTextStatus {
+  /// The page was fetched and yielded an article body.
+  extracted,
+
+  /// A cooldown (the URL's own or its host's) skipped the call without any
+  /// request.
+  deferred,
+
+  /// A request ran and no article body came back.
+  failed,
+}
+
+/// The outcome of one extraction call, owned by that call alone.
+class FullTextResult {
+  const FullTextResult.extracted(String this.html)
+    : status = FullTextStatus.extracted,
+      httpStatus = null;
+  const FullTextResult.deferred()
+    : status = FullTextStatus.deferred,
+      html = null,
+      httpStatus = null;
+  const FullTextResult.failed({this.httpStatus})
+    : status = FullTextStatus.failed,
+      html = null;
+
+  final FullTextStatus status;
+
+  /// The extracted body; non-null only for [FullTextStatus.extracted].
+  final String? html;
+
+  /// The page's HTTP status when a non-200 answer caused the failure.
+  final int? httpStatus;
+
+  bool get isDeferred => status == FullTextStatus.deferred;
+}
+
 /// Extracts full article content from a webpage URL using heuristic scoring.
 ///
 /// Designed for feeds that only publish excerpts — fetches the original page,
@@ -33,6 +70,9 @@ class FullTextExtractionService {
 
   /// Largest article page read; bigger responses are abandoned mid-stream.
   static const int maxPageBytes = 8 * 1024 * 1024;
+
+  /// Largest Google News redirect answer read.
+  static const int maxRedirectAnswerBytes = 256 * 1024;
 
   static const _userAgent =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
@@ -97,31 +137,7 @@ class FullTextExtractionService {
   static void debugClearSession() {
     _cache.clear();
     _failedUntil.clear();
-    _deferredUrls.clear();
   }
-
-  // URLs whose last [extractFullText] call returned null WITHOUT firing
-  // a request — a cooldown gate skipped it. A caller distinguishes
-  // "deferred" (not an attempt — don't count a failure) from a fetch
-  // that actually ran and failed (e.g. the page's own 429).
-  static final Set<String> _deferredUrls = {};
-
-  /// Whether the last [extractFullText] call for [url] was skipped by a
-  /// cooldown without hitting the network.
-  bool wasDeferred(String url) => _deferredUrls.contains(url);
-
-  static void _markDeferred(String url) {
-    if (_deferredUrls.length >= _failedCapacity &&
-        !_deferredUrls.contains(url)) {
-      _deferredUrls.remove(_deferredUrls.first);
-    }
-    _deferredUrls.add(url);
-  }
-
-  /// Test seam — injected extract callbacks in tests simulate the
-  /// cooldown-skip path through this marker.
-  @visibleForTesting
-  static void debugMarkDeferred(String url) => _markDeferred(url);
 
   static void _recordFailure(
     String url,
@@ -269,7 +285,8 @@ class FullTextExtractionService {
   /// Fetches [url], extracts the main article body, and returns its inner HTML.
   ///
   /// Returns `null` if the page cannot be fetched or no suitable content block
-  /// is found.
+  /// is found. Callers that must tell a cooldown skip from a failed request
+  /// use [extract].
   ///
   /// [forceRefresh] bypasses the failure cache for explicit user-initiated
   /// retries (tapping "Full Article"), so a URL that failed on an automatic
@@ -277,23 +294,24 @@ class FullTextExtractionService {
   Future<String?> extractFullText(
     String url, {
     bool forceRefresh = false,
+  }) async => (await extract(url, forceRefresh: forceRefresh)).html;
+
+  /// [extractFullText] with the outcome of this call: extracted, deferred by
+  /// a cooldown without a request, or failed. The outcome belongs to the
+  /// call — concurrent calls for the same URL never see each other's.
+  Future<FullTextResult> extract(
+    String url, {
+    bool forceRefresh = false,
   }) async {
-    // Return cached result if available
-    if (_cache.containsKey(url)) return _cache[url];
-    if (_blocked(url, forceRefresh)) {
-      _markDeferred(url);
-      return null;
-    }
+    final cached = _cache[url];
+    if (cached != null) return FullTextResult.extracted(cached);
+    if (_blocked(url, forceRefresh)) return const FullTextResult.deferred();
 
     try {
       await pacer.pace(url);
       // The pace wait may have spanned a sibling request's 429 — the
       // cooldown learned while queued applies before this request too.
-      if (_blocked(url, forceRefresh)) {
-        _markDeferred(url);
-        return null;
-      }
-      _deferredUrls.remove(url);
+      if (_blocked(url, forceRefresh)) return const FullTextResult.deferred();
       final client = http.Client();
       // The URL whose host answered — the publisher page for a resolved
       // Google News link, so host-wide rate limits land on that host.
@@ -316,12 +334,11 @@ class FullTextExtractionService {
           final target = await _resolveGoogleNews(client, url, redirect);
           if (target == null) {
             _recordFailure(url, DateTime.now().add(transientFailureTtl));
-            return null;
+            return const FullTextResult.failed();
           }
           await pacer.pace(target);
           if (_hostBlocked(target, forceRefresh)) {
-            _markDeferred(url);
-            return null;
+            return const FullTextResult.deferred();
           }
           fetchedUrl = target;
           fetched = await _fetchPage(client, target);
@@ -368,13 +385,13 @@ class FullTextExtractionService {
             now,
           );
         }
-        return null;
+        return FullTextResult.failed(httpStatus: response.statusCode);
       }
 
       if (bodyBytes == null) {
         // Over the size limit — a retry would fetch the same page.
         _recordFailure(url, _permanentDeadline);
-        return null;
+        return const FullTextResult.failed();
       }
 
       // Full-page HTML parse + heuristic scoring is CPU-heavy (pages can be
@@ -383,15 +400,15 @@ class FullTextExtractionService {
 
       if (result != null && result.isNotEmpty) {
         _cachePut(url, result);
-        return result;
+        return FullTextResult.extracted(result);
       }
       _recordFailure(url, _permanentDeadline);
-      return null;
+      return const FullTextResult.failed();
     } catch (e) {
       debugPrint('FullTextExtractionService error for $url: $e');
       // Transport failures (timeout, DNS, socket) are transient by nature.
       _recordFailure(url, DateTime.now().add(transientFailureTtl));
-      return null;
+      return const FullTextResult.failed();
     }
   }
 
@@ -481,25 +498,32 @@ class FullTextExtractionService {
       ts,
       sg,
     ]);
-    final response = await client
-        .post(
-          Uri.parse(url).resolve('/_/DotsSplashUi/data/batchexecute'),
-          headers: {
-            'User-Agent': _userAgent,
-            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          },
-          body: {
+    final request =
+        http.Request(
+            'POST',
+            Uri.parse(url).resolve('/_/DotsSplashUi/data/batchexecute'),
+          )
+          ..headers['User-Agent'] = _userAgent
+          ..bodyFields = {
             'f.req': jsonEncode([
               [
                 ['Fbv4je', payload, null, 'generic'],
               ],
             ]),
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) return null;
+          };
+    // The answer is a few hundred bytes; any host can serve an /articles/
+    // stub, so the read is capped like every other response.
+    final (response, bytes) = await sendBounded(
+      client,
+      request,
+      maxBytes: maxRedirectAnswerBytes,
+      accept: (response) => response.statusCode == 200,
+      timeout: const Duration(seconds: 15),
+    );
+    if (response.statusCode != 200 || bytes == null) return null;
     // `)]}'` guard line, then one JSON envelope per line.
-    for (final line in const LineSplitter().convert(response.body)) {
+    final body = utf8.decode(bytes, allowMalformed: true);
+    for (final line in const LineSplitter().convert(body)) {
       if (!line.startsWith('[')) continue;
       try {
         for (final entry in jsonDecode(line) as List) {

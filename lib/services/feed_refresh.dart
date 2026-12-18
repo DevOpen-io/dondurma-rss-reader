@@ -180,7 +180,11 @@ class FeedRefresher {
       // same treatment as an unproven failure.
       // A feed with nothing cached (the global cache let it go) is fetched
       // anyway, or it would sit empty until its interval is up.
-      if (backoff.isBackedOff(sub.url, DateTime.now()) ||
+      if (backoff.isBackedOff(
+            sub.url,
+            DateTime.now(),
+            fetchUrl: redirects[sub.url],
+          ) ||
           (honorIntervals &&
               existingByFeed[sub.url]?.isNotEmpty == true &&
               !schedule.isDue(sub, DateTime.now()))) {
@@ -214,7 +218,7 @@ class FeedRefresher {
         // Recheck after the queue wait: a same-host sibling may have
         // learned a 429 while this request waited its turn — a spacing
         // gap alone does not mean the previous request finished.
-        if (backoff.isBackedOff(sub.url, DateTime.now())) {
+        if (backoff.isBackedOff(sub.url, DateTime.now(), fetchUrl: fetchUrl)) {
           skipped++;
           completed++;
           inFlight--;
@@ -290,7 +294,7 @@ class FeedRefresher {
         debugPrint('Error fetching feed ${sub.url}: $e');
         // Rate-limit signals earn a cooldown; a plain transient failure
         // recovers on the next natural sync (see FeedBackoff for the rule).
-        backoff.recordFailure(sub.url, e, DateTime.now());
+        backoff.recordFailure(sub.url, e, DateTime.now(), fetchUrl: fetchUrl);
         failed++;
         completed++;
         inFlight--;

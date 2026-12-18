@@ -22,11 +22,19 @@ external Pointer<Void> _open(Pointer<Uint8> path);
 @Native<Int32 Function(Pointer<Void>)>(symbol: 'lifecycle_mutex_try_lock')
 external int _tryLock(Pointer<Void> mutex);
 
+@Native<Int32 Function(Pointer<Void>)>(
+  symbol: 'lifecycle_mutex_try_lock_shared',
+)
+external int _tryLockShared(Pointer<Void> mutex);
+
 @Native<Void Function(Pointer<Void>)>(symbol: 'lifecycle_mutex_close')
 external void _close(Pointer<Void> mutex);
 
 @Native<Int32 Function(Pointer<Uint8>)>(symbol: 'lifecycle_sync_directory')
 external int _syncDirectory(Pointer<Uint8> path);
+
+@Native<Int64 Function(Pointer<Uint8>)>(symbol: 'lifecycle_free_bytes')
+external int _freeBytes(Pointer<Uint8> path);
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<Void>)>>(_close).cast(),
@@ -36,7 +44,7 @@ final _finalizer = NativeFinalizer(
 /// Verified on Linux; other native targets compile the same source.
 final class LifecycleMutexBindings {
   LifecycleMutexBindings() {
-    if (_abi() != 1) throw StateError('Unsupported lifecycle mutex ABI');
+    if (_abi() != 2) throw StateError('Unsupported lifecycle mutex ABI');
   }
 
   T _withPath<T>(String path, T Function(Pointer<Uint8>) action) {
@@ -62,6 +70,18 @@ final class LifecycleMutexBindings {
     return LifecycleMutexHandle._(pointer);
   }
 
+  /// Bytes available to this process on the volume holding [path].
+  int freeBytes(String path) {
+    final result = _withPath(path, _freeBytes);
+    if (result < 0) {
+      throw FileSystemException(
+        'Cannot read free space (error ${-result})',
+        path,
+      );
+    }
+    return result;
+  }
+
   void syncDirectory(String path) {
     final result = _withPath(path, _syncDirectory);
     if (result != 0) {
@@ -82,9 +102,14 @@ final class LifecycleMutexHandle implements Finalizable {
   }
   Pointer<Void> _pointer;
 
-  bool tryAcquire() {
+  bool tryAcquire() => _try(_tryLock);
+
+  /// Shared acquisition: excludes [tryAcquire] holders, not other sharers.
+  bool tryAcquireShared() => _try(_tryLockShared);
+
+  bool _try(int Function(Pointer<Void>) lock) {
     if (_pointer == nullptr) throw StateError('Lifecycle mutex already closed');
-    final result = _tryLock(_pointer);
+    final result = lock(_pointer);
     if (result < 0) {
       throw FileSystemException('Lifecycle lock failed (error ${-result})');
     }

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -15,6 +16,14 @@ import 'package:ice_cream_rss_reader/services/storage_owner.dart';
 Future<void> _backgroundHandOff(SendPort result) async {
   result.send(
     await StorageOwner.handOffToUi(ackTimeout: const Duration(seconds: 2)),
+  );
+}
+
+Future<void> _backgroundHandOffQuick(SendPort result) async {
+  result.send(
+    await StorageOwner.handOffToUi(
+      ackTimeout: const Duration(milliseconds: 200),
+    ),
   );
 }
 
@@ -42,15 +51,43 @@ void main() {
     expect(ticks, 1);
   });
 
-  test('an app that went away without saying so is not waited on', () async {
-    // A name left behind by a UI isolate that died: nobody answers.
+  test('an app that went away without saying so costs one skipped pass, '
+      'then is not waited on', () async {
+    // A name left behind by a UI isolate that died: nobody answers. From
+    // the task it looks exactly like a live app too busy to answer in
+    // time, so this pass is skipped rather than run beside it (TH-026).
     final dead = ReceivePort()..close();
     IsolateNameServer.registerPortWithName(dead.sendPort, StorageOwner.uiName);
 
     final watch = Stopwatch()..start();
-    expect(await _handOffFromAnotherIsolate(), isFalse);
+    expect(await _handOffFromAnotherIsolate(), isTrue, reason: 'skipped');
     expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
     expect(IsolateNameServer.lookupPortByName(StorageOwner.uiName), isNull);
+    // Nobody re-announced: the next pass runs in the task.
+    expect(await _handOffFromAnotherIsolate(), isFalse);
+  });
+
+  // TH-026: the app's isolate was too busy to answer within the ack
+  // timeout. The task used to drop the app's name and run the pass itself
+  // — two isolates writing the same boxes while the app lives.
+  test('an app too busy to answer in time: the pass is skipped, and the app '
+      'announces itself again when it gets to the request', () async {
+    var ticks = 0;
+    await StorageOwner.claimForUi();
+    StorageOwner.onBackgroundTick = () async => ticks++;
+    final port = ReceivePort();
+    await Isolate.spawn(_backgroundHandOffQuick, port.sendPort);
+    // This isolate (the app's) is busy past the task's ack timeout.
+    sleep(const Duration(milliseconds: 800));
+    final handedOff = await port.first as bool;
+    port.close();
+    expect(handedOff, isTrue, reason: 'never run beside a live app');
+    // The late request was still served here, and the app's name is back.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(ticks, 1);
+    expect(IsolateNameServer.lookupPortByName(StorageOwner.uiName), isNotNull);
+    expect(await _handOffFromAnotherIsolate(), isTrue);
+    expect(ticks, 2);
   });
 
   test('a released app no longer takes passes', () async {
@@ -107,5 +144,26 @@ void main() {
       IsolateNameServer.lookupPortByName(StorageOwner.backgroundName),
       isNull,
     );
+  });
+
+  // TH-025: on detach the app released the boxes first and wrote its
+  // batched read marks after — a task could open them in between.
+  test('on detach the last writes land while the app still owns storage',
+      () async {
+    await StorageOwner.claimForUi();
+    bool? ownedDuringFlush;
+    await StorageOwner.releaseUiAfter(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      ownedDuringFlush =
+          IsolateNameServer.lookupPortByName(StorageOwner.uiName) != null;
+    });
+    expect(ownedDuringFlush, isTrue);
+    expect(IsolateNameServer.lookupPortByName(StorageOwner.uiName), isNull);
+  });
+
+  test('a failing last write still releases storage', () async {
+    await StorageOwner.claimForUi();
+    await StorageOwner.releaseUiAfter(() async => throw StateError('disk'));
+    expect(IsolateNameServer.lookupPortByName(StorageOwner.uiName), isNull);
   });
 }

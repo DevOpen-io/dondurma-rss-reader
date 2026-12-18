@@ -1,0 +1,92 @@
+{
+  "dart": "3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on \"linux_x64\"",
+  "os": "linux Linux 7.3.7-2-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 10:41:20 +0000",
+  "cpus": 20,
+  "mode": "flutter test (host VM, JIT)",
+  "results": [
+    {
+      "name": "store.cold_read n=1000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 9162,
+      "p95_us": 16018,
+      "p99_us": 21778,
+      "min_us": 7816,
+      "max_rss_bytes": 275439616,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    },
+    {
+      "name": "store.warm_read n=1000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 4046,
+      "p95_us": 7383,
+      "p99_us": 11570,
+      "min_us": 3088,
+      "max_rss_bytes": 314486784,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    },
+    {
+      "name": "store.update n=1000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 20560,
+      "p95_us": 25000,
+      "p99_us": 25035,
+      "min_us": 17374,
+      "max_rss_bytes": 314486784,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    },
+    {
+      "name": "store.insert n=1000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 21703,
+      "p95_us": 25335,
+      "p99_us": 27104,
+      "min_us": 18538,
+      "max_rss_bytes": 316088320,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    },
+    {
+      "name": "store.list_records n=1000",
+      "runs": 20,
+      "warmup": 3,
+      "median_us": 7889,
+      "p95_us": 12995,
+      "p99_us": 15204,
+      "min_us": 6268,
+      "max_rss_bytes": 316088320,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    },
+    {
+      "name": "cleanup.sweep_noop n=1000",
+      "runs": 10,
+      "warmup": 1,
+      "median_us": 37763,
+      "p95_us": 43155,
+      "p99_us": 43155,
+      "min_us": 33349,
+      "max_rss_bytes": 319217664,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    },
+    {
+      "name": "store.batch_update_x20 n=1000",
+      "runs": 5,
+      "warmup": 1,
+      "median_us": 419469,
+      "p95_us": 431960,
+      "p99_us": 431960,
+      "min_us": 395417,
+      "max_rss_bytes": 326316032,
+      "records": 1000,
+      "state_file_bytes": 2576343
+    }
+  ]
+}

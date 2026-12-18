@@ -81,7 +81,7 @@ void main() {
       expect(find.byType(DesktopArticleListPane), findsOneWidget);
       expect(find.byType(DesktopReaderPane), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('shows reader empty state when nothing selected', (
       tester,
@@ -93,7 +93,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Select an article to read'), findsOneWidget);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('explorer demotes to a drawer below the pin breakpoint', (
       tester,
@@ -104,19 +104,28 @@ void main() {
       await tester.pumpWidget(wrapApp());
       await tester.pumpAndSettle();
 
-      // Explorer not pinned inline; list + reader remain.
-      expect(find.byType(DesktopSidebar), findsNothing);
+      // Explorer not pinned inline; list + reader remain. Its pane slot
+      // stays mounted at width 0 (keeps tree state across resizes), so
+      // assert it can't be reached rather than that it's absent.
+      expect(find.byType(DesktopSidebar).hitTestable(), findsNothing);
       expect(find.byType(DesktopArticleListPane), findsOneWidget);
       expect(find.byType(DesktopReaderPane), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Rail's Feeds button opens the explorer drawer.
-      await tester.tap(find.byIcon(Icons.view_sidebar_outlined));
+      await tester.tap(find.byIcon(Icons.rss_feed_rounded));
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsOneWidget);
-      expect(find.byType(DesktopSidebar), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(DesktopSidebar),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(DesktopSidebar).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('falls back to mobile HomeScreen below narrow breakpoint', (
       tester,
@@ -130,7 +139,7 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.byType(DesktopArticleListPane), findsNothing);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('no overflow at minimum window size', (tester) async {
       if (!PlatformCaps.isDesktop) return;
@@ -139,7 +148,7 @@ void main() {
       await tester.pumpWidget(wrapApp());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('survives continuous resize across all breakpoints', (
       tester,
@@ -163,7 +172,7 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'size=$size');
       }
       addTearDown(tester.view.resetPhysicalSize);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('respects increased text scaling', (tester) async {
       if (!PlatformCaps.isDesktop) return;
@@ -177,7 +186,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DesktopArticleListPane), findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   group('Desktop settings', () {
@@ -223,6 +232,6 @@ void main() {
             .first,
       );
       expect(box.constraints.maxWidth, greaterThan(680));
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 }

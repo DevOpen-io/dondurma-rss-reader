@@ -351,6 +351,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get cacheClearedSuccess => 'Önbellek başarıyla temizlendi.';
 
   @override
+  String get cacheClearFailed =>
+      'Önbelleğin tamamı temizlenemedi. Lütfen tekrar deneyin.';
+
+  @override
   String get syncBackground => 'Otomatik Senkronizasyon';
 
   @override
@@ -411,6 +415,13 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get backupTooNew =>
       'Bu yedek uygulamanın daha yeni bir sürümünden. Önce uygulamayı güncelleyin.';
+
+  @override
+  String get backupUnreadable => 'Dosya okunamadı. Yeniden seçmeyi deneyin.';
+
+  @override
+  String get backupTooLarge =>
+      'Bu dosya bir Dondurma yedeği olamayacak kadar büyük.';
 
   @override
   String get restoreFailed =>
@@ -843,6 +854,14 @@ class AppLocalizationsTr extends AppLocalizations {
       'Sıfırlama tamamlandı ancak bazı çevrimdışı veriler silinemedi. Daha sonra otomatik olarak temizlenecek.';
 
   @override
+  String get factoryResetNotStarted =>
+      'Sıfırlama başlatılamadı. Hiçbir şey silinmedi; yeniden deneyin.';
+
+  @override
+  String get lifecycleProtectionUnavailable =>
+      'Depolama koruması başlatılamadı. Yenileme ve çevrimdışı kaydetme düzelene kadar duraklatıldı; verileriniz değişmedi.';
+
+  @override
   String get articleStatusReadyInCache => 'Önbellekte hazır';
 
   @override
@@ -907,6 +926,14 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get articleSessionOnlyNote =>
       'Mevcut metin yalnız bu oturumda; kalıcı yazım başarısız';
+
+  @override
+  String get articleArchiveMigrating =>
+      'Çevrimdışı arşiv güncelleniyor. Kayıtlı makaleler bitince görünecek.';
+
+  @override
+  String get articleArchiveUnavailable =>
+      'Çevrimdışı arşiv şu an açılamıyor. Kayıtlı makaleler silinmedi.';
 
   @override
   String get browserMode => 'Tarayıcı Modu';
@@ -1285,6 +1312,14 @@ class AppLocalizationsTr extends AppLocalizations {
   String get invalidKeywordRule => 'Bu desen geçerli değil.';
 
   @override
+  String get keywordRuleInvalidStored =>
+      'Bu kural uygulanamıyor. Düzenlemek için dokunun ya da kaldırın.';
+
+  @override
+  String get keywordRuleTooSlow =>
+      'Bu desen çok uzun sürdü ve duraklatıldı. Sadeleştirmek için dokunun ya da kaldırın.';
+
+  @override
   String get readKeywords => 'Otomatik okundu işaretle';
 
   @override
@@ -1462,4 +1497,36 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get appIconNoteMacos =>
       'Uygulama açıkken Dock simgesini değiştirir. Finder klasik simgeyi gösterir.';
+
+  @override
+  String get restoreRecoveryTitle => 'Bir yedek geri yükleme yarıda kaldı';
+
+  @override
+  String get restoreRecoveryFailed =>
+      'Uygulama yarıda kalan bir yedek geri yüklemesini geri almayı tamamlayamadı. Verileriniz olduğu gibi duruyor ve bu çözülene kadar hiçbir şey değiştirilmiyor. Cihazda yer azsa biraz yer açıp tekrar deneyin.';
+
+  @override
+  String get restoreRecoveryCorrupted =>
+      'Yarıda kalan geri yüklemeyi geri almak için gereken kayıt bozuk. Verileriniz kısmen geri yüklenmiş olabilir. Verileri şimdiki hâliyle tutabilirsiniz; bozuk kayıt silinmez, bir kenara ayrılır.';
+
+  @override
+  String get restoreRecoveryUnsupported =>
+      'Yarıda kalan geri yükleme uygulamanın başka bir sürümü tarafından kaydedilmiş; bu sürüm onu geri alamıyor. Uygulamayı güncelleyip tekrar deneyin ya da verileri şimdiki hâliyle tutun; kayıt silinmez, bir kenara ayrılır.';
+
+  @override
+  String get restoreRecoveryStorage =>
+      'Uygulamanın depolaması şu anda okunamıyor. Hiçbir şey değiştirilmedi. Tekrar deneyin.';
+
+  @override
+  String get restoreRecoveryRetry => 'Tekrar dene';
+
+  @override
+  String get restoreRecoveryKeep => 'Mevcut verileri koru';
+
+  @override
+  String get restoreRecoveryKeepConfirm =>
+      'Verileriniz şimdiki hâliyle kalsın mı? Yarıda kalan geri yükleme geri alınmayacak.';
+
+  @override
+  String get restoreInProgress => 'Yedek geri yükleniyor…';
 }

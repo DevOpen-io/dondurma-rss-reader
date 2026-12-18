@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import java.io.FileNotFoundException
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -27,6 +28,7 @@ class AppActivity : FlutterActivity() {
         // Distinct from the plugins' request codes (file_selector,
         // share_plus); their results still go through super.
         private const val SAVE_FILE_REQUEST = 7301
+        private const val OPEN_FILE_REQUEST = 7302
 
         // The launcher icon picked in Settings, applied once the app leaves
         // the screen: disabling the alias that started the task ends the
@@ -43,6 +45,10 @@ class AppActivity : FlutterActivity() {
 
     // The bytes of an export waiting for the user to pick where it goes.
     private var pendingSave: Pair<ByteArray, MethodChannel.Result>? = null
+
+    // The byte limit and result of an import waiting for the user to pick
+    // a file.
+    private var pendingOpen: Pair<Long, MethodChannel.Result>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -90,6 +96,10 @@ class AppActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "io.devopen.dondurma/files",
         ).setMethodCallHandler { call, result ->
+            if (call.method == "openFile") {
+                openFile(call.argument<List<String>>("mimeTypes"), call.argument<Number>("maxBytes"), result)
+                return@setMethodCallHandler
+            }
             if (call.method != "saveFile") {
                 result.notImplemented()
                 return@setMethodCallHandler
@@ -181,7 +191,72 @@ class AppActivity : FlutterActivity() {
         } ?: "default"
     }
 
+    // Imports read through the system "open" dialog (Storage Access
+    // Framework) to the end of the stream, whatever size the provider
+    // reports (D-2), and never past maxBytes.
+    private fun openFile(mimeTypes: List<String>?, maxBytes: Number?, result: MethodChannel.Result) {
+        if (pendingOpen != null) {
+            result.error("busy", "A file dialog is already open", null)
+            return
+        }
+        if (maxBytes == null || maxBytes.toLong() <= 0) {
+            result.error("args", "maxBytes is required", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            if (!mimeTypes.isNullOrEmpty()) {
+                putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+            }
+        }
+        pendingOpen = maxBytes.toLong() to result
+        try {
+            startActivityForResult(intent, OPEN_FILE_REQUEST)
+        } catch (e: ActivityNotFoundException) {
+            pendingOpen = null
+            result.error("unavailable", e.message, null)
+        }
+    }
+
+    private fun finishOpen(resultCode: Int, data: Intent?) {
+        val (maxBytes, result) = pendingOpen ?: return
+        pendingOpen = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null) // cancelled
+            return
+        }
+        // Off the main thread: a backup can be tens of megabytes.
+        Thread {
+            val outcome = try {
+                val stream = contentResolver.openInputStream(uri)
+                    ?: throw FileNotFoundException("no stream")
+                Result.success(stream.use { BoundedRead.readAll(it, maxBytes) })
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            runOnUiThread {
+                outcome.fold(
+                    { result.success(it) },
+                    { e ->
+                        val code = when (e) {
+                            is BoundedRead.TooLargeException -> "tooLarge"
+                            is SecurityException -> "permission"
+                            else -> "io"
+                        }
+                        result.error(code, e.javaClass.simpleName, null)
+                    },
+                )
+            }
+        }.start()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == OPEN_FILE_REQUEST) {
+            finishOpen(resultCode, data)
+            return
+        }
         if (requestCode != SAVE_FILE_REQUEST) {
             super.onActivityResult(requestCode, resultCode, data)
             return

@@ -23,6 +23,17 @@ void main() {
     expect(sharedUrl('ftp://site.test/file'), isNull);
   });
 
+  test('trailing punctuation is trimmed in linear time', () {
+    // Any app can share text here; a link followed by thousands of
+    // closing marks froze the UI for seconds (quadratic recounting).
+    final text = 'https://site.test/a${')' * 40000}';
+    final sw = Stopwatch()..start();
+    expect(sharedUrl(text), 'https://site.test/a');
+    expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
+    expect(sharedUrl('https://site.test/a(b)).'), 'https://site.test/a(b)');
+    expect(sharedUrl('https://site.test/?!.,;:]'), 'https://site.test/');
+  });
+
   test('the launch text and later shares land in pending', () async {
     const channel = MethodChannel('io.devopen.dondurma/share');
     final messenger =

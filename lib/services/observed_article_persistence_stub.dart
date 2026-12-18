@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:hive_ce/hive.dart';
 
+import 'indexed_archive_api.dart';
 import 'observed_article_persistence.dart';
 
 ObservedArticlePersistence createObservedArticlePersistence(
@@ -15,6 +16,25 @@ ObservedArticlePersistence createObservedArticlePersistence(
       ? 'observedArticlesV1'
       : 'observedArticlesV1:$fileSuffix',
 );
+
+/// No SQLite on the web: the indexed archive is never selected there.
+IndexedArchiveApi? createIndexedArchive(Box box) => null;
+
+/// File name suffix of the indexed archive (never present on the web).
+const indexedArchiveSuffix = '.article-archive.db';
+
+/// No indexed archive on the web.
+({bool present, bool migrationBlocked}) probeIndexedArchive(String dbPath) =>
+    (present: false, migrationBlocked: false);
+
+/// Nothing an indexed archive leaves behind exists on the web.
+Future<void> deleteIndexedLeftovers(String dbPath) async {}
+
+/// No file system on the web: the archive stays a whole-state Hive value.
+ObservedArticlePersistence createArchivePersistence(
+  Box box, {
+  required String fileSuffix,
+}) => createObservedArticlePersistence(box, fileSuffix: fileSuffix);
 
 class _HiveObservedArticlePersistence implements ObservedArticlePersistence {
   _HiveObservedArticlePersistence(this.box, {required this.stateKey});

@@ -1,0 +1,22 @@
+# tool/crash/run_migration_kill_loop.sh 20 on feat/indexed-storage at 78c6cb5 (functional 7385fe4), 2026-12-12
+round 1: killed at 1278 ms (active); MIGRATE_VERIFY ok
+round 2: killed at 788 ms (active); MIGRATE_VERIFY ok
+round 3: killed at 1486 ms (active); MIGRATE_VERIFY ok
+round 4: killed at 636 ms (active); MIGRATE_VERIFY ok
+round 5: killed at 247 ms (building); MIGRATE_VERIFY ok
+round 6: killed at 1401 ms (active); MIGRATE_VERIFY ok
+round 7: killed at 758 ms (active); MIGRATE_VERIFY ok
+round 8: killed at 1273 ms (active); MIGRATE_VERIFY ok
+round 9: killed at 1449 ms (active); MIGRATE_VERIFY ok
+round 10: killed at 708 ms (active); MIGRATE_VERIFY ok
+round 11: killed at 1355 ms (active); MIGRATE_VERIFY ok
+round 12: killed at 307 ms (building); MIGRATE_VERIFY ok
+round 13: killed at 992 ms (active); MIGRATE_VERIFY ok
+round 14: killed at 522 ms (active); MIGRATE_VERIFY ok
+round 15: killed at 1176 ms (active); MIGRATE_VERIFY ok
+round 16: killed at 9 ms (not-started); MIGRATE_VERIFY ok
+round 17: killed at 1086 ms (active); MIGRATE_VERIFY ok
+round 18: killed at 695 ms (active); MIGRATE_VERIFY ok
+round 19: killed at 378 ms (active); MIGRATE_VERIFY ok
+round 20: killed at 229 ms (building); MIGRATE_VERIFY ok
+passed 20/20
