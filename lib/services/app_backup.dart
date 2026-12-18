@@ -5,7 +5,7 @@ import 'dart:ui';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart'
-    show Uint8List, debugPrint, visibleForTesting;
+    show Uint8List, debugPrint, kIsWeb, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -320,6 +320,16 @@ Future<bool?> saveBackupFile(
     return DeviceFiles.save(name, 'application/json', utf8.encode(json));
   }
   try {
+    if (kIsWeb) {
+      // No save dialog or share sheet in a browser (getSaveLocation is not
+      // implemented there): the browser downloads the file.
+      await XFile.fromData(
+        utf8.encode(json),
+        mimeType: 'application/json',
+        name: name,
+      ).saveTo(name);
+      return true;
+    }
     if (!PlatformCaps.supportsShareSheet) {
       final location = await getSaveLocation(
         acceptedTypeGroups: [_backupTypeGroup],
