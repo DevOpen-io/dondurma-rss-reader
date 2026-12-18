@@ -465,7 +465,14 @@ void main() {
           });
         }),
       );
-      expect(results.every((result) => result.acquired), isTrue);
+      expect(
+        results.every((result) => result.acquired),
+        isTrue,
+        reason:
+            'trial $trial (${trial % 3 == 0 ? 'no guard' : trial % 3 == 1 ? 'stale owner guard' : 'empty guard'}): '
+            'acquired ${[for (final r in results) r.acquired]}; left behind: '
+            '${[for (final e in root.listSync()) if (e.path.contains('race-$trial.json')) '${e.path.split(Platform.pathSeparator).last}${e is Directory ? '/${e.listSync().map((f) => f.path.split(Platform.pathSeparator).last).join(',')}' : ''}']}',
+      );
     }
   });
 
