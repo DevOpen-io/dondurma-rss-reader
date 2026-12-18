@@ -80,6 +80,12 @@ jobs:
           test/journal_visibility_test.dart test/journal_fold_test.dart
           test/journal_maintenance_test.dart
           test/membership_write_failure_test.dart
+      # The file lock's stale recovery: Windows refuses to delete a file a
+      # contender has open, which once left the guard stuck (every writer
+      # timed out). Runs on Windows only here; Linux runs it in analyze-test.
+      - run: >-
+          flutter test test/release_readiness_regression_test.dart
+          --plain-name "stale-lock recovery keeps 400 contending actions exclusive"
       - run: flutter build windows --release
       - name: Package portable ZIP
         shell: pwsh
