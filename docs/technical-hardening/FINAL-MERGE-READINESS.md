@@ -4,10 +4,10 @@ Tarih: 2026-12-18. Salt okunur inceleme. Merge, sürüm artırma, tag ve yayın 
 
 ## Değişiklik seti
 
-`origin/main` `36636e6` → `feat/indexed-storage`: 149+ commit, 436 dosya. Kod commit'leri:
-- `feat/technical-hardening` `03c75ff`.
-- `feat/indexed-storage` `7fbb61a`.
-- `c2e364e`: yalnız test.
+`origin/main` `36636e6` → `feat/indexed-storage` `e92b530` (final stabilization sonrası). Son kod commit'leri:
+- `feat/technical-hardening` `6d7af6f`: D-6 `79b891c`, web etiketi `d12b102`, Windows stale-lock `6d7af6f`.
+- `feat/indexed-storage` `e92b530`: hardening'in tamamı ve CI değişiklikleri.
+- Ayrıntı: [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md).
 
 Hardening dalının her commit'i indexed dalında (`git merge-base --is-ancestor` doğrulandı).
 
@@ -23,7 +23,7 @@ Hardening dalının her commit'i indexed dalında (`git merge-base --is-ancestor
 | Çözülmemiş merge çakışması | Yok, çakışma işareti bulunmadı |
 | Belgelenmemiş migrasyon davranışı | Yok. [STORAGE-ACTIVATION-POLICY.md](STORAGE-ACTIVATION-POLICY.md) durumları, geri dönüşü ve fabrika ayarlarını anlatıyor |
 | Kontrolsüz arka uç geri dönüşü | Yok. Karar diskteki duruma göre veriliyor; bilinmeyen, bozuk ya da yeni şema "kapalı" kalıyor, boş arşiv sayılmıyor. Apple'ın kalıcı WAL'ı (boş `-wal`) sınıflandırıcıda veri sayılmıyor (`lengthSync() > 0`) |
-| Bilinen açık P0/P1 | Yok. D-1 ve D-2 kapandı. D-4, D-5 ve D-3 bu sprintte düzeltildi. Açık olanlar P3: D-6 (iOS), web'de geçici etiket, arama alanında Türkçe I |
+| Bilinen açık P0/P1 | Yok. D-1 ile D-6 arası kapandı; web etiketi ve Windows stale-lock düzeltildi. Açık olanlar P3: arama alanında Türkçe I, D-3 widget'ın cihazda yerleştirilmesi (NOT TESTED) |
 | Sürüm | `1.8.0+23`, değişmedi |
 
 Workflow notları:
@@ -39,10 +39,10 @@ Workflow notları:
 3. **Merge'den önce:**
    - Dal koruması ve PR CI'ı (`build-and-release.yml` PR işleri, `Desktop builds`) yeşil olmalı.
    - `branch-verify` ve `sqlite-verify` tetikleyicileri için karar verilmeli.
-   - macOS ve iOS çalışma zamanı sonucu bu raporun platform tablosunda okunmalı.
+   - macOS ve iOS çalışma zamanı sonucu platform tablosunda okunmalı (CI VM ve Simulator; fiziksel Apple cihazı yok).
 4. **Merge'den sonra ayrı bir karar:** SQLite'ı üretimde açmak.
    - Önerilen sıra: Android ve masaüstü (Linux, Windows) önce, kademeli.
-   - Apple platformları, macOS ve iOS'ta gerçek bir release çalışma zamanı kabulü geçene kadar beklemeli. D-6 da önce çözülmeli ya da kabul edilmeli.
+   - Apple platformları, macOS ve iOS'ta gerçek bir cihazda release çalışma zamanı kabulü geçene kadar beklemeli. D-6 düzeltildi.
 
 ## SQLite üretim etkinleştirme politikası (gözden geçirme)
 
@@ -63,7 +63,8 @@ Workflow notları:
 
 ## Hükümler
 
-- **Merge hazırlığı: BLOCKED.** Apple çalışma zamanı kabulü yapılamadı. Kod tarafında engel yok.
+- **Merge hazırlığı: PASS WITH LIMITATIONS** (final stabilization sonrası). Kod tarafında engel yok; SQLite bayrağı kapalı, mevcut kullanıcılar otomatik taşınmaz. Apple yalnızca CI VM ve Simulator'da doğrulandı. Merge sahibin son onayını bekliyor.
+- Önceki hüküm (stabilization öncesi): BLOCKED. Apple çalışma zamanı kabulü yapılamamıştı.
 - **Üretim yayın hazırlığı: BLOCKED.** TH-041 eksik.
 
 Tüm platformlar: [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md).

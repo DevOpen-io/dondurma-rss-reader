@@ -1,5 +1,7 @@
 # Son çapraz platform kabulü
 
+> **Sonraki tur:** Bu belgedeki macOS ve iOS BLOCKED hükümleri, D-6 ve web'deki geçici etiket final stabilization'da kapandı. Güncel hükümler [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md), ayrıntılar [STABILIZATION-REPORT.md](STABILIZATION-REPORT.md).
+
 Tarih: 2026-12-17/18. Görev: [FINAL-ACCEPTANCE-TASK.md](FINAL-ACCEPTANCE-TASK.md). Özet tablo: [FINAL-PLATFORM-MATRIX.md](FINAL-PLATFORM-MATRIX.md). D-4/D-5/D-3: [D4-D5-RESOLUTION-REPORT.md](D4-D5-RESOLUTION-REPORT.md). Merge: [FINAL-MERGE-READINESS.md](FINAL-MERGE-READINESS.md).
 
 Kanıtlar repo dışında, `~/dondurma-acceptance/final-acceptance/`:
