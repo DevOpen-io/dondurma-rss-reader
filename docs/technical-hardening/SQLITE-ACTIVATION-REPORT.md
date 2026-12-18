@@ -93,10 +93,12 @@ Veri yedekten geri yükleme ile tohumlandı (geri yükleme her yer imini kaydede
 
 `a background pass persists whole feeds too` PR'ın `=false` koşusunda düştü. Yerelde yük altında 10 koşunun 5'inde düşüyordu, yüksüz 15'te 0.
 
-- **Kök neden** (geçici loglarla izlendi): Test `setUp`'ı kayıtları ayrı bir `ArticleRecordStore.forBox` örneğiyle siliyordu. Arka plan geçişi ise dönemi paylaşılan `ArticleRecordStore.of` örneğinden okuyordu; bu örneğin önbellekteki journal görünümü önceki testin dönemini tutuyordu.
-- **Sonuç:** Geçiş bayat dönemi yakaladı. Yazma anındaki kontrol diskten taze dönemi okuyunca tasarım gereği (güvenli tarafta) anlık görüntüyü yazmadı.
-- **Düzeltme:** Uygulama her yerde paylaşılan depoyu kullanıyor; test de artık öyle yapıyor. Aynı yük altında 0/10. Assertion değişmedi.
-- **Ürün etkisi:** Bayat dönemle gelen bir yazım her zaman reddedilir; veri kaybı yok.
+- **Kök neden** (geçici loglarla izlendi): Test `setUp`'ı kayıtları ayrı bir `ArticleRecordStore.forBox` örneğiyle siliyordu. Arka plan geçişi ise dönemi paylaşılan `ArticleRecordStore.of` örneğinden okuyordu. Bu örneğin kilitsiz okuması, Journal kilidi meşgulken (önceki testin geç biten işi) en fazla 100 ms (`_maxStaleness`) önbellekteki görünümü döndürür. Görünüm önceki testin dönemini taşıyordu.
+- **Sonuç:** Geçiş bayat dönemi yakaladı. Yazma anındaki kontrol taze dönemi okuyunca, tasarım gereği güvenli tarafta kalıp anlık görüntüyü yazmadı.
+- **Düzeltme:** Uygulama her yerde paylaşılan depoyu kullanıyor; test de artık öyle yapıyor. Assertion değişmedi.
+- **Doğrulama:** Aynı yük altında hedef test 10'da 0 kez düştü. 10 koşunun 2'si aynı dosyadaki başka bir testte düştü (aşağıdaki yan gözlem).
+- **Ters yön** (yazma anında bayat okuma, sıfırlamadan sonra eski dönemin geçmesi): Ana koruma epoch kontrolü değil. Arka plan yazımı `publishFromBackground` → `publishInEra` yaşam döngüsü bileti ile yapılır; sıfırlama bileti geçersiz kılar ve yazım yapılmaz (`test/lifecycle_publication_test.dart`). Epoch kontrolü ikinci katmandır. Bayat okuma yalnızca Journal modunda olur, en fazla 100 ms sürer ve kilit meşgulken oluşur. Önceden vardı; `REMAINING-RISKS.md`'ye kaydedildi.
+- **Ürün kodu değişmedi.**
 - **Yan gözlem:** Aynı dosyadaki zamanlamaya duyarlı `subscriptions on the same host are fetch-paced` testi, bütün çekirdekleri meşgul eden yapay yük altında 10'da 2 düştü. Değişmeyen, önceden var olan bir test; CI'da düşmedi.
 
 ## Kesintili göç

@@ -26,6 +26,7 @@ Ayrıntı: [SQLITE-ACTIVATION-REPORT.md](SQLITE-ACTIVATION-REPORT.md). SQLite An
 12. **Release workflow'u** `disabled_manually`. Merge'den sonra yeniden etkinleştirilmeli; artık yalnızca dispatch ile yayın yapıyor. Dry run imzalı APK'yi yüklemiyor. Depo herkese açık olduğundan daha önce yüklenen iki APK artifact'ı silindi.
 13. **Göç kanıtı telefonda gözlenemez.** Telefonda yalnızca kullanıcıya görünen veri karşılaştırıldı. Kayıtların göçle geldiği masaüstü sürücüsü ve host testleriyle kanıtlandı.
 14. **Mağaza versionCode'u bilinmiyor.** Play'deki en yüksek versionCode mağaza gönderiminden önce sahipçe doğrulanmalı (eski `v1.0.3-build-…` tag'leri).
+15. **Journal kilitsiz okumada 100 ms bayatlık (önceden var, yalnızca Journal).** `currentEpoch()` Journal modunda, kilit meşgulken en fazla 100 ms eski önbellek görünümünü döndürebilir. Arka plan geçişinin sıfırlama sonrası yazmasını asıl engelleyen yaşam döngüsü biletidir (`publishInEra`); epoch kontrolü ikinci katman. SQLite modunda epoch doğrudan veritabanından okunur. 1.9.0 ile Android/masaüstü varsayılanı SQLite olduğundan etki alanı iOS ve geri dönüş (rollback) yapılarıdır.
 
 ## Final stabilization sonrası (2026-12-18)
 
