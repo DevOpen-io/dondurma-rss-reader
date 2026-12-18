@@ -89,6 +89,24 @@ Veri yedekten geri yükleme ile tohumlandı (geri yükleme her yer imini kaydede
 | Geri alma build'inde (28) yeni makaleyi yer imine alma → aday (29), Wi-Fi kapalı | | "Yalnız kaynaktaki özet saklandı" durumuyla açıldı (arşiv kaydı SQLite'ta) |
 | Journal dışa aktarımı → temiz aday kurulumu | 5K | Birebir aynı |
 
+## Son baştaki (`17fc300`) paket koşusu
+
+`6d22325`'ten sonra paket iş akışı değişti (önbellek kapalı, `inputs.sha` kaldırıldı). Bu yüzden Desktop builds `release_packages=true` ile dalın son hali üzerinde yeniden çalıştırıldı (run 50373979451):
+
+- **Paketler ve sağlama toplamları:** Linux, macOS, Windows ve APK paketleri ile checksums başarılı. Dosya adları doğru commit'i taşıyor (`Dondurma-v1.9.0+24-17fc300-…`). Herkese açık depoda APK artifact'ı yok.
+- **Windows kurulum paketi:** Kurulup çalıştırıldı, PASS.
+- **`package-runtime-macos`:** GitHub "runner alınamadı" diyerek iptal etti, hiçbir adım çalışmadı. Tekrar denenmedi. Bu işin son PASS sonucu `6d22325`'teki 21/21.
+
+`e526d45`/`6d22325` sonrasındaki commit'ler yalnızca iş akışlarını, bir testi ve belgeleri değiştiriyor; `lib/` değişmedi. Bu yüzden cihaz, çalışma zamanı ve göç kanıtları geçerliliğini koruyor.
+
+PR CI'ında iki iş, kod dışı nedenlerle yeniden çalıştırıldı:
+- `android-sqlite` bir kez yeniden çalıştırıldı: Maven Central 429 döndürmüştü.
+- `macos-sqlite` iki kez yeniden çalıştırıldı: iki seferde de runner alınamadı, 0 adım çalıştı.
+
+Son durum 20 PASS.
+
+`=true` modunda yaşam döngüsü test dosyası, CPU yükü altında 5/5 geçti.
+
 ## PR CI'ında bulunan test hatası
 
 `a background pass persists whole feeds too` PR'ın `=false` koşusunda düştü. Yerelde yük altında 10 koşunun 5'inde düşüyordu, yüksüz 15'te 0.
