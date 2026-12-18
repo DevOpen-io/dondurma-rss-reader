@@ -108,7 +108,11 @@ void main() {
     feed.update(subs, settings, bookmarks);
     expect(feed.unreadCount(), 0, reason: 'hide rules count too');
 
+    // Rule-driven marks and the cache saves of both refreshes are queued
+    // writes: they must land before tearDown deletes the boxes.
+    await feed.flushReadStates();
     feed.dispose();
+    await feed.idle;
   });
 
   test('budgeted rules hide and mark read once their verdicts land', () async {
