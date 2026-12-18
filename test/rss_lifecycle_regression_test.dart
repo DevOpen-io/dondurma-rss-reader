@@ -2293,6 +2293,64 @@ void main() {
       },
     );
 
+    // Web acceptance: right after a backup restore every restored row read
+    // "Could not save" until the records registered after the commit had
+    // landed and the status map had been read again.
+    for (final commits in [true, false]) {
+      test('a restored bookmark reads "could not save" only once settled '
+          '(restore ${commits ? 'commits' : 'rolls back'})', () async {
+        final prep = newPrep();
+        final providers = _providers(wire: false);
+        providers.feed.dispose();
+        final bookmarks = BookmarkProvider(preparation: prep);
+        final feed = FeedProvider(preparation: prep);
+        feed.update(providers.subscriptions, providers.settings, bookmarks);
+        void wire() =>
+            feed.update(providers.subscriptions, providers.settings, bookmarks);
+        bookmarks.addListener(wire);
+        await _waitUntil(() => feed.articleStatusesLoaded);
+
+        final restored = _item(server.url('/f.xml'), 'restored1');
+        bool couldNotSave() =>
+            bookmarks.isBookmarked(restored.id, feedUrl: restored.feedUrl) &&
+            feed.articleStatusSettled(restored) &&
+            feed.articleStatus(restored) == null;
+        final falseFailures = <String>[];
+        final commit = Completer<bool>();
+        void watch() {
+          if (!commit.isCompleted && couldNotSave()) {
+            falseFailures.add('before the commit');
+          }
+        }
+
+        feed.addListener(watch);
+        bookmarks.addListener(watch);
+        await bookmarks.restoreBookmarks([
+          restored,
+        ], registerAfter: commit.future);
+        watch();
+        // Status reads that ran meanwhile must not settle the row either.
+        await feed.refreshArticleStatuses();
+        watch();
+        expect(falseFailures, isEmpty);
+
+        commit.complete(commits);
+        if (commits) {
+          await _waitUntil(() => feed.articleStatus(restored) != null);
+          expect(feed.articleStatus(restored)!.hasBookmark, isTrue);
+          expect(couldNotSave(), isFalse);
+        } else {
+          // Nothing registers: the bookmark has no durable record, and
+          // the row must say so once that is known.
+          await _waitUntil(couldNotSave);
+        }
+        feed.removeListener(watch);
+        bookmarks.removeListener(watch);
+        bookmarks.removeListener(wire);
+        feed.dispose();
+      });
+    }
+
     test('retrySaveArticle keeps the feed full-text preference', () async {
       // Per-feed fullTextEnabled=false with global extraction ON — the
       // retry path must not silently re-arm extraction (#41).
