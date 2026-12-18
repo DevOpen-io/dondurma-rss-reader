@@ -16,7 +16,7 @@ Ortam türleri ayrı tutulur:
 
 | alan | hüküm | ortam | gerekçe |
 |---|---|---|---|
-| Android | **PWL** | fiziksel | Yükseltme, Journal→SQLite 1K (son kod), çevrimdışı, D-1, D-2, D-4, D-5 ve D-6 izin durumları geçti. Sınırlar: tek cihaz; D-3 widget yerleştirme NOT TESTED; web etiket düzeltmesi Android'de NOT TESTED; D-4/D-5/D-6 cihaz koşuları `863ef6f`'te |
+| Android | **PWL** | fiziksel | Yükseltme, Journal→SQLite 1K (son kod), çevrimdışı, D-1, D-2, D-4, D-5 ve D-6 izin durumları geçti. D-3 widget ekleme, güncelleme, dokunma, kaldırma ve yeniden ekleme geçti. Sınırlar: tek cihaz; Category widget'ı denenmedi; web etiket düzeltmesi Android'de NOT TESTED; D-4/D-5/D-6 cihaz koşuları `863ef6f`'te |
 | Linux | **PWL** | yerel | Son kod release, izole HOME: sürücü 15/15, göç 1K/5K. Sınırlar: XWayland girdisi; arayüz senaryoları önceki turdan |
 | Windows | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, WM_CLOSE. Stale-lock hatası bulundu ve düzeltildi (0/20 → 20/20). Fiziksel Windows yok; arayüz ve seçici denenmedi |
 | macOS | **PWL** | CI VM | Son kod release 15/15, göç 1K/5K, izin penceresine otomatik tıklama yok; arayüz açılıyor (D-6'dan önce pencere siyahtı). 106 host testi (önceki tur). Fiziksel Mac yok |

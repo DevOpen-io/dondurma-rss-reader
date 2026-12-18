@@ -126,7 +126,7 @@ Altyapı kaynaklı iptaller ("not acquired by Runner", macOS arm64 kapasitesi) k
 
 | platform | nerede | kod | sonuç |
 |---|---|---|---|
-| Android | **Fiziksel** Xiaomi Redmi Note 12 Pro 5G, Android 14 | Journal `99812c5` → SQLite `9464bb4` (taşıma, yükseltme, D-1); D-4, D-5, D-6 için `863ef6f` (`d12b102` öncesi) | Aşağıda |
+| Android | **Fiziksel** Xiaomi Redmi Note 12 Pro 5G, Android 14 | Journal `99812c5` → SQLite `9464bb4` (taşıma, yükseltme, D-1, D-3); D-4, D-5, D-6 için `863ef6f` (`d12b102` öncesi) | Aşağıda |
 | Linux | **Yerel** CachyOS, iç içe KWin, izole HOME | `99812c5` / `9464bb4` release | Sürücü 15/15; 1K 2,0 s, 5K 14,0 s |
 | Windows | **GitHub CI VM** (fiziksel değil) | `e92b530` release | 15/15; 1K 3,1 s, 5K 26,5 s (önceki koşuda 19,3 s; VM farkı) |
 | macOS | **GitHub CI VM** (fiziksel değil) | `e92b530` release | 15/15; 1K 3,3 s, 5K 9,7 s; izin penceresine otomatik tıklama yok |
@@ -160,7 +160,20 @@ Altyapı kaynaklı iptaller ("not acquired by Runner", macOS arm64 kapasitesi) k
   | Ret | Android 13+ sistem politikası gereği bir sonraki açılışta bir kez daha soruyor ("bir daha sorma" seçeneğiyle). İkinci retten sonra `USER_FIXED`, pencere yok (879 / 704 ms) |
 
   Uygulama her açılışta `requestPermission()` çağırıyor (önceden de böyleydi). Android pencereyi en fazla iki kez gösteriyor.
-- **D-3 widget:** Yerleştirme, güncelleme ve kaldırma NOT TESTED. Uygulamada widget sabitleme API'si yok, başlatıcıyı sürmek de başka bir uygulamaya dokunmak olurdu. Sahibin elle yerleştirmesi bekleniyor.
+- **D-3 widget (`9464bb4`, sahibin izniyle başlatıcı ADB ile sürüldü):** **PASS.** Kanıtlar `~/dondurma-acceptance/stabilization/android/d3/`.
+  - Sentetik yerel feed (`127.0.0.1:8766`, `adb reverse`). Kabul paketinde `pm clear`, ardından yedekten tek feed.
+  - **Ekleme:** Widget listesinde "Dondurma (test)" altındaki kart ana ekrana sürüklendi. `dumpsys appwidget` sağlayıcıyı `LatestNewsWidgetReceiver` olarak gösteriyor. Widget "Son Eklenenler", sayaç 4, dört başlık ve göreli zamanları (1m–31m) gösterdi.
+  - **Güncelleme:** Feed'e yeni madde eklenip uygulamada yenilenince widget 5'e çıktı, en üstte "haber 5 · now".
+  - **Dokunma:** "haber 4" satırına dokunulunca uygulamada o makale açıldı (başlık ve özet doğru).
+  - **Soğuk başlatma:** Uygulama `force-stop` edildikten sonra "haber 2" satırına dokunuldu. Uygulama soğuk başladı ve doğru makaleyi açtı; araya giren bildirim izni penceresi reddedildi. BACK ile uygulama listesine dönüldü.
+  - **Yeniden açılış:** `force-stop` ve normal açılıştan sonra widget aynı içerikle çalışıyor; dokunma doğru makaleyi açıyor.
+  - **Kaldırma ve yeniden ekleme:** "Remove" ile bağlı widget sayısı 0 oldu. Yeniden eklenen widget, uygulama açılmadan güncel 5 maddeyi hemen gösterdi; sonraki yenilemede 6'ya güncellendi.
+  - **Log:** Uygulama sürecinde uygulamaya ait hata yok; yalnızca MIUI'nin `mi_exception_log` satırları var. ClassNotFound görülmedi.
+  - **Bulgular (P3, main'de de var):**
+    - İki widget'ın etiketi de "Dondurma (test)". Latest News ile Category listede ayırt edilemiyor.
+    - Widget başlığı `widget_latest_news.xml` içinde "Son Eklenenler" olarak sabit; uygulama İngilizceyken de Türkçe.
+  - **Category widget'ı denenmedi.**
+  - **Ana ekran:** Test sonunda widget kaldırıldı. Başlatıcının kaydırdığı Google klasörü ve Cleaner eski yerlerine taşındı. Google arama çubuğu bir satır yukarıda kaldı.
 - **Olay:** İlk D-6 denemesi MIUI'nin USB kurulum onayını ele alan yardımcıyı kullanmadı. Kurulum reddedildi, sonraki adımlar başlatıcıya etkisiz biçimde gitti (`settings-changes.log`). Tekrarı yardımcıyla yapıldı.
 - **Son durum:** Kabul paketi SQLite `9464bb4` ile 1K veriyle kurulu. Downloads temiz, `adb reverse` yok, ekran-açık ayarları sahibin isteğiyle korunuyor.
 - **Son APK'ler** (test anahtarı `626a71ff…`):
