@@ -92,28 +92,7 @@ def screenshot(out, name):
 def start(binary):
     proc = subprocess.Popen([executable(binary)], stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
-    if MAC:
-        allow_notifications()
     return proc
-
-
-def allow_notifications():
-    """macOS: the first launch waits for the notification prompt before the
-    app starts (finding D-6). Best effort: answer it through UI scripting,
-    which needs the runner's accessibility grant; the outcome is recorded."""
-    script = (
-        'tell application "System Events" to tell process '
-        '"NotificationCenter" to repeat with w in windows\n'
-        'repeat with b in (buttons of w whose name is "Allow")\n'
-        'click b\nend repeat\nend repeat')
-    for _ in range(10):
-        time.sleep(2)
-        r = subprocess.run(['osascript', '-e', script], capture_output=True,
-                           text=True)
-        results.setdefault('notification_prompt', []).append(
-            {'rc': r.returncode, 'err': r.stderr.strip()[:200]})
-        if r.returncode != 0:
-            return
 
 
 def stop(proc, graceful=True):
