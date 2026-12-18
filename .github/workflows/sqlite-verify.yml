@@ -5,10 +5,14 @@
 # is signed with a throwaway key generated inside the runner.
 name: SQLite build verification
 
+# After the merge, every push to main and every pull request into main run
+# it too; the flag stays off in release builds (build-and-release.yml).
 on:
   workflow_dispatch:
   push:
-    branches: ['feat/indexed-storage']
+    branches: [main, 'feat/indexed-storage']
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
