@@ -2,8 +2,9 @@
 
 Runs the real release builds, not tests: a clean start of the SQLite
 build, then Journal -> SQLite migration of seeded bookmarks (Journal build
-first, SQLite build second, same data), restart, a second instance, file
-handle release and resource use. Writes results.json and screenshots to
+first, SQLite build second, same data), restart, the rollback build on the
+migrated data (--journal must be built with DONDURMA_INDEXED_STORAGE=false),
+a second instance, file handle release and resource use. Writes results.json and screenshots to
 the output directory; any failed check exits non-zero.
 
   python tool/ci/runtime_acceptance.py --journal <exe> --sqlite <exe> \
@@ -152,10 +153,20 @@ def db_state(path):
             'SELECT count(*) FROM records WHERE tombstoned = 0').fetchone()[0]
         keys = sorted(r[0] for r in d.execute('SELECT key FROM records'))
         ok = d.execute('PRAGMA integrity_check').fetchone()[0]
+        # Normalized content: every column but the write generation, and
+        # the body, in key order (a count or key match alone is not enough).
+        content = hashlib.sha256()
+        for row in d.execute(
+                'SELECT r.key, r.feed_url, r.id, r.tombstoned, r.published_at,'
+                ' r.has_body, r.meta, b.body FROM records r'
+                ' LEFT JOIN bodies b ON b.key = r.key ORDER BY r.key'):
+            content.update(json.dumps(row, ensure_ascii=False).encode())
+            content.update(b'\n')
         return {'user_version': v, 'activated': a[0] if a else None,
                 'records': n, 'integrity': ok,
                 'keys_sha256': hashlib.sha256(
-                    '\n'.join(keys).encode()).hexdigest()}
+                    '\n'.join(keys).encode()).hexdigest(),
+                'content_sha256': content.hexdigest()}
     finally:
         d.close()
 
@@ -278,7 +289,26 @@ def main():
         again = db_state(os.path.join(data, DB_NAME))
         check(f'{tag}: restart keeps every record', alive and
               again['records'] == count and
-              again['keys_sha256'] == state['keys_sha256'])
+              again['keys_sha256'] == state['keys_sha256'] and
+              again['content_sha256'] == state['content_sha256'])
+        # Rollback build (--journal is built with
+        # DONDURMA_INDEXED_STORAGE=false): it must open the migrated
+        # database, not start an empty journal, and leave the data intact.
+        app = start(a.journal)
+        time.sleep(15)
+        alive = app.poll() is None
+        rshot = screenshot(a.out, f'{tag}-rollback')
+        rstop = stop(app)
+        back = db_state(os.path.join(data, DB_NAME))
+        fresh = [f for f in os.listdir(data)
+                 if f.startswith(JOURNAL) and not f.endswith(('.flock',
+                                                               '.gate'))]
+        check(f'{tag}: rollback build opens the migrated archive', alive and
+              back['activated'] == '1' and back['records'] == count and
+              back['content_sha256'] == state['content_sha256'],
+              json.dumps(back))
+        check(f'{tag}: rollback build starts no journal', not fresh,
+              str(fresh))
         # File handles released: the database can be renamed and back.
         db = os.path.join(data, DB_NAME)
         try:
@@ -292,7 +322,8 @@ def main():
         results['runs'].append({
             'run': tag, 'migration_s': secs, 'state': state,
             'resources_after_migration': use, 'resources_restart': use2,
-            'stop': [jstop, how, how2], 'screenshot': shot})
+            'stop': [jstop, how, how2, rstop], 'screenshot': shot,
+            'rollback_screenshot': rshot})
 
     with open(os.path.join(a.out, 'results.json'), 'w') as f:
         json.dump(results, f, indent=1)

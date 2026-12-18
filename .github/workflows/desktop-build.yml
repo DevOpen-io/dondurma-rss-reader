@@ -45,7 +45,10 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
+      # Default build: SQLite on native platforms (PlatformCaps).
       - run: flutter test
+      # The forward-compatible rollback build: no new migration.
+      - run: flutter test --dart-define=DONDURMA_INDEXED_STORAGE=false
 
   linux:
     runs-on: ubuntu-latest
@@ -181,7 +184,7 @@ jobs:
         shell: pwsh
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'Dondurma Çevrimdışı İ'
-          flutter build windows --release
+          flutter build windows --release --dart-define=DONDURMA_INDEXED_STORAGE=false
           Copy-Item -Recurse build\windows\x64\runner\Release "$root\journal"
           flutter build windows --release --dart-define=DONDURMA_INDEXED_STORAGE=true
           Copy-Item -Recurse build\windows\x64\runner\Release "$root\sqlite"
@@ -230,7 +233,7 @@ jobs:
       - name: Release builds, Journal and SQLite
         run: |
           out="build/macos/Build/Products/Release/Dondurma RSS Reader.app"
-          flutter build macos --release
+          flutter build macos --release --dart-define=DONDURMA_INDEXED_STORAGE=false
           ditto "$out" "$RUNNER_TEMP/journal/Dondurma RSS Reader.app"
           flutter build macos --release --dart-define=DONDURMA_INDEXED_STORAGE=true
           ditto "$out" "$RUNNER_TEMP/sqlite/Dondurma RSS Reader.app"
