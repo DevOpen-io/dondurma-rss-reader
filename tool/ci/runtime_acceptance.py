@@ -17,6 +17,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -30,6 +31,7 @@ MAC = sys.platform == 'darwin'
 BUNDLE_ID = 'io.devopen.dondurma'
 DB_NAME = 'feeds.hive.article-archive.db'
 JOURNAL = 'feeds.hive.article-archive.v3.json'
+LEGACY_V2 = 'feeds.hive.article-archive.v2.json'
 
 results = {'platform': sys.platform, 'checks': [], 'runs': []}
 failed = []
@@ -193,6 +195,20 @@ def wait_records(path, want, timeout):
     return state, None
 
 
+def journal_records(data):
+    """Distinct seeded records (ids ci-N) in the journal's snapshot and log,
+    or in the single-file schema-2 archive older releases (1.7.0) write."""
+    ids = set()
+    for name in (JOURNAL, JOURNAL + '.log', LEGACY_V2):
+        path = os.path.join(data, name)
+        try:
+            with open(path, 'rb') as f:
+                ids.update(re.findall(rb'\\"(ci-\d+)\\"\]', f.read()))
+        except OSError:
+            pass
+    return len(ids)
+
+
 def wipe_data():
     root = home_root()
     hive = find('settings.hive')
@@ -257,19 +273,34 @@ def main():
         os.makedirs(data, exist_ok=True)
         subprocess.run(['dart', 'run', 'tool/ci/seed_bookmark.dart', data,
                         str(count)], check=True, shell=WIN)
-        # Journal build: start-up registers the bookmarks in the journal.
-        app = start(a.journal)
+        # Journal build: start-up registers the bookmarks in the journal, a
+        # bounded batch per launch, so it is relaunched until the journal
+        # holds every seeded record (otherwise the SQLite build would
+        # register the rest itself and the migration would be partial).
         journal = None
+        held = 0
+        launches = 0
+        jstop = None
         t0 = time.time()
-        while time.time() - t0 < 300:
-            journal = find(JOURNAL, data)
-            if journal and time.time() - os.path.getmtime(journal) > 10:
-                break
-            time.sleep(2)
-        time.sleep(5)
-        jstop = stop(app)
-        check(f'{tag}: Journal build wrote its archive', journal is not None,
-              f'stop: {jstop}')
+        while time.time() - t0 < 1800 and held < count:
+            app = start(a.journal)
+            launches += 1
+            last, still = -1, time.time()
+            while time.time() - t0 < 1800:
+                time.sleep(3)
+                journal = find(JOURNAL, data)
+                held = journal_records(data)
+                if held >= count:
+                    time.sleep(5)
+                    break
+                if held != last:
+                    last, still = held, time.time()
+                elif time.time() - still > 20:
+                    break
+            jstop = stop(app)
+        check(f'{tag}: Journal build wrote every record to its archive',
+              held >= count,
+              f'{held}/{count} after {launches} launch(es), stop: {jstop}')
         # SQLite build on the same data: migrates the journal.
         sqlite_started = datetime.datetime.now(
             datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
@@ -339,6 +370,7 @@ def main():
         results['runs'].append({
             'run': tag, 'migration_s': secs, 'state': state,
             'resources_after_migration': use, 'resources_restart': use2,
+            'journal_launches': launches,
             'stop': [jstop, how, how2, rstop], 'screenshot': shot,
             'rollback_screenshot': rshot})
 
