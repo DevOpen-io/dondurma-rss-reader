@@ -14,7 +14,8 @@ void main() {
 
   const nativeDefaults = {
     TargetPlatform.android: true,
-    TargetPlatform.iOS: true,
+    // Not before a physical-device acceptance (SQLITE-ACTIVATION-REPORT.md).
+    TargetPlatform.iOS: false,
     TargetPlatform.macOS: true,
     TargetPlatform.linux: true,
     TargetPlatform.windows: true,
