@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/feed_item.dart';
@@ -93,7 +94,8 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
   final _pendingIds = <Object>{};
   final _passedIds = <Object>{};
   var _scrolledDown = false;
-  var _rowsMoved = false;
+  // Row order at the last check, once a rebuild has changed the rows since.
+  Map<Object, int>? _orderBefore;
   var _passCheckScheduled = false;
   Timer? _reportTimer;
 
@@ -110,7 +112,9 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
     super.didUpdateWidget(oldWidget);
     // Identical IDs can still carry new titles, text scale or row heights.
     _captureAnchor(oldWidget);
-    if (!listEquals(oldWidget.rowIds, widget.rowIds)) _rowsMoved = true;
+    if (!listEquals(oldWidget.rowIds, widget.rowIds)) {
+      _orderBefore ??= _indexes;
+    }
   }
 
   @override
@@ -125,6 +129,7 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     Object? anchor;
     double? anchorY;
+    RenderBox? anchorBox;
     final distanceFromTop = _controller.hasClients
         ? (_controller.position.pixels - _controller.position.minScrollExtent)
               .clamp(0.0, double.infinity)
@@ -166,6 +171,7 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
         if (anchorY == null || y < anchorY) {
           anchor = id;
           anchorY = y;
+          anchorBox = box;
         }
       }
     }
@@ -196,6 +202,20 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
       }
     }
     _centerId = anchor ?? widget.rowIds.firstOrNull;
+    if (anchorBox != null) {
+      // The geometry above is from the last layout; a scroll in this very
+      // frame has moved the offset since (#74). The row's scroll offset less
+      // the current one is where the row belongs now.
+      anchorY =
+          RenderAbstractViewport.of(anchorBox)
+              .getOffsetToReveal(
+                anchorBox,
+                0,
+                rect: Offset.zero & anchorBox.size,
+              )
+              .offset -
+          _controller.position.pixels;
+    }
     // At the top show the new head. If every visible article disappeared,
     // retain the previous distance from the head; layout clamps it to bounds.
     _pendingPixels = anchorY != null
@@ -246,14 +266,15 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
 
   void _checkScrolledPast() {
     final down = _scrolledDown;
-    final moved = _rowsMoved;
+    final before = _orderBefore;
     _scrolledDown = false;
-    _rowsMoved = false;
+    _orderBefore = null;
     final viewport =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewport == null || !viewport.attached || !viewport.hasSize) return;
     final visible = <Object>{};
     int? firstVisible;
+    Object? firstVisibleId;
     for (final MapEntry(key: id, value: key) in _rowKeys.entries) {
       final index = _indexes[id];
       if (index == null) continue;
@@ -263,17 +284,23 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
       if (!y.isFinite) continue; // Kept-alive offscreen row, see above.
       if (y + box.size.height <= 0 || y >= viewport.size.height) continue;
       visible.add(id);
-      if (firstVisible == null || index < firstVisible) firstVisible = index;
+      if (firstVisible == null || index < firstVisible) {
+        firstVisible = index;
+        firstVisibleId = id;
+      }
     }
     // A row that was on screen and now lies above the first visible one
     // left through the top edge — even when it is no longer mounted, as a
     // fling can carry it past the cache extent between two frames. After a
-    // rebuild that changed the rows, the order moved, not the user.
-    if (down && !moved && firstVisible != null) {
+    // rebuild that changed the rows it must have been above that row before
+    // too: otherwise the order moved, not the user.
+    final firstBefore = before?[firstVisibleId] ?? 0;
+    if (down && firstVisible != null) {
       for (final id in _visibleIds) {
         final index = _indexes[id];
         if (index != null &&
             index < firstVisible &&
+            (before == null || (before[id] ?? firstBefore) < firstBefore) &&
             (widget.isArticle?.call(index) ?? true) &&
             _passedIds.add(id)) {
           _pendingIds.add(id);

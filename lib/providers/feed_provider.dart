@@ -752,7 +752,7 @@ class FeedProvider extends ChangeNotifier {
         debugPrint('Error loading cached items: $e');
       }
     }
-    _bindLegacyReads();
+    _bindReads();
     _applyReadRules();
   }
 
@@ -771,7 +771,7 @@ class FeedProvider extends ChangeNotifier {
 
   void _saveRuleExemptions() {
     if (_ruleExempt.length > 500) {
-      final live = {for (final i in _items) (i.feedUrl, i.id)};
+      final live = {for (final i in _items) ...ReadState.refsOf(i)};
       _ruleExempt.retainWhere(live.contains);
     }
     _box.put(_ruleExemptKey, [
@@ -787,7 +787,7 @@ class FeedProvider extends ChangeNotifier {
     var changed = false;
     for (final item in _items) {
       if (_readState.isRead(item) ||
-          _ruleExempt.contains((item.feedUrl, item.id))) {
+          ReadState.refsOf(item).any(_ruleExempt.contains)) {
         continue;
       }
       if (_readRules.any(
@@ -817,13 +817,14 @@ class FeedProvider extends ChangeNotifier {
   }
 
   /// Gives unresolved legacy read ids to the instances now in view (items
-  /// and bookmarks), once; persists when that changed anything.
-  void _bindLegacyReads() {
+  /// and bookmarks), once, and read marks to articles whose Google News
+  /// story is read (#75); persists when that changed anything.
+  void _bindReads() {
     final bound = _readState.bindLegacy([
       ..._items,
       ...?bookmarkProvider?.bookmarkedItems,
     ]);
-    if (bound) {
+    if (_readState.bindStories(_items) || bound) {
       _invalidateFilterCache();
       unawaited(_saveReadStates());
     }
@@ -1312,7 +1313,7 @@ class FeedProvider extends ChangeNotifier {
           const [],
       stored: storedReads is Map ? storedReads : null,
     );
-    _bindLegacyReads();
+    _bindReads();
     _invalidateFilterCache();
     if (!_disposed) notifyListeners();
   }
@@ -1352,10 +1353,11 @@ class FeedProvider extends ChangeNotifier {
     // Unread by hand outranks the "mark read" rules (#69).
     var exemptionsChanged = false;
     for (final copy in copies) {
-      final key = (copy.feedUrl, copy.id);
-      exemptionsChanged =
-          (read ? _ruleExempt.remove(key) : _ruleExempt.add(key)) ||
-          exemptionsChanged;
+      for (final key in ReadState.refsOf(copy)) {
+        exemptionsChanged =
+            (read ? _ruleExempt.remove(key) : _ruleExempt.add(key)) ||
+            exemptionsChanged;
+      }
     }
     if (exemptionsChanged) _saveRuleExemptions();
     _invalidateFilterCache();
@@ -1508,7 +1510,7 @@ class FeedProvider extends ChangeNotifier {
     // they can't pin above legitimately newer items.
     sortByEffectivePubDateDesc(merged, DateTime.now());
     _items = merged;
-    _bindLegacyReads();
+    _bindReads();
     _applyReadRules();
 
     _isOffline = false;
@@ -1683,7 +1685,7 @@ class FeedProvider extends ChangeNotifier {
       if (!acceptingPublications || !isCurrent()) return;
       _refreshPublishTimer = null;
       _items = mergeCurrent();
-      _bindLegacyReads();
+      _bindReads();
       _applyReadRules();
       _isOffline = false;
       _invalidateFilterCache();
@@ -1790,7 +1792,7 @@ class FeedProvider extends ChangeNotifier {
     // Reconcile against live subscriptions/bookmarks and any articles added
     // during this pass, not the stale inputs captured before HTTP started.
     _items = mergeCurrent();
-    _bindLegacyReads();
+    _bindReads();
     _applyReadRules();
     // A pass that skipped every feed (none due, or all cooling down) did
     // not touch the network: it is a finished no-op, not an offline pass.
