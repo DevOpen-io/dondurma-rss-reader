@@ -116,13 +116,16 @@ Object _articleKeyOf(FeedItem item) =>
     usableArticleLink(item.link) ??
     (item.feedUrl, item.id);
 
+/// A Google News story: headline, then UTC year, month and day.
+typedef GoogleNewsStory = (String, int, int, int);
+
 /// Google News lists one story syndicated by several outlets as separate
 /// items: each has its own `news.google.com/rss/articles/<id>` link, and the
 /// titles differ only in the " - Publisher" suffix. Such copies share this
 /// key: the headline without that suffix and the UTC day of publication, so
 /// a recurring headline ("Stock market today") on another day stays apart.
-/// Display-level only; durable identity stays [ArticleRef].
-(String, int, int, int)? _googleNewsStoryKey(FeedItem item) {
+/// Read marks follow it within a feed; durable identity stays [ArticleRef].
+GoogleNewsStory? _googleNewsStoryKey(FeedItem item) {
   final date = item.pubDate?.toUtc();
   if (date == null) return null;
   final uri = Uri.tryParse(item.link);
