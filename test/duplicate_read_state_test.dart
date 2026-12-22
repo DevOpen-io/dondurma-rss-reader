@@ -124,6 +124,24 @@ void main() {
     feed.dispose();
   });
 
+  // The list opens at its head when this changes (#80), so filtering, which
+  // moves the folder into the sheet's categories, must not change it.
+  test('the list scope follows folders and feeds, not filters', () async {
+    final feed = await load();
+    final all = feed.listScope;
+    feed.selectCategory('News');
+    final news = feed.listScope;
+    expect(news, isNot(all));
+    feed.selectCategory('News');
+    expect(feed.listScope, news, reason: 'the folder already shown');
+    feed.applySheetFilter(readFilter: 'all', categories: {'News'});
+    feed.setSearchQuery('x');
+    expect(feed.listScope, news);
+    feed.selectFeed('https://a.test/feed');
+    expect(feed.listScope, isNot(news));
+    feed.dispose();
+  });
+
   test('a feed carrying one link twice counts it once', () async {
     await Hive.box('feeds').put(
       'cachedItemsJson',
