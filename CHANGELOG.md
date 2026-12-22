@@ -2,6 +2,15 @@
 
 User-facing notes per release; store texts live in `fastlane/metadata/android/*/changelogs/<build>.txt`.
 
+## 1.9.1 (build 25)
+
+- **Google News.** A story you have read stays read when Google News lists it again under a new id.
+- **Lists.** Another folder, feed or saved search opens at its newest article. A refresh that lands while you scroll no longer stops the list for a moment.
+- **Android.** Buttons at the end of sheets stay above the navigation bar. Opening an old card from Recents no longer runs the app twice.
+- **Home screen widgets (Android).** Tapping a headline opens the article also when the app is already open or still starting.
+- **iPad.** The share sheet for articles and OPML files has a place to open from.
+- **Small fixes.** Filter labels stay on one line, Enter adds a tag and keeps the keyboard open, paused read aloud says so, and Google News articles show their publisher.
+
 ## 1.9.0 (build 24)
 
 1.8.0 (build 23) was tagged but never published; its changes ship here.

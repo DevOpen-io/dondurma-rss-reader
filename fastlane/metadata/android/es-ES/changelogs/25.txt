@@ -1,0 +1,6 @@
+• Las noticias de Google News que ya leíste siguen como leídas
+• Al abrir otra carpeta o fuente, empiezas por el artículo más reciente
+• Desplazamiento más fluido cuando llegan artículos nuevos
+• Los botones ya no quedan bajo la barra de navegación de Android
+• Al tocar un titular del widget se abre el artículo, incluso mientras la app se inicia
+• Una tarjeta antigua en Recientes ya no ejecuta la app dos veces
