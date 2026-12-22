@@ -50,6 +50,12 @@ class AppActivity : FlutterActivity() {
     // a file.
     private var pendingOpen: Pair<Long, MethodChannel.Result>? = null
 
+    // Dart opens widget links itself. The manifest switch for this sits on
+    // this activity, but Flutter reads the entry the app was started by: a
+    // launcher alias has none, so Flutter routed the link too, to the home
+    // screen, over the article just opened.
+    override fun shouldHandleDeeplinking(): Boolean = false
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         shareChannel = MethodChannel(
