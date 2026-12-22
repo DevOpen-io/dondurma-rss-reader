@@ -23,6 +23,7 @@ import '../services/opml_service.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../utils/app_toast.dart';
 import '../utils/platform_caps.dart';
+import '../utils/share_actions.dart';
 import '../utils/time_format.dart';
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import '../widgets/adaptive_dialog.dart';
@@ -686,10 +687,11 @@ class SettingsScreen extends StatelessWidget {
                     context,
                     l10n.exportSubscriptions,
                   );
-                  if (toDevice == null) return;
+                  if (toDevice == null || !context.mounted) return;
                   final success = await OpmlService().exportOpml(
                     subscriptions,
                     toDevice: toDevice,
+                    shareOrigin: shareOriginOf(context),
                   );
                   if (success != null && context.mounted) {
                     showAppToast(
@@ -758,12 +760,9 @@ class SettingsScreen extends StatelessWidget {
                   );
                   // The visible settings page: an iPad popover anchor that
                   // lies inside the screen wherever the list is scrolled.
-                  final box = context.findRenderObject() as RenderBox?;
                   final saved = await saveBackupFile(
                     json,
-                    shareOrigin: box == null
-                        ? null
-                        : box.localToGlobal(Offset.zero) & box.size,
+                    shareOrigin: shareOriginOf(context),
                     toDevice: toDevice,
                   );
                   if (saved != null && context.mounted) {

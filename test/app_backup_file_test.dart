@@ -132,6 +132,30 @@ void main() {
     expect(sent, containsPair('originHeight', 60.0));
   });
 
+  test('the OPML share sheet gets its anchor too (#83)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    const share = MethodChannel('dev.fluttercommunity.plus/share');
+    messenger.setMockMethodCallHandler(paths, (_) async => root.path);
+    Map<Object?, Object?>? sent;
+    messenger.setMockMethodCallHandler(share, (call) async {
+      sent = call.arguments as Map<Object?, Object?>;
+      return 'done';
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(paths, null);
+      messenger.setMockMethodCallHandler(share, null);
+    });
+
+    await OpmlService().exportOpml(
+      const [],
+      shareOrigin: const Rect.fromLTWH(0, 100, 400, 60),
+    );
+    expect(sent, containsPair('originWidth', 400.0));
+  });
+
   // Android: the system "save as" dialog (Storage Access Framework) through
   // the app's own channel; the share sheet stays the other option.
   group('save to device on Android', () {

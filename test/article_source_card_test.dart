@@ -40,6 +40,30 @@ void main() {
     expect(opened, hasLength(1));
   });
 
+  testWidgets('a Google News article names its publisher', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ArticleSourceCard(
+            item: FeedItem(
+              id: 'CBMi1',
+              siteName: 'Google News',
+              title: 'Rates - what next? - Al-Monitor',
+              description: '',
+              link: 'https://news.google.com/rss/articles/CBMi1?oc=5',
+              feedUrl: 'https://news.google.com/rss/search?q=x',
+            ),
+            onOpen: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Al-Monitor'), findsOneWidget);
+    expect(find.text('news.google.com'), findsOneWidget);
+  });
+
   testWidgets('a screen reader can open it as one link', (tester) async {
     final handle = tester.ensureSemantics();
     final opened = await pump(tester);

@@ -256,6 +256,7 @@
   "openLink": "Open link",
   "readAloud": "Read aloud",
   "readingAloud": "Reading aloud",
+  "readingPaused": "Reading paused",
   "pauseReading": "Pause",
   "resumeReading": "Resume",
   "stopReading": "Stop reading",

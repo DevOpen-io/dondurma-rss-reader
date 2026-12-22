@@ -50,7 +50,17 @@ Future<T?> showAdaptiveSheet<T>(
     isDismissible: dismissible,
     enableDrag: dismissible,
     showDragHandle: showDragHandle && dismissible,
-    builder: (_) => child,
+    // useSafeArea leaves the bottom out: the sheet's color runs under the
+    // navigation bar, its content ends above it (#84). Consumed here, so a
+    // child that minds the bar itself is not lifted twice.
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      child: MediaQuery.removeViewPadding(
+        context: context,
+        removeBottom: true,
+        child: child,
+      ),
+    ),
   );
 }
 

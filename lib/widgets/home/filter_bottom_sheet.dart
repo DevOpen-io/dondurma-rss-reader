@@ -85,15 +85,18 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
             ),
             const SizedBox(height: 8),
             SegmentedButton<String>(
+              style: SegmentedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
               segments: [
-                ButtonSegment(value: 'all', label: Text(l10n.all)),
+                ButtonSegment(value: 'all', label: _segmentLabel(l10n.all)),
                 ButtonSegment(
                   value: 'unread',
-                  label: Text(l10n.filterOptionUnread),
+                  label: _segmentLabel(l10n.filterOptionUnread),
                 ),
                 ButtonSegment(
                   value: 'read',
-                  label: Text(l10n.filterOptionRead),
+                  label: _segmentLabel(l10n.filterOptionRead),
                 ),
               ],
               selected: {_readFilter},
@@ -156,6 +159,11 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     );
   }
 }
+
+/// One line whatever the width: a long label shrinks instead of breaking in
+/// mid-word next to the check mark (#81).
+Widget _segmentLabel(String text) =>
+    FittedBox(fit: BoxFit.scaleDown, child: Text(text, softWrap: false));
 
 /// Toolbar button that opens [FilterBottomSheet]; a dot badge and primary
 /// tint mark an active sheet filter. The desktop list pane uses a smaller

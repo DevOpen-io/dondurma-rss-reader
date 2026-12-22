@@ -125,6 +125,16 @@ void main() {
       ),
     );
     expect(field.focusNode.hasFocus, isTrue);
+
+    // Enter adds the tag and keeps the keyboard for the next one (#81).
+    for (final tag in ['bir', 'iki']) {
+      tester.testTextInput.enterText(tag);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.widgetWithText(InputChip, tag), findsOneWidget);
+      expect(field.controller.text, isEmpty);
+      expect(tester.testTextInput.isVisible, isTrue);
+    }
   });
 
   testWidgets('saving a search names it without a disposed controller', (

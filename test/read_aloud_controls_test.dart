@@ -93,6 +93,17 @@ void main() {
         expect(paragraph.didExceedMaxLines, isFalse);
         expect(tester.takeException(), isNull);
 
+        // Paused, the bar no longer says it is reading (#81).
+        await speech.pause();
+        await tester.pump();
+        expect(label, findsNothing);
+        final paused = find.text(l10n.readingPaused);
+        expect(paused, findsOneWidget);
+        expect(
+          tester.renderObject<RenderParagraph>(paused).didExceedMaxLines,
+          isFalse,
+        );
+
         await speech.stop();
       });
     }

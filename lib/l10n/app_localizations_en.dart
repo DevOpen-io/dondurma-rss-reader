@@ -585,6 +585,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readingAloud => 'Reading aloud';
 
   @override
+  String get readingPaused => 'Reading paused';
+
+  @override
   String get pauseReading => 'Pause';
 
   @override

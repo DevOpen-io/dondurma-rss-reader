@@ -109,7 +109,7 @@ class ReadAloudControls extends StatelessWidget {
                   // second line instead of cutting it ("Reading al…").
                   Flexible(
                     child: Text(
-                      l10n.readingAloud,
+                      playing ? l10n.readingAloud : l10n.readingPaused,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

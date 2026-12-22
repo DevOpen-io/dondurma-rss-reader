@@ -344,6 +344,7 @@ class DesktopArticleListPaneState extends State<DesktopArticleListPane> {
                         thumbVisibility: true,
                         child: AnchoredFeedList(
                           controller: _scrollController,
+                          scope: (widget.bookmarks, provider.listScope),
                           cacheExtent: 400,
                           rowIds: [
                             ..._rowIds,

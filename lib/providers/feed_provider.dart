@@ -932,6 +932,7 @@ class FeedProvider extends ChangeNotifier {
 
   /// Selects a category filter (or `null` for "All News").
   void selectCategory(String? category) {
+    if (category != _selectedCategory || _selectedFeedUrl != null) _listScope++;
     _selectedCategory = category;
     _selectedFeedUrl = null;
     // Drawer selection replaces sheet category chips — one category axis.
@@ -953,6 +954,7 @@ class FeedProvider extends ChangeNotifier {
 
   /// Runs a saved search: its scope, filters and query, in one rebuild.
   void applySavedSearch(SavedSearch search) {
+    _listScope++;
     _selectedCategory = search.category;
     _selectedFeedUrl = search.feedUrl;
     if (search.feedUrl != null) _selectedCategory = selectedFeedParentCategory;
@@ -963,6 +965,13 @@ class FeedProvider extends ChangeNotifier {
     _invalidateFilterCache();
     notifyListeners();
   }
+
+  int _listScope = 0;
+
+  /// Changes when another folder, feed or saved search is opened: the list
+  /// then opens at its head (#80). Typing a search or filtering keeps the
+  /// reading place, although the filter sheet takes the folder over.
+  int get listScope => _listScope;
 
   /// Updates the text search query.
   void setSearchQuery(String query) {
@@ -995,6 +1004,7 @@ class FeedProvider extends ChangeNotifier {
 
   /// Selects a specific feed URL for filtering.
   void selectFeed(String? feedUrl) {
+    if (feedUrl != _selectedFeedUrl) _listScope++;
     _selectedFeedUrl = feedUrl;
     // Feed selection replaces sheet category chips — one category axis.
     _filterCategories = {};
