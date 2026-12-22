@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import java.io.FileNotFoundException
 import java.lang.ref.WeakReference
@@ -65,9 +66,13 @@ class AppActivity : FlutterActivity() {
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromHistory) other.onNewIntent(intent)
         getSystemService(ActivityManager::class.java).appTasks
-            .firstOrNull { it.taskInfo.taskId == other.taskId }
+            .firstOrNull { taskIdOf(it) == other.taskId }
             ?.moveToFront()
     }
+
+    @Suppress("DEPRECATION") // taskId exists from API 29 on.
+    private fun taskIdOf(task: ActivityManager.AppTask): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo.taskId else task.taskInfo.id
 
     // By default Flutter runs Dart, and so opens the app's files, as soon as
     // it creates the engine. A duplicate gets one that runs nothing.
