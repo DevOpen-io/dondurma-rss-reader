@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Rect;
 import 'package:file_selector/file_selector.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -154,10 +155,12 @@ class OpmlService {
   /// so the user picks the destination; [toDevice] uses the Android system
   /// save dialog instead of sharing. Returns `true` on success or user
   /// cancellation, `false` if an error occurred — except a cancelled
-  /// [toDevice] save, which is null.
+  /// [toDevice] save, which is null. [shareOrigin] anchors the share sheet,
+  /// which an iPad requires.
   Future<bool?> exportOpml(
     List<FeedSubscription> subscriptions, {
     bool toDevice = false,
+    Rect? shareOrigin,
   }) async {
     try {
       final opmlContent = generateOpml(subscriptions);
@@ -191,6 +194,7 @@ class OpmlService {
         ShareParams(
           files: [XFile(file.path, mimeType: 'text/x-opml')],
           subject: 'Dondurma RSS Reader Subscriptions',
+          sharePositionOrigin: shareOrigin,
         ),
       );
 
