@@ -953,6 +953,7 @@ class FeedProvider extends ChangeNotifier {
 
   /// Runs a saved search: its scope, filters and query, in one rebuild.
   void applySavedSearch(SavedSearch search) {
+    _savedSearchOpens++;
     _selectedCategory = search.category;
     _selectedFeedUrl = search.feedUrl;
     if (search.feedUrl != null) _selectedCategory = selectedFeedParentCategory;
@@ -963,6 +964,14 @@ class FeedProvider extends ChangeNotifier {
     _invalidateFilterCache();
     notifyListeners();
   }
+
+  int _savedSearchOpens = 0;
+
+  /// What the article list currently shows: folder, feed or saved search.
+  /// The list opens at its head when this changes (#80); typing a search or
+  /// filtering keeps the reading place.
+  Object get listScope =>
+      (_selectedCategory, _selectedFeedUrl, _savedSearchOpens);
 
   /// Updates the text search query.
   void setSearchQuery(String query) {

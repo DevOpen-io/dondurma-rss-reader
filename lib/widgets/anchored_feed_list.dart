@@ -59,6 +59,7 @@ class AnchoredFeedList extends StatefulWidget {
     this.physics,
     this.cacheExtent = 200,
     this.onArticlesScrolledPast,
+    this.scope,
   });
 
   final List<Object> rowIds;
@@ -74,6 +75,10 @@ class AnchoredFeedList extends StatefulWidget {
   /// above the screen are not reported, and each row is reported once.
   /// Batching keeps the caller's rebuild away from the finger.
   final void Function(List<int> indexes)? onArticlesScrolledPast;
+
+  /// What the rows are a list of (folder, feed, saved search). When it
+  /// changes the list opens at its head instead of keeping its place (#80).
+  final Object? scope;
 
   @override
   State<AnchoredFeedList> createState() => _AnchoredFeedListState();
@@ -110,6 +115,21 @@ class _AnchoredFeedListState extends State<AnchoredFeedList> {
   @override
   void didUpdateWidget(covariant AnchoredFeedList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.scope != widget.scope) {
+      _centerId = widget.rowIds.firstOrNull;
+      _pendingPixels = 0;
+      _visibleIds.clear();
+      _dropStale(widget.rowIds.toSet());
+      // A fling still running would carry the new list off its head.
+      if (_controller.hasClients &&
+          _controller.position.isScrollingNotifier.value) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_controller.hasClients) return;
+          _controller.position.jumpTo(_controller.position.minScrollExtent);
+        });
+      }
+      return;
+    }
     // Identical IDs can still carry new titles, text scale or row heights.
     _captureAnchor(oldWidget);
     if (!listEquals(oldWidget.rowIds, widget.rowIds)) {

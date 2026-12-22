@@ -226,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     // incoming source results insert/reorder rows above it.
                     child: AnchoredFeedList(
                       controller: _feedScroll,
+                      scope: provider.listScope,
                       rowIds: rowIds,
                       isArticle: (index) => entries[index] is _ItemEntry,
                       onArticlesScrolledPast: markOnScroll
