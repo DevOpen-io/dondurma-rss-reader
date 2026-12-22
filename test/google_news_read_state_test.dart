@@ -122,6 +122,45 @@ void main() {
     await close(feed);
   });
 
+  test('marks of a feed missing from the first list are taken over when it '
+      'lands', () async {
+    await Hive.box('feeds').put('readItemRefs', {
+      'version': 1,
+      'refs': [ReadState.keyOf(_search, 'CBMi1')],
+      'pendingLegacy': <String>[],
+    });
+    // The first pass after the update has only another feed so far.
+    await close(await start([_story('o1', feedUrl: _other)]));
+    await close(await start([_story('CBMi1')]));
+    final feed = await start([_story('CBMi2')]);
+    expect(feed.isRead(_story('CBMi2')), isTrue);
+    await close(feed);
+  });
+
+  test('an article set back to unread before the update is not read by a '
+      'rule that read its new copy', () async {
+    // Exempted by its id only, as earlier versions stored it.
+    await Hive.box('feeds').put('readRuleExemptions', [
+      [_search, 'CBMi1'],
+    ]);
+    final settings = SettingsProvider();
+    await settings.setGlobalReadKeywords(['speculation']);
+    var feed = await start([_story('CBMi2')]);
+    feed.update(SubscriptionProvider(), settings, BookmarkProvider());
+    expect(feed.isRead(_story('CBMi2')), isTrue, reason: 'the rule');
+    await close(feed);
+
+    feed = await start([_story('CBMi1'), _story('CBMi2')]);
+    expect(feed.isRead(_story('CBMi1')), isFalse);
+    // Read by hand it is read, and so is the story's next id.
+    await feed.markAsRead(_story('CBMi1'));
+    await close(feed);
+    feed = await start([_story('CBMi1'), _story('CBMi3')]);
+    expect(feed.isRead(_story('CBMi1')), isTrue);
+    expect(feed.isRead(_story('CBMi3')), isTrue);
+    await close(feed);
+  });
+
   test('marking the story unread again holds for its next id', () async {
     var feed = await start([_story('CBMi1')]);
     await feed.markAsRead(feed.filteredItems.single);
