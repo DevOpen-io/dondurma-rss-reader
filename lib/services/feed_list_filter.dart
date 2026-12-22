@@ -116,6 +116,17 @@ Object _articleKeyOf(FeedItem item) =>
     usableArticleLink(item.link) ??
     (item.feedUrl, item.id);
 
+/// The outlet of a Google News item, from the " - Publisher" ending its
+/// title; null for any other article.
+String? googleNewsPublisher(FeedItem item) {
+  if (Uri.tryParse(item.link)?.host.toLowerCase() != 'news.google.com') {
+    return null;
+  }
+  final cut = item.title.lastIndexOf(' - ');
+  final publisher = cut > 0 ? item.title.substring(cut + 3).trim() : '';
+  return publisher.isEmpty ? null : publisher;
+}
+
 /// A Google News story: headline, then UTC year, month and day.
 typedef GoogleNewsStory = (String, int, int, int);
 

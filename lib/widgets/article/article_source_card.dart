@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/feed_item.dart';
+import '../../services/feed_list_filter.dart' show googleNewsPublisher;
 
 /// The article's source at the end of the page: site name and address in
 /// one card that opens the original.
@@ -22,7 +23,7 @@ class ArticleSourceCard extends StatelessWidget {
     final host = Uri.tryParse(
       item.link,
     )?.host.replaceFirst(RegExp(r'^www\.'), '');
-    final site = item.siteName.trim();
+    final site = googleNewsPublisher(item) ?? item.siteName.trim();
     final title = site.isNotEmpty ? site : (host ?? l10n.openInBrowser);
     // One link for a screen reader: caption, site and address in one node.
     return MergeSemantics(

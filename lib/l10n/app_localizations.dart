@@ -1141,6 +1141,12 @@ abstract class AppLocalizations {
   /// **'Reading aloud'**
   String get readingAloud;
 
+  /// No description provided for @readingPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading paused'**
+  String get readingPaused;
+
   /// No description provided for @pauseReading.
   ///
   /// In en, this message translates to:

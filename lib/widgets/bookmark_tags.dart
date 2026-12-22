@@ -107,6 +107,9 @@ class _BookmarkTagsSheetState extends State<BookmarkTagsSheet> {
               hintText: l10n.addTagHint,
               prefixIcon: const Icon(Icons.label_outline, size: 20),
             ),
+            // Without this Enter drops the focus, and the keyboard with it,
+            // before a second tag can be typed (#81).
+            onEditingComplete: () {},
             onSubmitted: (value) {
               _add(value);
               _controller.clear();

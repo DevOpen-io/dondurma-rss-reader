@@ -574,6 +574,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get readingAloud => 'Sesli okunuyor';
 
   @override
+  String get readingPaused => 'Okuma duraklatıldı';
+
+  @override
   String get pauseReading => 'Duraklat';
 
   @override

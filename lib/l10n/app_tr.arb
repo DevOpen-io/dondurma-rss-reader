@@ -179,6 +179,7 @@
   "openLink": "Bağlantıyı aç",
   "readAloud": "Sesli oku",
   "readingAloud": "Sesli okunuyor",
+  "readingPaused": "Okuma duraklatıldı",
   "pauseReading": "Duraklat",
   "resumeReading": "Sürdür",
   "stopReading": "Okumayı durdur",
