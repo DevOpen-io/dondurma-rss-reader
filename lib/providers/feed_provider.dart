@@ -824,7 +824,8 @@ class FeedProvider extends ChangeNotifier {
       ..._items,
       ...?bookmarkProvider?.bookmarkedItems,
     ]);
-    if (_readState.bindStories(_items) || bound) {
+    // Exemptions of earlier versions name the article only, not its story.
+    if (_readState.bindStories(_items, keepUnread: _ruleExempt) || bound) {
       _invalidateFilterCache();
       unawaited(_saveReadStates());
     }
