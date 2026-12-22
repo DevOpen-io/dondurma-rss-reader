@@ -88,6 +88,25 @@ void main() {
     }
   }
 
+  for (final step in [0.0, -20.0, 20.0]) {
+    testWidgets('the top visible row lies above the re-centered row, moving '
+        'by $step', (tester) async {
+      await pumpList(tester);
+      set(() => ids = ['n0', ...ids]); // Centers on a10.
+      await tester.pump();
+      // Rows a8 and a9 come into view above that center, no rebuild between.
+      final gesture = await startDrag(tester, 60);
+      expect(yOf(tester, 'a9'), greaterThan(0));
+      final before = yOf(tester, 'a9');
+      if (step != 0) await gesture.moveBy(Offset(0, step));
+      set(() => ids = ['n1', ...ids]);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(yOf(tester, 'a9'), moreOrLessEquals(before + step));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('without movement a rebuild moves nothing', (tester) async {
     await pumpList(tester);
     for (var round = 0; round < 3; round++) {

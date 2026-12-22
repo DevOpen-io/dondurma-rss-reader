@@ -70,6 +70,7 @@ void main() {
   Future<void> close(FeedProvider feed) async {
     await feed.flushReadStates();
     feed.dispose();
+    await feed.idle; // Its cache writes land before the boxes close.
   }
 
   test('a read story served under a new id stays read (#75)', () async {
@@ -83,7 +84,7 @@ void main() {
     feed = await start([_story('CBMi2'), _story('CBMi3')]);
     expect(feed.unreadCount(), 0);
     expect(feed.filteredItems.single.isRead, isTrue);
-    feed.dispose();
+    await close(feed);
   });
 
   test('a new copy next to the read one does not turn the row unread '
@@ -95,7 +96,30 @@ void main() {
     feed = await start([_story('CBMi2'), _story('CBMi1')]);
     expect(feed.unreadCount(feedUrl: _search), 0);
     expect(feed.filteredItems.single.isRead, isTrue);
-    feed.dispose();
+    await close(feed);
+  });
+
+  test('a story read before stories were marked stays read under a new id, '
+      'and is taken over only once', () async {
+    await Hive.box('feeds').put('readItemRefs', {
+      'version': 1,
+      'refs': [ReadState.keyOf(_search, 'CBMi1')],
+      'pendingLegacy': <String>[],
+    });
+    var feed = await start([_story('CBMi1'), _story('b', title: 'B - X')]);
+    expect(feed.unreadCount(), 1);
+    await close(feed);
+    feed = await start([_story('CBMi2'), _story('b', title: 'B - X')]);
+    expect(feed.unreadCount(), 1);
+    expect(feed.isRead(_story('CBMi2')), isTrue);
+
+    // Unread by hand while a copy the view does not hold keeps its mark:
+    // the next start does not read the story again.
+    await feed.toggleReadStatus(_story('CBMi2').copyWith(isRead: true));
+    await close(feed);
+    feed = await start([_story('CBMi1'), _story('CBMi3')]);
+    expect(feed.isRead(_story('CBMi3')), isFalse);
+    await close(feed);
   });
 
   test('marking the story unread again holds for its next id', () async {
@@ -107,7 +131,7 @@ void main() {
 
     feed = await start([_story('CBMi2')]);
     expect(feed.unreadCount(), 1);
-    feed.dispose();
+    await close(feed);
   });
 
   test('a "mark read" rule leaves a story set back to unread alone, under '
@@ -146,7 +170,7 @@ void main() {
     for (final item in feed.items) {
       expect(feed.isRead(item), isFalse, reason: '${item.feedUrl} ${item.id}');
     }
-    feed.dispose();
+    await close(feed);
   });
 
   test('pruning keeps the marks of a story still in the list', () {

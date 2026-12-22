@@ -11,7 +11,8 @@ import 'feed_list_filter.dart';
 /// Google News replaces a story's id over time (#75), so reading one marks
 /// the story too, per feed; [bindStories] passes that on to new ids.
 class ReadState {
-  ReadState._(this._refs, this._pending);
+  ReadState._(this._refs, this._pending, {bool storiesMarked = false})
+    : _storiesMarked = storiesMarked;
 
   /// [stored] is the persisted `readItemRefs` value; null means first run on
   /// this schema, so every legacy id starts as unresolved history.
@@ -29,6 +30,7 @@ class ReadState {
         for (final id in stored['pendingLegacy'] as List? ?? const [])
           id.toString(),
       },
+      storiesMarked: stored['storiesMarked'] == true,
     );
   }
 
@@ -36,6 +38,11 @@ class ReadState {
   /// pass — and JSON-encoded only on disk.
   final Set<(String, String)> _refs;
   final Set<String> _pending;
+
+  /// Whether marks from before stories were marked have been taken over.
+  /// Once only: a copy outside the view keeps its own mark when the story
+  /// is set back to unread, and must not read it again.
+  bool _storiesMarked;
 
   /// Typed, collision-free instance key as stored on disk.
   static String keyOf(String feedUrl, String id) => jsonEncode([feedUrl, id]);
@@ -112,8 +119,14 @@ class ReadState {
   /// Marks those of [items] read whose Google News story is, under whatever
   /// id. Run once per new list, so [isRead] stays a single lookup. Returns
   /// whether anything changed.
-  bool bindStories(Iterable<FeedItem> items) {
+  bool bindStories(List<FeedItem> items) {
     var changed = false;
+    if (!_storiesMarked && items.isNotEmpty) {
+      _storiesMarked = changed = true;
+      for (final item in items) {
+        if (isRead(item)) _refs.addAll(refsOf(item));
+      }
+    }
     for (final item in items) {
       if (isRead(item)) continue;
       final story = _storyKey(item);
@@ -139,5 +152,6 @@ class ReadState {
     'version': 1,
     'refs': [for (final (feedUrl, id) in _refs) keyOf(feedUrl, id)],
     'pendingLegacy': _pending.toList(),
+    'storiesMarked': _storiesMarked,
   };
 }
