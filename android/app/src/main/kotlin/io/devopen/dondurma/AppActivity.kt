@@ -1,12 +1,15 @@
 package io.devopen.dondurma
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import java.io.FileNotFoundException
+import java.lang.ref.WeakReference
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -35,6 +38,48 @@ class AppActivity : FlutterActivity() {
         // task. Process-wide, so a recreated activity still applies it.
         @Volatile
         private var pendingIcon: Pair<String, List<String>>? = null
+
+        // The activity that runs the app. The launcher, a widget and a
+        // notification start tasks Android keeps apart in Recents; opening an
+        // old card would run a second engine on the same files (#79).
+        private var running: WeakReference<AppActivity>? = null
+    }
+
+    // Closing at once in favor of the running activity.
+    private var duplicate = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val other = running?.get()?.takeIf {
+            it.taskId != taskId && !it.isFinishing && !it.isDestroyed
+        }
+        duplicate = other != null
+        super.onCreate(savedInstanceState)
+        if (other == null) {
+            running = WeakReference(this)
+            return
+        }
+        // Finished before onStart, which would start Dart on the idle engine.
+        finishAndRemoveTask()
+        // A widget row or a notification still opens its article; a card
+        // reopened from Recents only repeats the intent it once had.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) other.onNewIntent(intent)
+        getSystemService(ActivityManager::class.java).appTasks
+            .firstOrNull { it.taskInfo.taskId == other.taskId }
+            ?.moveToFront()
+    }
+
+    // By default Flutter runs Dart, and so opens the app's files, as soon as
+    // it creates the engine. A duplicate gets one that runs nothing.
+    override fun provideFlutterEngine(context: Context): FlutterEngine? =
+        if (duplicate) FlutterEngine(context, null, false) else super.provideFlutterEngine(context)
+
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        duplicate || super.shouldDestroyEngineWithHost()
+
+    override fun onDestroy() {
+        if (running?.get() === this) running = null
+        super.onDestroy()
     }
 
     // Set while an activity started from here (save dialog, share sheet,
@@ -51,6 +96,7 @@ class AppActivity : FlutterActivity() {
     private var pendingOpen: Pair<Long, MethodChannel.Result>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        if (duplicate) return
         super.configureFlutterEngine(flutterEngine)
         shareChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
