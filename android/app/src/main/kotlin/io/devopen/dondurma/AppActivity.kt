@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import java.io.FileNotFoundException
 import java.lang.ref.WeakReference
+import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -105,6 +106,13 @@ class AppActivity : FlutterActivity() {
     // launcher alias has none, so Flutter routed the link too, to the home
     // screen, over the article just opened.
     override fun shouldHandleDeeplinking(): Boolean = false
+
+    // home_widget drops a tap that comes before Dart listens. Kept as the
+    // activity's intent, it is what Dart then asks for as the launch link.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION) setIntent(intent)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         if (duplicate) return

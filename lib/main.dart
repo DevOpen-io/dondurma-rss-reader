@@ -124,17 +124,6 @@ Future<void> _startApp() async {
   // Links shared from other apps (Android share sheet) → "Add feed".
   if (PlatformCaps.isAndroid) unawaited(SharedLinks.listen());
 
-  // Home screen widget tap → open the tapped article inside the app.
-  if (PlatformCaps.supportsHomeWidget) {
-    HomeWidget.widgetClicked.listen(_openArticleFromWidget);
-    HomeWidget.initiallyLaunchedFromHomeWidget().then((uri) {
-      if (uri == null) return;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _openArticleFromWidget(uri),
-      );
-    });
-  }
-
   await _initBackgroundFetch();
 
   if (PlatformCaps.isDesktop) {
@@ -147,6 +136,17 @@ Future<void> _startApp() async {
   _initHeavyServicesInBackground();
 
   _runMainApp();
+
+  if (PlatformCaps.supportsHomeWidget) unawaited(_listenForWidgetTaps());
+}
+
+/// Home screen widget tap → open the tapped article inside the app. Listens
+/// once the app is on screen: a route pushed earlier is lost. A tap during
+/// startup waits in the activity's intent (AppActivity.onNewIntent).
+Future<void> _listenForWidgetTaps() async {
+  await WidgetsBinding.instance.endOfFrame;
+  HomeWidget.widgetClicked.listen(_openArticleFromWidget);
+  _openArticleFromWidget(await HomeWidget.initiallyLaunchedFromHomeWidget());
 }
 
 void _runMainApp() {
