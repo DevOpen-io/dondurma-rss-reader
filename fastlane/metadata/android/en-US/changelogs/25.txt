@@ -1,0 +1,6 @@
+• Google News stories you have read stay read
+• Another folder or feed opens at its newest article
+• Smoother scrolling when new articles arrive
+• Buttons no longer sit under Android's navigation bar
+• Tapping a widget headline opens the article, even while the app is starting
+• An old card in Recents no longer runs the app twice

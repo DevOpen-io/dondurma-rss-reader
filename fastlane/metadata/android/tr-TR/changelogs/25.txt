@@ -1,0 +1,6 @@
+• Okuduğunuz Google News haberleri okunmuş kalıyor
+• Başka bir klasör veya kaynak en yeni haberinden açılıyor
+• Yeni haberler gelirken kaydırma artık takılmıyor
+• Düğmeler Android gezinme çubuğunun altında kalmıyor
+• Widget'taki habere dokununca makale, uygulama açılırken bile açılıyor
+• Son uygulamalardaki eski kart uygulamayı ikinci kez çalıştırmıyor
